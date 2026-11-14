@@ -182,6 +182,17 @@
             <!-- Address of this repository. -->
             <url>https://repository.mulesoft.org/releases/</url>
         </repository>
+        <!-- Anypoint Exchange (Maven Facade v3). Needed by `mvn deploy`: the exchange-pre-deploy step reads its publication check file from here (the plugin swaps in the org URL from distributionManagement). Listed last, so normal libraries still come from the public repositories. -->
+        <repository>
+            <!-- Must match the server id in settings.xml (CI login). -->
+            <id>anypoint-exchange-v3</id>
+            <!-- Readable name. -->
+            <name>Anypoint Exchange</name>
+            <!-- Facade v3 base URL (without the organization, as MuleSoft's help article shows). -->
+            <url>https://maven.anypoint.mulesoft.com/api/v3/maven</url>
+            <!-- Normal Maven layout. -->
+            <layout>default</layout>
+        </repository>
     </repositories>
     <!-- Where Maven downloads build plugins from. -->
     <pluginRepositories>
