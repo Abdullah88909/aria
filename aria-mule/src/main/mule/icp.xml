@@ -355,8 +355,22 @@ output application/java
   <!-- aria-icp-profiles-list-http: GET /api/v1/icp/profiles lists the built-in default and every saved profile (names and versions only). -->
   <flow name="aria-icp-profiles-list-http">
     <!-- No listener here: main.xml sends this route here (so Client ID Enforcement applies). -->
-    <!-- Read every saved profile: name -> saved JSON text. -->
-    <os:retrieve-all objectStore="ARIA_ICP_Profiles" />
+    <!-- Get the names of all saved profiles (retrieve-all hands back wrapped values that the list could not read, so the list came back empty). -->
+    <os:retrieve-all-keys objectStore="ARIA_ICP_Profiles" target="profileKeys" />
+    <!-- Start an empty name -> saved JSON text map. -->
+    <set-variable variableName="savedProfiles" value="#[{}]" />
+    <!-- Go through the names one by one (at most 20). -->
+    <foreach collection="#[vars.profileKeys default []]">
+      <!-- Read one saved profile as plain text, the same way GET /icp/profiles/{name} does. -->
+      <os:retrieve key="#[payload as String]" objectStore="ARIA_ICP_Profiles" target="oneProfile">
+        <!-- Empty text if it vanished in between. -->
+        <os:default-value>#['']</os:default-value>
+      </os:retrieve>
+      <!-- Add it to the map under its name. -->
+      <set-variable variableName="savedProfiles" value="#[vars.savedProfiles ++ {(payload as String): (vars.oneProfile default '') as String}]" />
+    </foreach>
+    <!-- Hand the map (name -> saved JSON text) to the list builder. -->
+    <set-payload value="#[vars.savedProfiles]" />
     <!-- The default ICP, for its name and version. -->
     <ee:transform>
       <!-- Save as one variable. -->
