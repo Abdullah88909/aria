@@ -1,0 +1,420 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ask.xml: answer one question with the AI. The AI may ask for web searches or company lookups; Mule checks and runs them (max 3 rounds). -->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <!-- How to reach Vercel AI Gateway: one outgoing HTTPS connection setting. -->
+  <http:request-config name="ARIA_Vercel_Gateway">
+    <!-- Always use encrypted HTTPS to Vercel's gateway host on the standard port 443. -->
+    <http:request-connection protocol="HTTPS" host="ai-gateway.vercel.sh" port="443" />
+  </http:request-config>
+
+  <!-- aria-ask: take one question, let the AI search if it needs to, return its answer and sources. -->
+  <!-- Rule in this file: lists (messages, results, sources) are only built in dw/ files with output application/java, never inline. -->
+  <flow name="aria-ask">
+    <!-- No listener here: main.xml sends POST /api/v1/ask to this flow. -->
+    <!-- Breadcrumb: which step we are on, so an unexpected error log says where it happened. -->
+    <set-variable variableName="step" value="validate_request" />
+    <!-- Log that a question arrived; never log the question, headers, or key. -->
+    <logger level="INFO" message='#[output text/plain --- "ARIA ask received, correlation_id=" ++ correlationId]' />
+    <!-- Remember when the question arrived (milliseconds), for the time budget in dw/model-call-plan.dwl. -->
+    <set-variable variableName="askStartMs" value="#[now() as Number {unit: 'milliseconds'}]" />
+    <!-- Check the request body (rules are in dw/validate-ask.dwl). -->
+    <ee:transform>
+      <!-- Save the check result as a variable; the payload stays as it was. -->
+      <ee:variables>
+        <!-- vars.validation becomes {ok, message} or {ok, question}. -->
+        <ee:set-variable variableName="validation" resource="dw/validate-ask.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Decide what to do based on the check. -->
+    <choice>
+      <!-- Case 1: the request was bad. -->
+      <when expression="#[not vars.validation.ok]">
+        <!-- Answer 400 Bad Request. -->
+        <set-variable variableName="httpStatus" value="#[400]" />
+        <!-- Explain the problem in JSON, with the trace ID. -->
+        <set-payload value="#[output application/json --- {error: 'INVALID_REQUEST', message: vars.validation.message, correlation_id: correlationId}]" />
+      </when>
+      <!-- Case 2: this server has no AI key set, so refuse instead of calling Vercel. -->
+      <when expression="#[isEmpty(trim(p('ai.gateway.apiKey') default ''))]">
+        <!-- Answer 503 Service Unavailable: our setup is incomplete, not the caller's fault. -->
+        <set-variable variableName="httpStatus" value="#[503]" />
+        <!-- Say what is missing without revealing any value. -->
+        <set-payload value="#[output application/json --- {error: 'AI_NOT_CONFIGURED', message: 'The AI gateway key is not set on this server.', correlation_id: correlationId}]" />
+      </when>
+      <!-- Case 3: this server has no search key set, so refuse before spending any AI tokens. -->
+      <when expression="#[isEmpty(trim(p('search.apiKey') default ''))]">
+        <!-- Answer 503 Service Unavailable: our setup is incomplete, not the caller's fault. -->
+        <set-variable variableName="httpStatus" value="#[503]" />
+        <!-- Say what is missing without revealing any value. -->
+        <set-payload value="#[output application/json --- {error: 'SEARCH_NOT_CONFIGURED', message: 'The web search key is not set on this server.', correlation_id: correlationId}]" />
+      </when>
+      <!-- Case 4: good request, so run the agent loop. -->
+      <otherwise>
+        <!-- Breadcrumb: setting up the loop. -->
+        <set-variable variableName="step" value="start_loop" />
+        <!-- Is the Clay company_research tool switched on? True only if the clay.apiKey property has a value (the value itself is never read out). -->
+        <set-variable variableName="clayEnabled" value="#[not isEmpty(trim(p('clay.apiKey') default ''))]" />
+        <!-- Most search rounds allowed; after that the AI must answer without searching. -->
+        <set-variable variableName="maxToolRounds" value="#[3]" />
+        <!-- Becomes true once we have a final reply (answer or error). -->
+        <set-variable variableName="done" value="#[false]" />
+        <!-- The reply we will send back; filled in by the loop. -->
+        <set-variable variableName="result" value="#[null]" />
+        <!-- Build the starting lists as real Mule lists (see dw/start-loop.dwl). -->
+        <ee:transform>
+          <!-- Save the starting state as one variable. -->
+          <ee:variables>
+            <!-- vars.loopStart becomes {messages, toolsUsed, sources, usage}. -->
+            <ee:set-variable variableName="loopStart" resource="dw/start-loop.dwl" />
+          </ee:variables>
+        </ee:transform>
+        <!-- Copy each part of the starting state into its own variable, keeping them as real Mule lists. -->
+        <ee:transform>
+          <!-- Four variables at once. -->
+          <ee:variables>
+            <!-- The conversation: a list with just the question. -->
+            <ee:set-variable variableName="messages"><![CDATA[%dw 2.0
+// Keep it as a real Mule list.
+output application/java
+---
+// Copy the starting conversation.
+vars.loopStart.messages]]></ee:set-variable>
+            <!-- Searches run so far: an empty list. -->
+            <ee:set-variable variableName="toolsUsed"><![CDATA[%dw 2.0
+// Keep it as a real Mule list.
+output application/java
+---
+// Copy the empty list.
+vars.loopStart.toolsUsed]]></ee:set-variable>
+            <!-- Source web addresses so far: an empty list. -->
+            <ee:set-variable variableName="sources"><![CDATA[%dw 2.0
+// Keep it as a real Mule list.
+output application/java
+---
+// Copy the empty list.
+vars.loopStart.sources]]></ee:set-variable>
+            <!-- Token totals so far: zero and zero. -->
+            <ee:set-variable variableName="usage"><![CDATA[%dw 2.0
+// Keep it as a real Mule object.
+output application/java
+---
+// Copy the zero totals.
+vars.loopStart.usage]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <!-- The loop: at most maxToolRounds search rounds plus one last answer-only call (so 4 calls max). -->
+        <foreach collection="#[(1 to (vars.maxToolRounds + 1)) as Array]" counterVariableName="round" rootMessageVariableName="loopRootMessage">
+          <!-- Skip the rest of the rounds once we already have a final reply. -->
+          <choice>
+            <!-- Still working on it. -->
+            <when expression="#[not vars.done]">
+              <!-- Breadcrumb: planning the model call. -->
+              <set-variable variableName="step" value="plan_model_call" />
+              <!-- Plan this call: timeout, final-or-not, and tool names offered (see dw/model-call-plan.dwl). -->
+              <ee:transform>
+                <!-- Save the plan as a variable. -->
+                <ee:variables>
+                  <!-- vars.plan becomes {forceFinal, timeoutMs, elapsedMs, toolsOffered}. -->
+                  <ee:set-variable variableName="plan" resource="dw/model-call-plan.dwl" />
+                </ee:variables>
+              </ee:transform>
+              <!-- Log what the model is offered: tool names and whether Clay is on (true/false only, never any key). -->
+              <logger level="INFO" message='#[output text/plain --- "ARIA model call round=" ++ (vars.round as String) ++ ", tools_offered=" ++ (vars.plan.toolsOffered joinBy "|") ++ ", clay_enabled=" ++ ((vars.clayEnabled default false) as String) ++ ", final=" ++ (vars.plan.forceFinal as String) ++ ", timeout_ms=" ++ (vars.plan.timeoutMs as String) ++ ", elapsed_ms=" ++ (vars.plan.elapsedMs as String) ++ ", correlation_id=" ++ correlationId]' />
+              <!-- Breadcrumb: building the model request. -->
+              <set-variable variableName="step" value="build_model_request" />
+              <!-- Build the model request: conversation + web_search tool (see dw/ask-model-request.dwl). -->
+              <ee:transform>
+                <!-- Replace the payload with the new request body. -->
+                <ee:message>
+                  <!-- On the last round, tool_choice "none" makes the model answer in words. -->
+                  <ee:set-payload resource="dw/ask-model-request.dwl" />
+                </ee:message>
+              </ee:transform>
+              <!-- Breadcrumb: calling the model. -->
+              <set-variable variableName="step" value="model_call" />
+              <!-- Send it to Vercel AI Gateway's Messages endpoint; wait as long as the plan allows (up to 90 seconds). -->
+              <http:request method="POST" config-ref="ARIA_Vercel_Gateway" path="/v1/messages" responseTimeout="#[vars.plan.timeoutMs]">
+                <!-- Headers: the key comes from the protected property, never from code or files. -->
+                <http:headers>#[{'x-api-key': p('ai.gateway.apiKey'), 'anthropic-version': '2023-06-01'}]</http:headers>
+                <!-- Do not throw on 4xx/5xx; we read the status ourselves and reply safely. -->
+                <http:response-validator>
+                  <!-- Treat every status from 100 to 599 as received, so the choice below can inspect it. -->
+                  <http:success-status-code-validator values="100..599" />
+                </http:response-validator>
+              </http:request>
+              <!-- Remember the gateway's status number (200 means OK). -->
+              <set-variable variableName="modelStatus" value="#[attributes.statusCode]" />
+              <!-- Breadcrumb: reading the model's reply. -->
+              <set-variable variableName="step" value="read_model_reply" />
+              <!-- Read the reply once into a plain Mule object (see dw/read-model-reply.dwl). -->
+              <ee:transform>
+                <!-- Save it as a variable. -->
+                <ee:variables>
+                  <!-- vars.reply becomes {model, stopReason, content, text, toolCalls, usage, errorType}. -->
+                  <ee:set-variable variableName="reply" resource="dw/read-model-reply.dwl" />
+                </ee:variables>
+              </ee:transform>
+              <!-- Add this call's token counts to the running total (see dw/add-usage.dwl). -->
+              <ee:transform>
+                <!-- Save the new total as a variable. -->
+                <ee:variables>
+                  <!-- vars.usage becomes {input_tokens, output_tokens} for all calls so far. -->
+                  <ee:set-variable variableName="usage" resource="dw/add-usage.dwl" />
+                </ee:variables>
+              </ee:transform>
+              <!-- Log what the model chose: tool names only (never inputs or keys), or none if it answered in words. -->
+              <logger level="INFO" message='#[output text/plain --- "ARIA model reply round=" ++ (vars.round as String) ++ ", status=" ++ (vars.modelStatus as String) ++ ", stop_reason=" ++ ((vars.reply.stopReason default "none") as String) ++ ", tools_chosen=" ++ ((vars.reply.toolNames default "none") as String) ++ ", correlation_id=" ++ correlationId]' />
+              <!-- Decide what to do with the reply. -->
+              <choice>
+                <!-- A: the model asked for tools, and we still have search rounds left. -->
+                <when expression="#[vars.modelStatus == 200 and not isEmpty(vars.reply.toolCalls default []) and vars.round &lt;= vars.maxToolRounds and not vars.plan.forceFinal]">
+                  <!-- Breadcrumb: checking the tool calls. -->
+                  <set-variable variableName="step" value="check_tool_calls" />
+                  <!-- Check every tool call against the allowlist and input rules (see dw/validate-tool-calls.dwl). -->
+                  <ee:transform>
+                    <!-- Save the check as a variable. -->
+                    <ee:variables>
+                      <!-- vars.toolCheck becomes {ok, error, message} or {ok, calls}. -->
+                      <ee:set-variable variableName="toolCheck" resource="dw/validate-tool-calls.dwl" />
+                    </ee:variables>
+                  </ee:transform>
+                  <!-- Run the calls only if every one passed the check. -->
+                  <choice>
+                    <!-- Rejected: wrong tool name or bad input. Nothing is run. -->
+                    <when expression="#[not vars.toolCheck.ok]">
+                      <!-- Log only the error code. -->
+                      <logger level="WARN" message='#[output text/plain --- "ARIA tool call rejected, error=" ++ (vars.toolCheck.error default "unknown") ++ ", correlation_id=" ++ correlationId]' />
+                      <!-- Reply 502 Bad Gateway: the AI (upstream) asked for something we do not allow. -->
+                      <set-variable variableName="httpStatus" value="#[502]" />
+                      <!-- Explain which rule was broken, with the trace ID. -->
+                      <set-variable variableName="result" value="#[output application/json --- {error: vars.toolCheck.error, message: vars.toolCheck.message, correlation_id: correlationId}]" />
+                      <!-- Stop the loop. -->
+                      <set-variable variableName="done" value="#[true]" />
+                    </when>
+                    <!-- Approved: run each search and give the results back to the AI. -->
+                    <otherwise>
+                      <!-- Start this round with an empty list of tool_result blocks (a real Mule list). -->
+                      <ee:transform>
+                        <!-- One variable. -->
+                        <ee:variables>
+                          <!-- vars.toolResults becomes []. -->
+                          <ee:set-variable variableName="toolResults"><![CDATA[%dw 2.0
+// Keep it as a real Mule list.
+output application/java
+---
+// An empty list.
+[]]]></ee:set-variable>
+                        </ee:variables>
+                      </ee:transform>
+                      <!-- Run each approved call, one after another. -->
+                      <foreach collection="#[vars.toolCheck.calls]" counterVariableName="callNumber" rootMessageVariableName="callRootMessage">
+                        <!-- Breadcrumb: running a search. -->
+                        <set-variable variableName="step" value="web_search" />
+                        <!-- The current call: {id, name, query}, kept as a plain Mule object. -->
+                        <ee:transform>
+                          <!-- One variable. -->
+                          <ee:variables>
+                            <!-- vars.toolCall becomes the current call. -->
+                            <ee:set-variable variableName="toolCall"><![CDATA[%dw 2.0
+// Keep it as a plain Mule object.
+output application/java
+---
+// The call for this pass of the loop.
+payload]]></ee:set-variable>
+                          </ee:variables>
+                        </ee:transform>
+                        <!-- Run the right tool for this call (tools.xml and icp.xml). -->
+                        <choice>
+                          <!-- company_research: the payload becomes one short company profile. -->
+                          <when expression="#[vars.toolCall.name == 'company_research']">
+                            <!-- Breadcrumb: running a company lookup. -->
+                            <set-variable variableName="step" value="company_research" />
+                            <!-- Look the company up in Clay. -->
+                            <flow-ref name="aria-tool-company-research" />
+                          </when>
+                          <!-- icp_score: the payload becomes the ICP score plus key profile fields (icp.xml). -->
+                          <when expression="#[vars.toolCall.name == 'icp_score']">
+                            <!-- Breadcrumb: running an ICP score. -->
+                            <set-variable variableName="step" value="icp_score" />
+                            <!-- Look the company up and score it. -->
+                            <flow-ref name="aria-tool-icp-score" />
+                          </when>
+                          <!-- buying_signals: the payload becomes the six signals plus a summary (signals.xml). -->
+                          <when expression="#[vars.toolCall.name == 'buying_signals']">
+                            <!-- Breadcrumb: running buying signals. -->
+                            <set-variable variableName="step" value="buying_signals" />
+                            <!-- Look the company up and detect its signals. -->
+                            <flow-ref name="aria-tool-buying-signals" />
+                          </when>
+                          <!-- discover_companies (0.7.0): the payload becomes a ranked list of provider companies for a saved ICP (discover.xml). -->
+                          <when expression="#[vars.toolCall.name == 'discover_companies']">
+                            <!-- Breadcrumb: running company discovery. -->
+                            <set-variable variableName="step" value="discover_companies" />
+                            <!-- Find, score and rank companies (same logic as POST /api/v1/companies/discover). -->
+                            <flow-ref name="aria-tool-discover-companies" />
+                          </when>
+                          <!-- web_search (the only other allowed tool): the payload becomes a list of {title, url, snippet}. -->
+                          <otherwise>
+                            <!-- Search the web with Tavily. -->
+                            <flow-ref name="aria-tool-web-search" />
+                          </otherwise>
+                        </choice>
+                        <!-- Breadcrumb: recording the search result. -->
+                        <set-variable variableName="step" value="record_tool_result" />
+                        <!-- Record the result for the AI and for the final answer (see dw/add-tool-result.dwl). -->
+                        <ee:transform>
+                          <!-- Save the updated lists as one variable. -->
+                          <ee:variables>
+                            <!-- vars.recorded becomes {toolResults, toolsUsed, sources}. -->
+                            <ee:set-variable variableName="recorded" resource="dw/add-tool-result.dwl" />
+                          </ee:variables>
+                        </ee:transform>
+                        <!-- Copy the three updated lists into their own variables, keeping them as real Mule lists. -->
+                        <ee:transform>
+                          <!-- Three variables at once. -->
+                          <ee:variables>
+                            <!-- The tool_result blocks so far in this round. -->
+                            <ee:set-variable variableName="toolResults"><![CDATA[%dw 2.0
+// Keep it as a real Mule list.
+output application/java
+---
+// Copy the updated list.
+vars.recorded.toolResults]]></ee:set-variable>
+                            <!-- The searches run so far. -->
+                            <ee:set-variable variableName="toolsUsed"><![CDATA[%dw 2.0
+// Keep it as a real Mule list.
+output application/java
+---
+// Copy the updated list.
+vars.recorded.toolsUsed]]></ee:set-variable>
+                            <!-- The source web addresses so far. -->
+                            <ee:set-variable variableName="sources"><![CDATA[%dw 2.0
+// Keep it as a real Mule list.
+output application/java
+---
+// Copy the updated list.
+vars.recorded.sources]]></ee:set-variable>
+                          </ee:variables>
+                        </ee:transform>
+                      </foreach>
+                      <!-- Breadcrumb: adding the round to the conversation. -->
+                      <set-variable variableName="step" value="append_tool_round" />
+                      <!-- Add the AI's tool request and our tool results to the conversation (see dw/add-tool-round.dwl). -->
+                      <ee:transform>
+                        <!-- Save the longer conversation. -->
+                        <ee:variables>
+                          <!-- vars.messages becomes the old list plus two new messages. -->
+                          <ee:set-variable variableName="messages" resource="dw/add-tool-round.dwl" />
+                        </ee:variables>
+                      </ee:transform>
+                      <!-- Log the round number and how many searches ran (no query text). -->
+                      <logger level="INFO" message='#[output text/plain --- "ARIA tool round " ++ (vars.round as String) ++ " done, searches=" ++ (sizeOf(vars.toolCheck.calls) as String) ++ ", correlation_id=" ++ correlationId]' />
+                    </otherwise>
+                  </choice>
+                </when>
+                <!-- B: OK, and the model wrote some text: this is the final answer. -->
+                <when expression="#[vars.modelStatus == 200 and not isEmpty(vars.reply.text default '')]">
+                  <!-- Breadcrumb: building the final answer. -->
+                  <set-variable variableName="step" value="build_answer" />
+                  <!-- Log success with the model name and search count only (no question or answer text). -->
+                  <logger level="INFO" message='#[output text/plain --- "ARIA ask answered, model=" ++ (vars.reply.model default "unknown") ++ ", searches=" ++ (sizeOf(vars.toolsUsed default []) as String) ++ ", correlation_id=" ++ correlationId]' />
+                  <!-- Build {answer, model, usage, tools_used, sources, correlation_id} (see dw/ask-response.dwl). -->
+                  <ee:transform>
+                    <!-- Save it as the reply. -->
+                    <ee:variables>
+                      <!-- Keep only the useful parts. -->
+                      <ee:set-variable variableName="result" resource="dw/ask-response.dwl" />
+                    </ee:variables>
+                  </ee:transform>
+                  <!-- Stop the loop. -->
+                  <set-variable variableName="done" value="#[true]" />
+                </when>
+                <!-- C: the model still wanted to search after the last allowed round, with no text. -->
+                <when expression="#[vars.modelStatus == 200 and not isEmpty(vars.reply.toolCalls default [])]">
+                  <!-- Treat as an upstream problem: 502 Bad Gateway. -->
+                  <set-variable variableName="httpStatus" value="#[502]" />
+                  <!-- Say the round limit was hit. -->
+                  <set-variable variableName="result" value="#[output application/json --- {error: 'TOOL_ROUNDS_EXCEEDED', message: 'The AI kept asking for searches after ' ++ (vars.maxToolRounds as String) ++ ' rounds.', tools_used: vars.toolsUsed, correlation_id: correlationId}]" />
+                  <!-- Stop the loop. -->
+                  <set-variable variableName="done" value="#[true]" />
+                </when>
+                <!-- D: OK, but no visible text (for example it used all tokens while thinking). -->
+                <when expression="#[vars.modelStatus == 200]">
+                  <!-- Treat as an upstream problem: 502 Bad Gateway. -->
+                  <set-variable variableName="httpStatus" value="#[502]" />
+                  <!-- Say why, using only the safe stop reason. -->
+                  <set-variable variableName="result" value="#[output application/json --- {error: 'EMPTY_MODEL_ANSWER', stop_reason: vars.reply.stopReason default null, correlation_id: correlationId}]" />
+                  <!-- Stop the loop. -->
+                  <set-variable variableName="done" value="#[true]" />
+                </when>
+                <!-- E: the gateway returned an error status (401, 403, 429, 500, ...). -->
+                <otherwise>
+                  <!-- Log only the status number; never the response headers or body. -->
+                  <logger level="WARN" message='#[output text/plain --- "ARIA ask provider error, status=" ++ (vars.modelStatus as String) ++ ", round=" ++ (vars.round as String) ++ ", correlation_id=" ++ correlationId]' />
+                  <!-- Reply 502 Bad Gateway: the problem is upstream, not in the caller's request. -->
+                  <set-variable variableName="httpStatus" value="#[502]" />
+                  <!-- Share the status and the short error type only; no raw message, headers, or key. -->
+                  <set-variable variableName="result" value="#[output application/json --- {error: 'AI_PROVIDER_ERROR', provider_status: vars.modelStatus, provider_error_type: vars.reply.errorType default null, round: vars.round, correlation_id: correlationId}]" />
+                  <!-- Stop the loop. -->
+                  <set-variable variableName="done" value="#[true]" />
+                </otherwise>
+              </choice>
+            </when>
+          </choice>
+        </foreach>
+        <!-- After the loop, send back the reply it prepared (for-each puts the old payload back, so we use vars.result). -->
+        <set-payload value="#[vars.result]" />
+      </otherwise>
+    </choice>
+    <!-- What to do if something breaks unexpectedly. -->
+    <error-handler>
+      <!-- The search key went missing between the check and the search (safety net from tools.xml). -->
+      <on-error-continue type="ARIA:SEARCH_NOT_CONFIGURED">
+        <!-- Reply 503 Service Unavailable. -->
+        <set-variable variableName="httpStatus" value="#[503]" />
+        <!-- Say what is missing without revealing any value. -->
+        <set-payload value="#[output application/json --- {error: 'SEARCH_NOT_CONFIGURED', message: 'The web search key is not set on this server.', correlation_id: correlationId}]" />
+      </on-error-continue>
+      <!-- Tavily failed: unreachable, too slow, or returned an error status (from tools.xml). -->
+      <on-error-continue type="ARIA:SEARCH_FAILED">
+        <!-- Reply 502 Bad Gateway: the search provider (upstream) failed. -->
+        <set-variable variableName="httpStatus" value="#[502]" />
+        <!-- Share the short reason and Tavily's status number only; no headers, body, or key. -->
+        <set-payload value="#[output application/json --- {error: 'SEARCH_FAILED', reason: vars.searchError default null, provider_status: vars.searchStatus default null, correlation_id: correlationId}]" />
+      </on-error-continue>
+      <!-- The Clay key went missing between the check and the lookup (safety net from tools.xml). -->
+      <on-error-continue type="ARIA:CLAY_NOT_CONFIGURED">
+        <!-- Reply 503 Service Unavailable. -->
+        <set-variable variableName="httpStatus" value="#[503]" />
+        <!-- Say what is missing without revealing any value. -->
+        <set-payload value="#[output application/json --- {error: 'CLAY_NOT_CONFIGURED', message: 'The Clay key is not set on this server.', correlation_id: correlationId}]" />
+      </on-error-continue>
+      <!-- Clay failed: unreachable, too slow, quota used up, or an error status (from tools.xml). -->
+      <on-error-continue type="ARIA:CLAY_FAILED">
+        <!-- Reply 502 Bad Gateway: the company-data provider (upstream) failed. -->
+        <set-variable variableName="httpStatus" value="#[502]" />
+        <!-- Share the short reason and Clay's status number only; no headers, body, or key. -->
+        <set-payload value="#[output application/json --- {error: 'CLAY_FAILED', reason: vars.clayError default null, provider_status: vars.clayStatus default null, correlation_id: correlationId}]" />
+      </on-error-continue>
+      <!-- Could not reach Vercel, or it took longer than 60 seconds. -->
+      <on-error-continue type="HTTP:CONNECTIVITY, HTTP:TIMEOUT">
+        <!-- Log the Mule error type only (no headers or key). -->
+        <logger level="WARN" message='#[output text/plain --- "ARIA ask provider unreachable, error=" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+        <!-- Reply 502 Bad Gateway. -->
+        <set-variable variableName="httpStatus" value="#[502]" />
+        <!-- Say whether it was a timeout or a connection problem. -->
+        <set-payload value="#[output application/json --- {error: if (error.errorType.identifier == 'TIMEOUT') 'AI_PROVIDER_TIMEOUT' else 'AI_PROVIDER_UNREACHABLE', correlation_id: correlationId}]" />
+      </on-error-continue>
+      <!-- Anything else we did not expect. -->
+      <on-error-continue type="ANY">
+        <!-- Log the error type, the step we were on, and the error description squeezed to one line and cut to 400 characters. -->
+        <!-- The description names the failing expression or host, not keys: keys only live in header expressions, which print as code, not values. -->
+        <logger level="ERROR" message='#[output text/plain --- do { var d = ((error.description default "") as String) replace /[\r\n\t]+/ with " " --- "ARIA ask internal error, error=" ++ error.errorType.namespace ++ ":" ++ error.errorType.identifier ++ ", step=" ++ ((vars.step default "unknown") as String) ++ ", round=" ++ ((vars.round default 0) as String) ++ ", description=" ++ (if (sizeOf(d) > 400) d[0 to 399] else d) ++ ", correlation_id=" ++ correlationId }]' />
+        <!-- Reply 500 Internal Server Error. -->
+        <set-variable variableName="httpStatus" value="#[500]" />
+        <!-- Generic message with the error type and step (safe: no values, no description) and the trace ID. -->
+        <set-payload value="#[output application/json --- {error: 'INTERNAL_ERROR', error_type: error.errorType.namespace ++ ':' ++ error.errorType.identifier, step: vars.step default null, correlation_id: correlationId}]" />
+      </on-error-continue>
+    </error-handler>
+  </flow>
+</mule>

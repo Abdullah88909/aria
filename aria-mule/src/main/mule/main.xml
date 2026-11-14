@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- main.xml: the front door. Every request enters here, so API Manager's lock covers every path. -->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:api-gateway="http://www.mulesoft.org/schema/mule/api-gateway" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/api-gateway http://www.mulesoft.org/schema/mule/api-gateway/current/mule-api-gateway.xsd">
+  <!-- Load settings (host, port, API ID, AI model) from the cloud settings file. -->
+  <configuration-properties file="config/cloud.yaml" />
+  <!-- Autodiscovery: "I am API ${api.id}". Policies (like Client ID Enforcement) apply to the flow named here. -->
+  <api-gateway:autodiscovery apiId="${api.id}" flowRef="aria-main-http" />
+  <!-- The one web listener setting this app has. -->
+  <http:listener-config name="ARIA_Cloud_HTTP">
+    <!-- Host and port come from cloud.yaml (CloudHub needs 0.0.0.0 and 8081). -->
+    <http:listener-connection host="${http.host}" port="${http.port}" />
+  </http:listener-config>
+
+  <!-- The router: one listener for all paths, then send each request to the right flow. -->
+  <flow name="aria-main-http">
+    <!-- Accept any path; the choice below decides what is allowed. -->
+    <http:listener config-ref="ARIA_Cloud_HTTP" path="/*">
+      <!-- Normal reply: the status a flow chose, or 200. -->
+      <http:response statusCode="#[vars.httpStatus default 200]" />
+      <!-- Failure reply: the status and safe JSON body a flow prepared. -->
+      <http:error-response statusCode="#[vars.httpStatus default 500]">
+        <!-- Send the prepared payload, never Mule's raw error text. -->
+        <http:body>#[payload]</http:body>
+      </http:error-response>
+    </http:listener>
+    <!-- Pick a flow by HTTP method and path. -->
+    <choice>
+      <!-- GET /health: is the app alive? -->
+      <when expression="#[attributes.method == 'GET' and attributes.requestPath == '/health']">
+        <!-- Run the health flow (health.xml). -->
+        <flow-ref name="aria-health" />
+      </when>
+      <!-- POST /api/v1/ask: ask the AI one question. -->
+      <when expression="#[attributes.method == 'POST' and attributes.requestPath == '/api/v1/ask']">
+        <!-- Run the ask flow (ask.xml). -->
+        <flow-ref name="aria-ask" />
+      </when>
+      <!-- POST /api/v1/icp/score: score 1-10 company domains against the ICP (icp.xml). -->
+      <when expression="#[attributes.method == 'POST' and attributes.requestPath == '/api/v1/icp/score']">
+        <!-- Run the ICP batch flow (icp.xml). -->
+        <flow-ref name="aria-icp-score-http" />
+      </when>
+      <!-- POST /api/v1/signals: buying signals for 1-5 company domains (signals.xml). -->
+      <when expression="#[attributes.method == 'POST' and attributes.requestPath == '/api/v1/signals']">
+        <!-- Run the buying-signals batch flow (signals.xml). -->
+        <flow-ref name="aria-signals-http" />
+      </when>
+      <!-- GET /api/v1/icp/profiles: list the default ICP and saved ICP profiles (icp.xml). -->
+      <when expression="#[attributes.method == 'GET' and attributes.requestPath == '/api/v1/icp/profiles']">
+        <!-- Run the profile list flow (icp.xml). -->
+        <flow-ref name="aria-icp-profiles-list-http" />
+      </when>
+      <!-- GET, PUT or DELETE /api/v1/icp/profiles/{name}: one saved ICP profile (icp.xml). -->
+      <when expression="#[(attributes.requestPath default '') startsWith '/api/v1/icp/profiles/']">
+        <!-- Run the single-profile flow (icp.xml). -->
+        <flow-ref name="aria-icp-profile-http" />
+      </when>
+      <!-- POST /api/v1/icp/propose (0.7.0): the AI drafts an ICP from a business description; nothing is saved (icp-propose.xml). -->
+      <when expression="#[attributes.method == 'POST' and attributes.requestPath == '/api/v1/icp/propose']">
+        <!-- Run the propose flow (icp-propose.xml). -->
+        <flow-ref name="aria-icp-propose-http" />
+      </when>
+      <!-- POST /api/v1/companies/discover (0.7.0): find, score and rank companies for a saved ICP (discover.xml). -->
+      <when expression="#[attributes.method == 'POST' and attributes.requestPath == '/api/v1/companies/discover']">
+        <!-- Run the discover flow (discover.xml). -->
+        <flow-ref name="aria-discover-http" />
+      </when>
+      <!-- Anything else does not exist. -->
+      <otherwise>
+        <!-- Answer 404 Not Found. -->
+        <set-variable variableName="httpStatus" value="#[404]" />
+        <!-- Say so in JSON, with the trace ID. -->
+        <set-payload value="#[output application/json --- {error: 'NOT_FOUND', correlation_id: correlationId}]" />
+      </otherwise>
+    </choice>
+  </flow>
+</mule>

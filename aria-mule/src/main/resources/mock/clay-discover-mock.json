@@ -1,0 +1,12 @@
+{
+  "_about": "MOCK company-search reply in Clay's query-mode 'run' shape. Fictional companies on reserved .example domains. Used only when discover.provider=mock and by offline tests.",
+  "data": [
+    {"clay_company_id": 900001, "name": "Northwind Bank", "size": "10,001+ employees", "type": "Public Company", "domain": "northwind-bank.example", "country": "United States", "industry": "Banking", "location": "Chicago, Illinois, United States", "description": "MOCK: a fictional retail bank.", "linkedin_url": null, "annual_revenue": "$1B+", "total_funding_amount_range_usd": null},
+    {"clay_company_id": 900002, "name": "Contoso Health", "size": "1,001-5,000 employees", "type": "Privately Held", "domain": "contoso-health.example", "country": "Canada", "industry": "Hospitals and Health Care", "location": "Toronto, Ontario, Canada", "description": "MOCK: a fictional hospital network.", "linkedin_url": null, "annual_revenue": "100M-500M", "total_funding_amount_range_usd": 250000000},
+    {"clay_company_id": 900003, "name": "Fabrikam Retail", "size": "201-500 employees", "type": "Privately Held", "domain": "www.fabrikam-retail.example", "country": "United Kingdom", "industry": "Retail", "location": "London, United Kingdom", "description": "MOCK: a fictional retailer.", "linkedin_url": null, "annual_revenue": "10M-50M", "total_funding_amount_range_usd": null},
+    {"clay_company_id": 900004, "name": "No Domain Ltd", "size": "51-200 employees", "type": "Privately Held", "domain": null, "country": "Germany", "industry": "Software Development", "location": "Berlin, Germany", "description": "MOCK: a row with no domain (dropped).", "linkedin_url": null, "annual_revenue": null, "total_funding_amount_range_usd": null}
+  ],
+  "has_more": true,
+  "source_type": "companies",
+  "period_quota": null
+}

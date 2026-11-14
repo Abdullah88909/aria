@@ -1,0 +1,289 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- account.xml: the ONE Clay company lookup (by domain, 1 result) that every feature shares. -->
+<!-- It returns vars.account, the shared "account context": company_research, icp_score, the ICP batch route, and later Buying Signals all read it. -->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+  <!-- A small in-memory cache of found profiles for 1 hour, to save Clay quota (per app instance; emptied on restart). -->
+  <os:object-store name="ARIA_Account_Cache" persistent="false" maxEntries="500" entryTtl="1" entryTtlUnit="HOURS" expirationInterval="5" expirationIntervalUnit="MINUTES" />
+
+  <!-- aria-clay-company-lookup: look up vars.lookupDomain (already checked) and set vars.account. It never fails the caller for Clay problems; they go in vars.account.error. -->
+  <flow name="aria-clay-company-lookup">
+    <!-- Safety net: without the Clay key, stop with a clear error (the key value is never read out). -->
+    <choice>
+      <!-- The clay.apiKey property is empty or not set. -->
+      <when expression="#[isEmpty(trim(p('clay.apiKey') default ''))]">
+        <!-- Callers turn this into 503 CLAY_NOT_CONFIGURED. -->
+        <raise-error type="ARIA:CLAY_NOT_CONFIGURED" description="The Clay key is not set on this server." />
+      </when>
+    </choice>
+    <!-- Not from the cache yet. -->
+    <set-variable variableName="accountCached" value="#[false]" />
+    <!-- No quota numbers yet. -->
+    <set-variable variableName="clayQuota" value="#[null]" />
+    <!-- No profile yet. -->
+    <set-variable variableName="profile" value="#[null]" />
+    <!-- No earlier Clay rows yet (used only when we ask for more results). -->
+    <set-variable variableName="clayPrevRows" value="#[null]" />
+    <!-- First Clay run asks for 1 result. -->
+    <set-variable variableName="clayRunLimit" value="#[1]" />
+    <!-- Look in the cache first (empty text if not there). -->
+    <os:retrieve key="#[vars.lookupDomain]" objectStore="ARIA_Account_Cache" target="cachedProfile">
+      <!-- Empty text if not cached. -->
+      <os:default-value>#['']</os:default-value>
+    </os:retrieve>
+    <!-- Turn the cached text back into a profile, or null (see dw/clay-read-cached-profile.dwl). -->
+    <ee:transform>
+      <!-- Save as one variable. -->
+      <ee:variables>
+        <!-- vars.profile becomes the cached profile or null. -->
+        <ee:set-variable variableName="profile" resource="dw/clay-read-cached-profile.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Cached: no Clay call needed. Not cached: ask Clay. -->
+    <choice>
+      <!-- Found in the cache. -->
+      <when expression="#[vars.profile != null]">
+        <!-- Mark it as cached. -->
+        <set-variable variableName="accountCached" value="#[true]" />
+        <!-- No failure. -->
+        <set-variable variableName="clayError" value="#[null]" />
+        <!-- No Clay status (no call made). -->
+        <set-variable variableName="clayStatus" value="#[null]" />
+      </when>
+      <!-- Not cached: the two Clay calls. -->
+      <otherwise>
+        <!-- Start with no failure reason; it is filled in only if something goes wrong. -->
+        <set-variable variableName="clayError" value="#[null]" />
+        <!-- Start with no Clay status; it is filled in after each call. -->
+        <set-variable variableName="clayStatus" value="#[null]" />
+        <!-- Build the "create a search" body (see dw/clay-search-request.dwl). -->
+        <ee:transform>
+          <!-- Replace the payload with the request body. -->
+          <ee:message>
+            <!-- A query for the one company with this domain. -->
+            <ee:set-payload resource="dw/clay-search-request.dwl" />
+          </ee:message>
+        </ee:transform>
+        <!-- try: catch network problems here so they are reported as Clay failures, not AI failures. -->
+        <try>
+          <!-- Call 1: create the search. -->
+          <http:request method="POST" config-ref="ARIA_Clay_API" path="/public/v0/search/query-mode" responseTimeout="15000">
+            <!-- The key goes in Clay's clay-api-key header, read from the protected property. -->
+            <http:headers>#[{'clay-api-key': p('clay.apiKey')}]</http:headers>
+            <!-- Do not throw on 4xx/5xx; we read the status ourselves below. -->
+            <http:response-validator>
+              <!-- Treat every status from 100 to 599 as received, so the choice below can inspect it. -->
+              <http:success-status-code-validator values="100..599" />
+            </http:response-validator>
+          </http:request>
+          <!-- Remember Clay's status number (200 means OK). -->
+          <set-variable variableName="clayStatus" value="#[attributes.statusCode]" />
+          <!-- What to do if Clay could not be reached at all. -->
+          <error-handler>
+            <!-- No connection, or no answer within 15 seconds. -->
+            <on-error-continue type="HTTP:CONNECTIVITY, HTTP:TIMEOUT">
+              <!-- Save a short reason: "timeout" or "unreachable". -->
+              <set-variable variableName="clayError" value="#[if (error.errorType.identifier == 'TIMEOUT') 'timeout' else 'unreachable']" />
+            </on-error-continue>
+          </error-handler>
+        </try>
+        <!-- If call 1 worked, read the search id (see dw/clay-read-search.dwl). -->
+        <choice>
+          <!-- Clay answered OK. -->
+          <when expression="#[vars.clayError == null and vars.clayStatus == 200]">
+            <!-- Save the id as a plain Mule object. -->
+            <ee:transform>
+              <!-- One variable. -->
+              <ee:variables>
+                <!-- vars.claySearch becomes {searchId}. -->
+                <ee:set-variable variableName="claySearch" resource="dw/clay-read-search.dwl" />
+              </ee:variables>
+            </ee:transform>
+            <!-- A missing or odd id counts as a bad reply from Clay. -->
+            <choice>
+              <!-- No usable id. -->
+              <when expression="#[vars.claySearch.searchId == null]">
+                <!-- Save the short reason. -->
+                <set-variable variableName="clayError" value="bad_reply" />
+              </when>
+            </choice>
+          </when>
+          <!-- Clay answered with an error status (401 bad key, 402 free quota used up, 429 too many requests, ...). -->
+          <when expression="#[vars.clayError == null]">
+            <!-- Save the short reason; 402 means the plan's search quota is used up. -->
+            <set-variable variableName="clayError" value="#[if (vars.clayStatus == 402) 'quota_exceeded' else 'provider_error']" />
+          </when>
+        </choice>
+        <!-- Call 2 only if call 1 worked. -->
+        <choice>
+          <!-- Still no failure. -->
+          <when expression="#[vars.clayError == null]">
+            <!-- Build the "run the search" body (see dw/clay-run-request.dwl). -->
+            <ee:transform>
+              <!-- Replace the payload with the request body. -->
+              <ee:message>
+                <!-- Ask for 1 result. -->
+                <ee:set-payload resource="dw/clay-run-request.dwl" />
+              </ee:message>
+            </ee:transform>
+            <!-- try: catch network problems on call 2 too. -->
+            <try>
+              <!-- Call 2: run the search; the id goes into the path (it was checked to be safe characters only). -->
+              <http:request method="POST" config-ref="ARIA_Clay_API" path="/public/v0/search/query-mode/{searchId}/run" responseTimeout="15000">
+                <!-- Same key header as call 1. -->
+                <http:headers>#[{'clay-api-key': p('clay.apiKey')}]</http:headers>
+                <!-- Fill {searchId} in the path with the id from call 1. -->
+                <http:uri-params>#[{'searchId': vars.claySearch.searchId}]</http:uri-params>
+                <!-- Do not throw on 4xx/5xx; we read the status ourselves below. -->
+                <http:response-validator>
+                  <!-- Treat every status from 100 to 599 as received, so the choice below can inspect it. -->
+                  <http:success-status-code-validator values="100..599" />
+                </http:response-validator>
+              </http:request>
+              <!-- Remember Clay's status number for call 2. -->
+              <set-variable variableName="clayStatus" value="#[attributes.statusCode]" />
+              <!-- What to do if Clay could not be reached at all. -->
+              <error-handler>
+                <!-- No connection, or no answer within 15 seconds. -->
+                <on-error-continue type="HTTP:CONNECTIVITY, HTTP:TIMEOUT">
+                  <!-- Save a short reason: "timeout" or "unreachable". -->
+                  <set-variable variableName="clayError" value="#[if (error.errorType.identifier == 'TIMEOUT') 'timeout' else 'unreachable']" />
+                </on-error-continue>
+              </error-handler>
+            </try>
+            <!-- An error status on call 2 is a failure too. -->
+            <choice>
+              <!-- Reached Clay, but not a 200. -->
+              <when expression="#[vars.clayError == null and vars.clayStatus != 200]">
+                <!-- Save the short reason; 402 means the plan's search quota is used up. -->
+                <set-variable variableName="clayError" value="#[if (vars.clayStatus == 402) 'quota_exceeded' else 'provider_error']" />
+              </when>
+            </choice>
+          </when>
+        </choice>
+        <!-- Domain check: if the first result is not exactly this domain, ask Clay's iterator for the next 4 results once. -->
+        <choice>
+          <!-- Both calls worked. -->
+          <when expression="#[vars.clayError == null]">
+            <!-- Did we get the exact domain? (see dw/clay-pick-match.dwl) -->
+            <ee:transform>
+              <!-- Save as one variable. -->
+              <ee:variables>
+                <!-- vars.clayPick becomes {rows, matched, needMore}. -->
+                <ee:set-variable variableName="clayPick" resource="dw/clay-pick-match.dwl" />
+              </ee:variables>
+            </ee:transform>
+            <!-- Ask for more only when there is no clear match and Clay has more. -->
+            <choice>
+              <!-- No clear match yet (wrong domain or a name that does not fit), and Clay has more results. -->
+              <when expression="#[vars.clayPick.needMore]">
+                <!-- Log the widening (no domains or names). -->
+                <logger level="INFO" message='#[output text/plain --- "ARIA clay lookup no clear match (domain or name), asking for more results, correlation_id=" ++ correlationId]' />
+                <!-- Keep the rows we already have, as a real Mule list. -->
+                <ee:transform>
+                  <!-- Save as one variable. -->
+                  <ee:variables>
+                    <!-- vars.clayPrevRows becomes the rows so far. -->
+                    <ee:set-variable variableName="clayPrevRows"><![CDATA[%dw 2.0
+// Keep it as a real Mule list.
+output application/java
+---
+// The rows from the first page.
+vars.clayPick.rows]]></ee:set-variable>
+                  </ee:variables>
+                </ee:transform>
+                <!-- Next page: more results (each one uses Clay quota); how many comes from clay.lookup.extraResults, default 9 (see dw/clay-more-limit.dwl). -->
+                <ee:transform>
+                  <!-- Save as one variable. -->
+                  <ee:variables>
+                    <!-- vars.clayRunLimit becomes 1-20. -->
+                    <ee:set-variable variableName="clayRunLimit" resource="dw/clay-more-limit.dwl" />
+                  </ee:variables>
+                </ee:transform>
+                <!-- Build the "run the search" body again (see dw/clay-run-request.dwl). -->
+                <ee:transform>
+                  <!-- Replace the payload with the request body. -->
+                  <ee:message>
+                    <!-- Ask for vars.clayRunLimit results. -->
+                    <ee:set-payload resource="dw/clay-run-request.dwl" />
+                  </ee:message>
+                </ee:transform>
+                <!-- try: catch network problems on this extra call. -->
+                <try>
+                  <!-- Same search id: Clay's run endpoint returns the NEXT page each time. -->
+                  <http:request method="POST" config-ref="ARIA_Clay_API" path="/public/v0/search/query-mode/{searchId}/run" responseTimeout="15000">
+                    <!-- Same key header, read from the protected property. -->
+                    <http:headers>#[{'clay-api-key': p('clay.apiKey')}]</http:headers>
+                    <!-- Fill {searchId} with the id from the first call (checked to be safe characters only). -->
+                    <http:uri-params>#[{'searchId': vars.claySearch.searchId}]</http:uri-params>
+                    <!-- Do not throw on 4xx/5xx; we read the status ourselves below. -->
+                    <http:response-validator>
+                      <!-- Treat every status from 100 to 599 as received. -->
+                      <http:success-status-code-validator values="100..599" />
+                    </http:response-validator>
+                  </http:request>
+                  <!-- Remember Clay's status number for this call. -->
+                  <set-variable variableName="clayStatus" value="#[attributes.statusCode]" />
+                  <!-- What to do if Clay could not be reached at all. -->
+                  <error-handler>
+                    <!-- No connection, or no answer within 15 seconds. -->
+                    <on-error-continue type="HTTP:CONNECTIVITY, HTTP:TIMEOUT">
+                      <!-- Save a short reason: "timeout" or "unreachable". -->
+                      <set-variable variableName="clayError" value="#[if (error.errorType.identifier == 'TIMEOUT') 'timeout' else 'unreachable']" />
+                    </on-error-continue>
+                  </error-handler>
+                </try>
+                <!-- An error status on the extra call is a failure too. -->
+                <choice>
+                  <!-- Reached Clay, but not a 200. -->
+                  <when expression="#[vars.clayError == null and vars.clayStatus != 200]">
+                    <!-- Save the short reason; 402 means the quota is used up. -->
+                    <set-variable variableName="clayError" value="#[if (vars.clayStatus == 402) 'quota_exceeded' else 'provider_error']" />
+                  </when>
+                </choice>
+              </when>
+            </choice>
+          </when>
+        </choice>
+        <!-- If both calls worked, keep the profile and quota numbers. -->
+        <choice>
+          <!-- Both calls worked. -->
+          <when expression="#[vars.clayError == null]">
+            <!-- Read the profile and the quota numbers from Clay's reply. -->
+            <ee:transform>
+              <!-- Two variables from the same reply. -->
+              <ee:variables>
+                <!-- vars.profile becomes {found, name, domain, size, ...}, or found: false with match_warning on a domain mismatch (see dw/clay-company-response.dwl). -->
+                <ee:set-variable variableName="profile" resource="dw/clay-company-response.dwl" />
+                <!-- vars.clayQuota becomes {limit, used, remaining, resets_at} or null (see dw/clay-read-quota.dwl). -->
+                <ee:set-variable variableName="clayQuota" resource="dw/clay-read-quota.dwl" />
+              </ee:variables>
+            </ee:transform>
+            <!-- Cache only exact-domain found companies (not-found answers and mismatches are never cached). -->
+            <choice>
+              <!-- Found. -->
+              <when expression="#[vars.profile.found default false]">
+                <!-- Save the profile as one line of JSON text for 1 hour. -->
+                <os:store key="#[vars.lookupDomain]" objectStore="ARIA_Account_Cache">
+                  <!-- The profile as JSON text. -->
+                  <os:value>#[write(vars.profile, 'application/json', {indent: false})]</os:value>
+                </os:store>
+              </when>
+            </choice>
+          </when>
+        </choice>
+      </otherwise>
+    </choice>
+    <!-- Build the shared account context (see dw/account-context.dwl). -->
+    <ee:transform>
+      <!-- Save as one variable. -->
+      <ee:variables>
+        <!-- vars.account becomes {domain, ok, cached, profile, error, quota, signals}. -->
+        <ee:set-variable variableName="account" resource="dw/account-context.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Log the outcome only: no domain, no key, no profile details. -->
+    <logger level="INFO" message='#[output text/plain --- "ARIA clay lookup done, ok=" ++ (vars.account.ok as String) ++ ", cached=" ++ (vars.account.cached as String) ++ ", found=" ++ ((vars.account.profile.found default false) as String) ++ ", reason=" ++ ((vars.clayError default "none") as String) ++ ", status=" ++ ((vars.clayStatus default "none") as String) ++ ", mismatch=" ++ ((vars.account.profile.match_warning != null) as String) ++ ", quota_remaining=" ++ ((vars.clayQuota.remaining default "n/a") as String) ++ ", correlation_id=" ++ correlationId]' />
+    <!-- Drop the cached text from memory. -->
+    <set-variable variableName="cachedProfile" value="#[null]" />
+  </flow>
+</mule>

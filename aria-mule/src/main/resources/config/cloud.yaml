@@ -1,0 +1,26 @@
+# Settings for running this app on CloudHub 2.0. Runtime Manager properties can override these.
+http: # Group the web listener settings.
+  host: "0.0.0.0" # Listen on all network interfaces so CloudHub's load balancer can reach the app.
+  port: "8081" # CloudHub 2.0 sends public HTTP traffic to port 8081 inside the app.
+api: # Group the API Manager settings.
+  id: "21299482" # API Instance ID from API Manager (Sandbox, ARIA Experience API v1).
+ai: # Group the AI settings used by ask.xml.
+  model: "nvidia/nemotron-3.5-lightning-free" # Free model on Vercel AI Gateway; override with the ai.model property.
+  propose: # POST /api/v1/icp/propose settings (0.7.2). None are secret.
+    model: "nvidia/nemotron-3.5-lightning-free" # Gateway model for ICP drafts. Free; the gateway catalog lists an on/off reasoning toggle for it.
+    reasoning: "off" # "off" sends thinking {type: "disabled"} so the model writes the JSON instead of thinking; "on" leaves thinking out.
+    maxTokens: "3000" # Output token cap per try (500-16000).
+    timeoutMs: "25000" # Gateway response timeout per try, in milliseconds.
+  # ai.gateway.apiKey is NOT here on purpose. Set it as a protected property in Runtime Manager.
+# search.apiKey (the Tavily key for web_search) is NOT here on purpose either. Set it as a protected property in Runtime Manager.
+discover: # Company discovery settings (0.7.0, discover.xml). None of these are secret.
+  provider: "clay" # Company-search provider: "clay" (Clay Public API query-mode search) or "mock" (labelled fictional companies, no Clay results used). Anything else gives 501 PROVIDER_NOT_AVAILABLE.
+  maxConcurrency: "3" # How many companies are scored (with buying signals) at the same time.
+  signalsMax: "10" # Buying signals (4 Tavily searches each) run for at most this many companies per call; the rest get top_signals [].
+clay: # Clay budget settings for discover (the key itself is NOT here).
+  discover: # Discover's own budget guard.
+    periodBudget: "10000" # Clay results discover may use per rolling 30 days (Clay's trial allows 10,000; the free plan only 100 per 30 days).
+    reserve: "100" # Results always kept back for single-company lookups (company_research, icp_score, buying_signals).
+  lookup: # Single-company lookups (company_research, icp_score, buying_signals).
+    extraResults: "9" # 0.7.1: when Clay's first record is not a clear match (for example a sub-brand), ask for this many more (1-20; each uses Clay quota).
+# clay.apiKey (Clay Public API key for company_research) is NOT here on purpose. Set it as a protected property in Runtime Manager; without it the tool is simply switched off.

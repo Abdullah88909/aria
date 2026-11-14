@@ -1,0 +1,853 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- discover.xml: Company Discovery (0.7.0, hardened in 0.7.1). Find companies that fit a saved ICP, score each with the ICP rules and buying signals, rank them. -->
+<!-- Two ways in: POST /api/v1/companies/discover (main.xml, behind Client ID Enforcement) and the AI tool discover_companies (ask.xml). -->
+<!-- Companies only ever come from the provider (Clay or the labelled mock); the AI only writes a "why it fits" line for those companies. -->
+<!-- 0.7.1: all logic, outcomes and log lines are built in dw/*.dwl files; every step sets a breadcrumb so an error names the exact step. -->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+  <!-- 1-hour cache of whole discover replies (same ICP, limit, filters, provider and why setting = same reply; no Clay results used on a hit). -->
+  <os:object-store name="ARIA_Discover_Cache" persistent="false" maxEntries="200" entryTtl="1" entryTtlUnit="HOURS" expirationInterval="5" expirationIntervalUnit="MINUTES" />
+  <!-- Clay results budget counter (survives restarts): one entry, key "discover-usage". -->
+  <os:object-store name="ARIA_Clay_Budget" persistent="true" />
+
+  <!-- aria-discover-http: POST /api/v1/companies/discover. Runs the shared logic and sends its reply or error. -->
+  <flow name="aria-discover-http">
+    <!-- No listener here: main.xml sends the request here. -->
+    <!-- Breadcrumb for error logs. -->
+    <set-variable variableName="step" value="discover_start" />
+    <!-- Log line "received" (built safely in dw/discover-log.dwl). -->
+    <set-variable variableName="logEvent" value="received" />
+    <!-- Build the line. -->
+    <ee:transform>
+      <!-- One variable. -->
+      <ee:variables>
+        <!-- vars.discoverLog becomes the text. -->
+        <ee:set-variable variableName="discoverLog" resource="dw/discover-log.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Write it. -->
+    <logger level="INFO" message="#[vars.discoverLog]" />
+    <!-- The HTTP reply includes AI why lines. -->
+    <set-variable variableName="discoverWithWhy" value="#[true]" />
+    <!-- Up to 25 companies per HTTP call. -->
+    <set-variable variableName="discoverMaxLimit" value="#[25]" />
+    <!-- The shared logic: sets vars.discoverOutcome {ok, status, body | error, message}. -->
+    <flow-ref name="aria-discover-run" />
+    <!-- Status and JSON body for the caller (errors get error, message, correlation_id). -->
+    <ee:transform>
+      <!-- One variable. -->
+      <ee:variables>
+        <!-- vars.httpReply (see dw/discover-http-reply.dwl). -->
+        <ee:set-variable variableName="httpReply" resource="dw/discover-http-reply.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- HTTP status for main.xml's listener. -->
+    <set-variable variableName="httpStatus" value="#[vars.httpReply.status]" />
+    <!-- The JSON text. -->
+    <set-payload value="#[vars.httpReply.body]" mimeType="application/json" />
+    <!-- Anything unexpected. -->
+    <error-handler>
+      <!-- Log safely and answer 500. -->
+      <on-error-continue type="ANY">
+        <!-- Safe ERROR line: error type, step and a cleaned first line of the description (see dw/discover-error-log.dwl). -->
+        <ee:transform>
+          <!-- One variable. -->
+          <ee:variables>
+            <!-- vars.discoverErrorLog. -->
+            <ee:set-variable variableName="discoverErrorLog" resource="dw/discover-error-log.dwl" />
+          </ee:variables>
+        </ee:transform>
+        <!-- Write it. -->
+        <logger level="ERROR" message="#[vars.discoverErrorLog]" />
+        <!-- The 500 outcome with step and error type (no data). -->
+        <ee:transform>
+          <!-- One variable. -->
+          <ee:variables>
+            <!-- vars.discoverOutcome (see dw/discover-error-body.dwl). -->
+            <ee:set-variable variableName="discoverOutcome" resource="dw/discover-error-body.dwl" />
+          </ee:variables>
+        </ee:transform>
+        <!-- The error body (error, message, correlation_id). -->
+        <ee:transform>
+          <!-- One variable. -->
+          <ee:variables>
+            <!-- vars.httpReply (see dw/discover-http-reply.dwl). -->
+            <ee:set-variable variableName="httpReply" resource="dw/discover-http-reply.dwl" />
+          </ee:variables>
+        </ee:transform>
+        <!-- Answer 500. -->
+        <set-variable variableName="httpStatus" value="#[vars.httpReply.status]" />
+        <!-- The JSON text. -->
+        <set-payload value="#[vars.httpReply.body]" mimeType="application/json" />
+      </on-error-continue>
+    </error-handler>
+  </flow>
+
+  <!-- aria-tool-discover-companies: the agent's discover_companies tool. Same logic, max 5 companies, no AI why lines. -->
+  <flow name="aria-tool-discover-companies">
+    <!-- Breadcrumb for error logs. -->
+    <set-variable variableName="step" value="discover_tool" />
+    <!-- No why lines for the agent (it writes its own answer). -->
+    <set-variable variableName="discoverWithWhy" value="#[false]" />
+    <!-- Up to 5 companies per tool call. -->
+    <set-variable variableName="discoverMaxLimit" value="#[5]" />
+    <!-- The request from the tool call {profileId, limit}. -->
+    <ee:transform>
+      <!-- Replace the payload. -->
+      <ee:message>
+        <!-- See dw/discover-tool-request.dwl. -->
+        <ee:set-payload resource="dw/discover-tool-request.dwl" />
+      </ee:message>
+    </ee:transform>
+    <!-- try: a discover failure becomes a tool error, never a broken agent loop. -->
+    <try>
+      <!-- The shared logic. -->
+      <flow-ref name="aria-discover-run" />
+      <!-- Anything unexpected. -->
+      <error-handler>
+        <!-- Log safely; the agent gets INTERNAL_ERROR. -->
+        <on-error-continue type="ANY">
+          <!-- Safe ERROR line: error type, step and a cleaned first line of the description (see dw/discover-error-log.dwl). -->
+          <ee:transform>
+            <!-- One variable. -->
+            <ee:variables>
+              <!-- vars.discoverErrorLog. -->
+              <ee:set-variable variableName="discoverErrorLog" resource="dw/discover-error-log.dwl" />
+            </ee:variables>
+          </ee:transform>
+          <!-- Write it. -->
+          <logger level="ERROR" message="#[vars.discoverErrorLog]" />
+          <!-- The 500 outcome with step and error type (no data). -->
+          <ee:transform>
+            <!-- One variable. -->
+            <ee:variables>
+              <!-- vars.discoverOutcome (see dw/discover-error-body.dwl). -->
+              <ee:set-variable variableName="discoverOutcome" resource="dw/discover-error-body.dwl" />
+            </ee:variables>
+          </ee:transform>
+        </on-error-continue>
+      </error-handler>
+    </try>
+    <!-- What the agent sees: companies (no why lines) or the error. -->
+    <ee:transform>
+      <!-- Replace the payload. -->
+      <ee:message>
+        <!-- See dw/discover-tool-result.dwl. -->
+        <ee:set-payload resource="dw/discover-tool-result.dwl" />
+      </ee:message>
+    </ee:transform>
+    <!-- Nothing for the web-search step to reuse. -->
+    <set-variable variableName="searchSpec" value="#[null]" />
+  </flow>
+
+  <!-- aria-discover-run: the shared logic. Input: payload = request body. Output: vars.discoverOutcome. -->
+  <flow name="aria-discover-run">
+    <!-- Breadcrumb for error logs. -->
+    <set-variable variableName="step" value="discover_settings" />
+    <!-- Settings from properties; keys are only checked for "set or not". -->
+    <ee:transform>
+      <!-- One variable. -->
+      <ee:variables>
+        <!-- vars.discoverConfig (see dw/discover-config.dwl). -->
+        <ee:set-variable variableName="discoverConfig" resource="dw/discover-config.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- No outcome yet. -->
+    <set-variable variableName="discoverOutcome" value="#[null]" />
+    <!-- No ICP lookup yet. -->
+    <set-variable variableName="icpResolve" value="#[null]" />
+    <!-- Breadcrumb for error logs. -->
+    <set-variable variableName="step" value="discover_validate" />
+    <!-- Check the body: {{ok, profileId, limit, filters}} or {{ok: false, message}}. -->
+    <ee:transform>
+      <!-- One variable. -->
+      <ee:variables>
+        <!-- vars.discoverRequest (see dw/discover-validate.dwl). -->
+        <ee:set-variable variableName="discoverRequest" resource="dw/discover-validate.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Load the saved ICP only for a good request. -->
+    <choice>
+      <!-- Good request. -->
+      <when expression="#[vars.discoverRequest.ok default false]">
+        <!-- Breadcrumb for error logs. -->
+        <set-variable variableName="step" value="discover_icp" />
+        <!-- Which profile to load. -->
+        <ee:transform>
+          <!-- One variable. -->
+          <ee:variables>
+            <!-- vars.icpSource (see dw/discover-icp-source.dwl). -->
+            <ee:set-variable variableName="icpSource" resource="dw/discover-icp-source.dwl" />
+          </ee:variables>
+        </ee:transform>
+        <!-- Sets vars.icp, vars.icpProfile and vars.icpResolve (icp.xml). -->
+        <flow-ref name="aria-icp-resolve" />
+      </when>
+    </choice>
+    <!-- Error outcome (400, 404, 501, 503) or null when ready. -->
+    <ee:transform>
+      <!-- One variable. -->
+      <ee:variables>
+        <!-- vars.discoverOutcome (see dw/discover-gate.dwl). -->
+        <ee:set-variable variableName="discoverOutcome" resource="dw/discover-gate.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Go on only when ready. -->
+    <choice>
+      <!-- Ready. -->
+      <when expression="#[vars.discoverOutcome == null]">
+        <!-- Breadcrumb for error logs. -->
+        <set-variable variableName="step" value="discover_map_query" />
+        <!-- The ICP as a Clay search query. -->
+        <ee:transform>
+          <!-- One variable. -->
+          <ee:variables>
+            <!-- vars.clayQuery (see dw/discover-clay-query.dwl). -->
+            <ee:set-variable variableName="clayQuery" resource="dw/discover-clay-query.dwl" />
+          </ee:variables>
+        </ee:transform>
+        <!-- The cache key for this request. -->
+        <ee:transform>
+          <!-- One variable. -->
+          <ee:variables>
+            <!-- vars.discoverCacheKey (see dw/discover-cache-key.dwl). -->
+            <ee:set-variable variableName="discoverCacheKey" resource="dw/discover-cache-key.dwl" />
+          </ee:variables>
+        </ee:transform>
+        <!-- Breadcrumb for error logs. -->
+        <set-variable variableName="step" value="discover_cache_read" />
+        <!-- Look in the 1-hour cache ("" when missing). -->
+        <os:retrieve key="#[vars.discoverCacheKey]" objectStore="ARIA_Discover_Cache" target="discoverCached">
+          <!-- Missing: empty text. -->
+          <os:default-value>#['']</os:default-value>
+        </os:retrieve>
+        <!-- Hit or miss. -->
+        <choice>
+          <!-- Hit: answer from the cache, no Clay results used. -->
+          <when expression="#[not isEmpty(vars.discoverCached default '')]">
+            <!-- The cached reply as a success outcome (meta.cached true). -->
+            <ee:transform>
+              <!-- One variable. -->
+              <ee:variables>
+                <!-- vars.discoverOutcome (see dw/discover-cached-body.dwl). -->
+                <ee:set-variable variableName="discoverOutcome" resource="dw/discover-cached-body.dwl" />
+              </ee:variables>
+            </ee:transform>
+            <!-- Log line "cache_hit" (built safely in dw/discover-log.dwl). -->
+            <set-variable variableName="logEvent" value="cache_hit" />
+            <!-- Build the line. -->
+            <ee:transform>
+              <!-- One variable. -->
+              <ee:variables>
+                <!-- vars.discoverLog becomes the text. -->
+                <ee:set-variable variableName="discoverLog" resource="dw/discover-log.dwl" />
+              </ee:variables>
+            </ee:transform>
+            <!-- Write it. -->
+            <logger level="INFO" message="#[vars.discoverLog]" />
+          </when>
+          <!-- Miss. -->
+          <otherwise>
+            <!-- Clay calls happen in aria-discover-fresh. -->
+            <flow-ref name="aria-discover-fresh" />
+          </otherwise>
+        </choice>
+      </when>
+      <!-- Not ready. -->
+      <otherwise>
+        <!-- Log line "refused" (built safely in dw/discover-log.dwl). -->
+        <set-variable variableName="logEvent" value="refused" />
+        <!-- Build the line. -->
+        <ee:transform>
+          <!-- One variable. -->
+          <ee:variables>
+            <!-- vars.discoverLog becomes the text. -->
+            <ee:set-variable variableName="discoverLog" resource="dw/discover-log.dwl" />
+          </ee:variables>
+        </ee:transform>
+        <!-- Write it. -->
+        <logger level="INFO" message="#[vars.discoverLog]" />
+      </otherwise>
+    </choice>
+    <!-- Log line "done" (built safely in dw/discover-log.dwl). -->
+    <set-variable variableName="logEvent" value="done" />
+    <!-- Build the line. -->
+    <ee:transform>
+      <!-- One variable. -->
+      <ee:variables>
+        <!-- vars.discoverLog becomes the text. -->
+        <ee:set-variable variableName="discoverLog" resource="dw/discover-log.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Write it. -->
+    <logger level="INFO" message="#[vars.discoverLog]" />
+  </flow>
+
+  <!-- aria-discover-fresh: budget check, provider call, budget update, scoring. Sets vars.discoverOutcome. -->
+  <flow name="aria-discover-fresh">
+    <!-- Breadcrumb for error logs. -->
+    <set-variable variableName="step" value="discover_budget" />
+    <!-- The budget counter ("" when none yet). -->
+    <os:retrieve key="discover-usage" objectStore="ARIA_Clay_Budget" target="budgetText">
+      <!-- Missing: empty text. -->
+      <os:default-value>#['']</os:default-value>
+    </os:retrieve>
+    <!-- Is this limit within the budget? -->
+    <ee:transform>
+      <!-- One variable. -->
+      <ee:variables>
+        <!-- vars.budgetCheck (see dw/discover-budget-check.dwl). -->
+        <ee:set-variable variableName="budgetCheck" resource="dw/discover-budget-check.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- 429 for Clay when over budget, else null. -->
+    <ee:transform>
+      <!-- One variable. -->
+      <ee:variables>
+        <!-- vars.discoverOutcome (see dw/discover-budget-outcome.dwl). -->
+        <ee:set-variable variableName="discoverOutcome" resource="dw/discover-budget-outcome.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Over budget or not. -->
+    <choice>
+      <!-- Over budget. -->
+      <when expression="#[vars.discoverOutcome != null]">
+        <!-- Log line "budget_refused" (built safely in dw/discover-log.dwl). -->
+        <set-variable variableName="logEvent" value="budget_refused" />
+        <!-- Build the line. -->
+        <ee:transform>
+          <!-- One variable. -->
+          <ee:variables>
+            <!-- vars.discoverLog becomes the text. -->
+            <ee:set-variable variableName="discoverLog" resource="dw/discover-log.dwl" />
+          </ee:variables>
+        </ee:transform>
+        <!-- Write it. -->
+        <logger level="WARN" message="#[vars.discoverLog]" />
+      </when>
+      <!-- Within budget. -->
+      <otherwise>
+        <!-- Breadcrumb for error logs. -->
+        <set-variable variableName="step" value="discover_provider" />
+        <!-- Clay or mock: sets vars.providerResult. -->
+        <flow-ref name="aria-company-search-provider" />
+        <!-- Log line "provider" (built safely in dw/discover-log.dwl). -->
+        <set-variable variableName="logEvent" value="provider" />
+        <!-- Build the line. -->
+        <ee:transform>
+          <!-- One variable. -->
+          <ee:variables>
+            <!-- vars.discoverLog becomes the text. -->
+            <ee:set-variable variableName="discoverLog" resource="dw/discover-log.dwl" />
+          </ee:variables>
+        </ee:transform>
+        <!-- Write it. -->
+        <logger level="INFO" message="#[vars.discoverLog]" />
+        <!-- Count the Clay results used. -->
+        <choice>
+          <!-- Clay answered with results. -->
+          <when expression="#[(vars.discoverConfig.provider == 'clay') and (vars.providerResult.ok default false)]">
+            <!-- Breadcrumb for error logs. -->
+            <set-variable variableName="step" value="discover_budget_update" />
+            <!-- The new counter. -->
+            <ee:transform>
+              <!-- One variable. -->
+              <ee:variables>
+                <!-- vars.budgetNext (see dw/discover-budget-update.dwl). -->
+                <ee:set-variable variableName="budgetNext" resource="dw/discover-budget-update.dwl" />
+              </ee:variables>
+            </ee:transform>
+            <!-- The counter as JSON text. -->
+            <ee:transform>
+              <!-- One variable. -->
+              <ee:variables>
+                <!-- vars.budgetNextText (see dw/discover-budget-text.dwl). -->
+                <ee:set-variable variableName="budgetNextText" resource="dw/discover-budget-text.dwl" />
+              </ee:variables>
+            </ee:transform>
+            <!-- Save it (survives restarts). -->
+            <os:store key="discover-usage" objectStore="ARIA_Clay_Budget">
+              <!-- The JSON text. -->
+              <os:value>#[vars.budgetNextText]</os:value>
+            </os:store>
+          </when>
+        </choice>
+        <!-- Provider error outcome, or null. -->
+        <ee:transform>
+          <!-- One variable. -->
+          <ee:variables>
+            <!-- vars.discoverOutcome (see dw/discover-provider-outcome.dwl). -->
+            <ee:set-variable variableName="discoverOutcome" resource="dw/discover-provider-outcome.dwl" />
+          </ee:variables>
+        </ee:transform>
+        <!-- Provider failed or not. -->
+        <choice>
+          <!-- Failed. -->
+          <when expression="#[vars.discoverOutcome != null]">
+            <!-- Log line "provider_failed" (built safely in dw/discover-log.dwl). -->
+            <set-variable variableName="logEvent" value="provider_failed" />
+            <!-- Build the line. -->
+            <ee:transform>
+              <!-- One variable. -->
+              <ee:variables>
+                <!-- vars.discoverLog becomes the text. -->
+                <ee:set-variable variableName="discoverLog" resource="dw/discover-log.dwl" />
+              </ee:variables>
+            </ee:transform>
+            <!-- Write it. -->
+            <logger level="WARN" message="#[vars.discoverLog]" />
+          </when>
+          <!-- Worked: score and rank. -->
+          <otherwise>
+            <!-- Sets vars.discoverOutcome to the success outcome. -->
+            <flow-ref name="aria-discover-score-and-rank" />
+          </otherwise>
+        </choice>
+      </otherwise>
+    </choice>
+  </flow>
+
+  <!-- aria-discover-score-and-rank: score every provider company (ICP rules + buying signals, a few at a time), rank, add why lines, build the reply. -->
+  <flow name="aria-discover-score-and-rank">
+    <!-- Breadcrumb for error logs. -->
+    <set-variable variableName="step" value="discover_candidates" />
+    <!-- Tidy domains, drop duplicates and exclude_domains, cap at limit. -->
+    <ee:transform>
+      <!-- One variable. -->
+      <ee:variables>
+        <!-- vars.discoverCandidates (see dw/discover-candidates.dwl). -->
+        <ee:set-variable variableName="discoverCandidates" resource="dw/discover-candidates.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Log line "candidates" (built safely in dw/discover-log.dwl). -->
+    <set-variable variableName="logEvent" value="candidates" />
+    <!-- Build the line. -->
+    <ee:transform>
+      <!-- One variable. -->
+      <ee:variables>
+        <!-- vars.discoverLog becomes the text. -->
+        <ee:set-variable variableName="discoverLog" resource="dw/discover-log.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Write it. -->
+    <logger level="INFO" message="#[vars.discoverLog]" />
+    <!-- Breadcrumb for error logs. -->
+    <set-variable variableName="step" value="discover_score" />
+    <!-- Each company at the same time, at most discover.maxConcurrency at once; each route's payload is that company's row. -->
+    <parallel-foreach collection="#[vars.discoverCandidates.candidates default []]" maxConcurrency="${discover.maxConcurrency}" timeout="120000">
+      <!-- This company. -->
+      <set-variable variableName="candidate" value="#[payload]" />
+      <!-- ICP score for this company (the provider row is the profile). -->
+      <ee:transform>
+        <!-- One variable. -->
+        <ee:variables>
+          <!-- vars.icpScore (see dw/icp-score.dwl). -->
+          <ee:set-variable variableName="icpScore" resource="dw/icp-score.dwl" />
+        </ee:variables>
+      </ee:transform>
+      <!-- No signals yet. -->
+      <set-variable variableName="signalResult" value="#[null]" />
+      <!-- Run signals or not, and why. -->
+      <ee:transform>
+        <!-- One variable. -->
+        <ee:variables>
+          <!-- vars.signalPlan (see dw/discover-signal-plan.dwl). -->
+          <ee:set-variable variableName="signalPlan" resource="dw/discover-signal-plan.dwl" />
+        </ee:variables>
+      </ee:transform>
+      <!-- Status as planned. -->
+      <set-variable variableName="signalsStatus" value="#[vars.signalPlan.status]" />
+      <!-- Run when planned. -->
+      <choice>
+        <!-- Planned. -->
+        <when expression="#[vars.signalPlan.run default false]">
+          <!-- The domain the signal rules read. -->
+          <set-variable variableName="lookupDomain" value="#[vars.candidate.domain]" />
+          <!-- Account context from the provider row (no extra Clay lookup). -->
+          <ee:transform>
+            <!-- One variable. -->
+            <ee:variables>
+              <!-- vars.account (see dw/discover-signal-account.dwl). -->
+              <ee:set-variable variableName="account" resource="dw/discover-signal-account.dwl" />
+            </ee:variables>
+          </ee:transform>
+          <!-- try: one company's signal problem never stops the others. -->
+          <try>
+            <!-- 4 Tavily searches + the 6 signal rules (signals.xml); sets vars.signalResult. -->
+            <flow-ref name="aria-signals-for-account" />
+            <!-- Anything failed. -->
+            <error-handler>
+              <!-- Keep the company, without signals. -->
+              <on-error-continue type="ANY">
+                <!-- No signals. -->
+                <set-variable variableName="signalResult" value="#[null]" />
+                <!-- Say why. -->
+                <set-variable variableName="signalsStatus" value="error" />
+              </on-error-continue>
+            </error-handler>
+          </try>
+        </when>
+      </choice>
+      <!-- This company's row; parallel-foreach collects each payload. -->
+      <ee:transform>
+        <!-- Replace the payload. -->
+        <ee:message>
+          <!-- See dw/discover-row.dwl. -->
+          <ee:set-payload resource="dw/discover-row.dwl" />
+        </ee:message>
+      </ee:transform>
+    </parallel-foreach>
+    <!-- Breadcrumb for error logs. -->
+    <set-variable variableName="step" value="discover_rank" />
+    <!-- Rank and apply filters.tiers. -->
+    <ee:transform>
+      <!-- One variable. -->
+      <ee:variables>
+        <!-- vars.discoverRanked (see dw/discover-rank.dwl). -->
+        <ee:set-variable variableName="discoverRanked" resource="dw/discover-rank.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- The ranked rows, every field guarded. -->
+    <ee:transform>
+      <!-- One variable. -->
+      <ee:variables>
+        <!-- vars.discoverRows (see dw/discover-rows.dwl). -->
+        <ee:set-variable variableName="discoverRows" resource="dw/discover-rows.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- No why lines yet. -->
+    <set-variable variableName="whyRead" value="#[null]" />
+    <!-- Default why status. -->
+    <set-variable variableName="whyStatusCode" value="skipped" />
+    <!-- Why lines only for HTTP calls with results. -->
+    <choice>
+      <!-- Wanted. -->
+      <when expression="#[(vars.discoverWithWhy default false) and not isEmpty(vars.discoverRows default [])]">
+        <!-- Breadcrumb for error logs. -->
+        <set-variable variableName="step" value="discover_why" />
+        <!-- Never fails: sets vars.whyRead or vars.whyStatusCode. -->
+        <flow-ref name="aria-discover-why" />
+      </when>
+    </choice>
+    <!-- Breadcrumb for error logs. -->
+    <set-variable variableName="step" value="discover_reply_meta" />
+    <!-- The meta block. -->
+    <ee:transform>
+      <!-- One variable. -->
+      <ee:variables>
+        <!-- vars.discoverMeta (see dw/discover-meta.dwl). -->
+        <ee:set-variable variableName="discoverMeta" resource="dw/discover-meta.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Breadcrumb for error logs. -->
+    <set-variable variableName="step" value="discover_reply_body" />
+    <!-- The reply {results, meta}. -->
+    <ee:transform>
+      <!-- One variable. -->
+      <ee:variables>
+        <!-- vars.discoverResponse (see dw/discover-response.dwl). -->
+        <ee:set-variable variableName="discoverResponse" resource="dw/discover-response.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Breadcrumb for error logs. -->
+    <set-variable variableName="step" value="discover_reply_write" />
+    <!-- The success outcome with the reply as JSON text. -->
+    <ee:transform>
+      <!-- One variable. -->
+      <ee:variables>
+        <!-- vars.discoverOutcome (see dw/discover-body.dwl). -->
+        <ee:set-variable variableName="discoverOutcome" resource="dw/discover-body.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Breadcrumb for error logs. -->
+    <set-variable variableName="step" value="discover_cache_write" />
+    <!-- Cache the reply for 1 hour. -->
+    <os:store key="#[vars.discoverCacheKey]" objectStore="ARIA_Discover_Cache">
+      <!-- The JSON text. -->
+      <os:value>#[vars.discoverOutcome.body]</os:value>
+    </os:store>
+    <!-- Log line "scored" (built safely in dw/discover-log.dwl). -->
+    <set-variable variableName="logEvent" value="scored" />
+    <!-- Build the line. -->
+    <ee:transform>
+      <!-- One variable. -->
+      <ee:variables>
+        <!-- vars.discoverLog becomes the text. -->
+        <ee:set-variable variableName="discoverLog" resource="dw/discover-log.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Write it. -->
+    <logger level="INFO" message="#[vars.discoverLog]" />
+  </flow>
+
+  <!-- aria-discover-why: ask the AI for one "why it fits" line per company. Never fails: on any problem whyStatusCode says why and why_fits stays null. -->
+  <flow name="aria-discover-why">
+    <!-- Key set or not. -->
+    <choice>
+      <!-- No AI key. -->
+      <when expression="#[not (vars.discoverConfig.aiKeySet default false)]">
+        <!-- Say why. -->
+        <set-variable variableName="whyStatusCode" value="ai_not_configured" />
+      </when>
+      <!-- Ask. -->
+      <otherwise>
+        <!-- No status yet. -->
+        <set-variable variableName="whyModelStatus" value="#[null]" />
+        <!-- try: the AI never breaks the reply. -->
+        <try>
+          <!-- The AI request (no tools). -->
+          <ee:transform>
+            <!-- Replace the payload. -->
+            <ee:message>
+              <!-- See dw/discover-why-request.dwl. -->
+              <ee:set-payload resource="dw/discover-why-request.dwl" />
+            </ee:message>
+          </ee:transform>
+            <!-- Same gateway and key header as ask.xml; up to 45 seconds. -->
+            <http:request method="POST" config-ref="ARIA_Vercel_Gateway" path="/v1/messages" responseTimeout="45000">
+              <!-- The key comes from the protected property. -->
+              <http:headers>#[{'x-api-key': p('ai.gateway.apiKey'), 'anthropic-version': '2023-06-01'}]</http:headers>
+              <!-- Read every status ourselves. -->
+              <http:response-validator>
+                <!-- 100-599 count as received. -->
+                <http:success-status-code-validator values="100..599" />
+              </http:response-validator>
+            </http:request>
+            <!-- Remember the status. -->
+            <set-variable variableName="whyModelStatus" value="#[attributes.statusCode]" />
+            <!-- OK or not. -->
+            <choice>
+              <!-- OK. -->
+              <when expression="#[vars.whyModelStatus == 200]">
+                <!-- Read the reply once. -->
+                <ee:transform>
+                  <!-- One variable. -->
+                  <ee:variables>
+                    <!-- vars.reply (see dw/read-model-reply.dwl). -->
+                    <ee:set-variable variableName="reply" resource="dw/read-model-reply.dwl" />
+                  </ee:variables>
+                </ee:transform>
+                <!-- Lines for our domains only: {lines, status, parse_error}. -->
+                <ee:transform>
+                  <!-- One variable. -->
+                  <ee:variables>
+                    <!-- vars.whyRead (see dw/discover-why-read.dwl). -->
+                    <ee:set-variable variableName="whyRead" resource="dw/discover-why-read.dwl" />
+                  </ee:variables>
+                </ee:transform>
+              </when>
+              <!-- Error status. -->
+              <otherwise>
+                <!-- Say why. -->
+                <set-variable variableName="whyStatusCode" value="ai_failed" />
+              </otherwise>
+            </choice>
+            <!-- Any error. -->
+            <error-handler>
+              <!-- Keep going without lines. -->
+              <on-error-continue type="ANY">
+                <!-- No lines. -->
+                <set-variable variableName="whyRead" value="#[null]" />
+                <!-- Say why. -->
+                <set-variable variableName="whyStatusCode" value="ai_failed" />
+              </on-error-continue>
+            </error-handler>
+          </try>
+      </otherwise>
+    </choice>
+    <!-- Log line "why" (built safely in dw/discover-log.dwl). -->
+    <set-variable variableName="logEvent" value="why" />
+    <!-- Build the line. -->
+    <ee:transform>
+      <!-- One variable. -->
+      <ee:variables>
+        <!-- vars.discoverLog becomes the text. -->
+        <ee:set-variable variableName="discoverLog" resource="dw/discover-log.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Write it. -->
+    <logger level="INFO" message="#[vars.discoverLog]" />
+  </flow>
+
+  <!-- aria-company-search-provider: the provider adapter. Sets vars.providerResult {ok, rows, resultsReturned, quota, shape} or {ok: false, status, error, message}. -->
+  <flow name="aria-company-search-provider">
+    <!-- No Clay error yet. -->
+    <set-variable variableName="clayError" value="#[null]" />
+    <!-- No Clay status yet. -->
+    <set-variable variableName="clayStatus" value="#[null]" />
+    <!-- No search yet. -->
+    <set-variable variableName="claySearch" value="#[null]" />
+    <!-- Which provider. -->
+    <choice>
+      <!-- Mock: fictional, labelled companies from a file; no Clay results used. -->
+      <when expression="#[vars.discoverConfig.provider == 'mock']">
+        <!-- The mock file (resources/mock/clay-discover-mock.json). -->
+        <ee:transform>
+          <!-- Replace the payload. -->
+          <ee:message>
+            <!-- See dw/discover-mock-load.dwl. -->
+            <ee:set-payload resource="dw/discover-mock-load.dwl" />
+          </ee:message>
+        </ee:transform>
+        <!-- Read it like a Clay reply. -->
+        <ee:transform>
+          <!-- One variable. -->
+          <ee:variables>
+            <!-- vars.providerResult (see dw/discover-provider-read.dwl). -->
+            <ee:set-variable variableName="providerResult" resource="dw/discover-provider-read.dwl" />
+          </ee:variables>
+        </ee:transform>
+      </when>
+      <!-- Clay: create the search, then run it once. -->
+      <when expression="#[vars.discoverConfig.provider == 'clay']">
+        <!-- Breadcrumb for error logs. -->
+        <set-variable variableName="step" value="discover_provider_create" />
+        <!-- Body {query}. -->
+        <ee:transform>
+          <!-- Replace the payload. -->
+          <ee:message>
+            <!-- See dw/discover-clay-create-body.dwl. -->
+            <ee:set-payload resource="dw/discover-clay-create-body.dwl" />
+          </ee:message>
+        </ee:transform>
+        <!-- Call 1: create the search (up to 15 seconds). -->
+        <try>
+          <!-- Clay Public API (ARIA_Clay_API in tools.xml); the key comes only from the protected clay.apiKey property. -->
+          <http:request method="POST" config-ref="ARIA_Clay_API" path="/public/v0/search/query-mode" responseTimeout="15000">
+            <!-- Clay's key header. -->
+            <http:headers>#[{'clay-api-key': p('clay.apiKey')}]</http:headers>
+            <!-- Read every status ourselves. -->
+            <http:response-validator>
+              <!-- 100-599 count as received. -->
+              <http:success-status-code-validator values="100..599" />
+            </http:response-validator>
+          </http:request>
+          <!-- Remember the status. -->
+          <set-variable variableName="clayStatus" value="#[attributes.statusCode]" />
+          <!-- Could not reach Clay, or too slow. -->
+          <error-handler>
+            <!-- Connection problem or timeout: no Mule error, just a code. -->
+            <on-error-continue type="HTTP:CONNECTIVITY, HTTP:TIMEOUT">
+              <!-- timeout or unreachable. -->
+              <ee:transform>
+                <!-- One variable. -->
+                <ee:variables>
+                  <!-- vars.clayError (see dw/clay-error-kind.dwl). -->
+                  <ee:set-variable variableName="clayError" resource="dw/clay-error-kind.dwl" />
+                </ee:variables>
+              </ee:transform>
+            </on-error-continue>
+          </error-handler>
+        </try>
+        <!-- Read the search id when call 1 worked. -->
+        <choice>
+          <!-- Call 1 OK. -->
+          <when expression="#[vars.clayError == null and vars.clayStatus == 200]">
+            <!-- {searchId} or null. -->
+            <ee:transform>
+              <!-- One variable. -->
+              <ee:variables>
+                <!-- vars.claySearch (see dw/clay-read-search.dwl). -->
+                <ee:set-variable variableName="claySearch" resource="dw/clay-read-search.dwl" />
+              </ee:variables>
+            </ee:transform>
+            <!-- No id: a bad reply. -->
+            <choice>
+              <!-- Missing. -->
+              <when expression="#[vars.claySearch.searchId == null]">
+                <!-- Code only. -->
+                <set-variable variableName="clayError" value="bad_reply" />
+              </when>
+            </choice>
+          </when>
+        </choice>
+        <!-- Call 2 only after a good call 1. -->
+        <choice>
+          <!-- Ready. -->
+          <when expression="#[vars.clayError == null and vars.clayStatus == 200]">
+            <!-- Breadcrumb for error logs. -->
+            <set-variable variableName="step" value="discover_provider_run" />
+            <!-- Body {limit}. -->
+            <ee:transform>
+              <!-- Replace the payload. -->
+              <ee:message>
+                <!-- See dw/discover-clay-run-body.dwl. -->
+                <ee:set-payload resource="dw/discover-clay-run-body.dwl" />
+              </ee:message>
+            </ee:transform>
+            <!-- Call 2: run the search once for `limit` companies (up to 20 seconds). -->
+            <try>
+              <!-- Clay Public API (ARIA_Clay_API in tools.xml); the key comes only from the protected clay.apiKey property. -->
+              <http:request method="POST" config-ref="ARIA_Clay_API" path="/public/v0/search/query-mode/{searchId}/run" responseTimeout="20000">
+                <!-- Clay's key header. -->
+                <http:headers>#[{'clay-api-key': p('clay.apiKey')}]</http:headers>
+                <!-- The search id from the first call. -->
+                <http:uri-params>#[{'searchId': vars.claySearch.searchId}]</http:uri-params>
+                <!-- Read every status ourselves. -->
+                <http:response-validator>
+                  <!-- 100-599 count as received. -->
+                  <http:success-status-code-validator values="100..599" />
+                </http:response-validator>
+              </http:request>
+              <!-- Remember the status. -->
+              <set-variable variableName="clayStatus" value="#[attributes.statusCode]" />
+              <!-- Could not reach Clay, or too slow. -->
+              <error-handler>
+                <!-- Connection problem or timeout: no Mule error, just a code. -->
+                <on-error-continue type="HTTP:CONNECTIVITY, HTTP:TIMEOUT">
+                  <!-- timeout or unreachable. -->
+                  <ee:transform>
+                    <!-- One variable. -->
+                    <ee:variables>
+                      <!-- vars.clayError (see dw/clay-error-kind.dwl). -->
+                      <ee:set-variable variableName="clayError" resource="dw/clay-error-kind.dwl" />
+                    </ee:variables>
+                  </ee:transform>
+                </on-error-continue>
+              </error-handler>
+            </try>
+          </when>
+        </choice>
+        <!-- Breadcrumb for error logs. -->
+        <set-variable variableName="step" value="discover_provider_read" />
+        <!-- Read the result or the error. -->
+        <choice>
+          <!-- Both calls OK. -->
+          <when expression="#[vars.clayError == null and vars.clayStatus == 200]">
+            <!-- Rows (tolerant of shape variants), quota, shape facts. -->
+            <ee:transform>
+              <!-- One variable. -->
+              <ee:variables>
+                <!-- vars.providerResult (see dw/discover-provider-read.dwl). -->
+                <ee:set-variable variableName="providerResult" resource="dw/discover-provider-read.dwl" />
+              </ee:variables>
+            </ee:transform>
+          </when>
+          <!-- Something failed. -->
+          <otherwise>
+            <!-- Map the failure to ARIA codes. -->
+            <ee:transform>
+              <!-- One variable. -->
+              <ee:variables>
+                <!-- vars.providerResult (see dw/discover-provider-error.dwl). -->
+                <ee:set-variable variableName="providerResult" resource="dw/discover-provider-error.dwl" />
+              </ee:variables>
+            </ee:transform>
+          </otherwise>
+        </choice>
+      </when>
+      <!-- No such provider. -->
+      <otherwise>
+        <!-- Code only. -->
+        <set-variable variableName="clayError" value="no_provider" />
+        <!-- 501 PROVIDER_NOT_AVAILABLE. -->
+        <ee:transform>
+          <!-- One variable. -->
+          <ee:variables>
+            <!-- vars.providerResult (see dw/discover-provider-error.dwl). -->
+            <ee:set-variable variableName="providerResult" resource="dw/discover-provider-error.dwl" />
+          </ee:variables>
+        </ee:transform>
+      </otherwise>
+    </choice>
+  </flow>
+</mule>

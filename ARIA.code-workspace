@@ -1,0 +1,16 @@
+{ // Open both ARIA projects in one Cursor window.
+  "folders": [ // Each project stays top-level so Code Builder still sees the Mule app.
+    { "name": "aria-mule", "path": "aria-mule" }, // The Mule backend we deploy to CloudHub.
+    { "name": "aria-web", "path": "aria-web" } // The Next.js web app that calls the Mule API.
+  ],
+  "settings": {
+    "files.exclude": {
+      "**/.git": true,
+      "**/.svn": true,
+      "**/.hg": true,
+      "**/.DS_Store": true,
+      "**/Thumbs.db": true,
+      ".mule": true
+    }
+  }
+}

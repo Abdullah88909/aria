@@ -1,0 +1,60 @@
+%dw 2.0
+// Map the ICP (vars.icp) plus request filters (vars.discoverRequest.filters) to ONE Clay company search query.
+// Uses only Clay query fields documented by Clay: industry, estimated_employee_count, locations.any(is_headquarters, country_name).
+// Output: {query, used: {industries, countries, min_employees}, unmapped_industry_keywords}.
+output application/java
+// The ICP criteria.
+var crit = (vars.icp.criteria default []) filter ((c) -> c is Object)
+// The request filters (may be null).
+var f = vars.discoverRequest.filters default {}
+// One criterion by id, or null.
+fun criterion(id) = (crit filter ((c) -> c.id == id))[0] default null
+// The group with the most points in a criterion (the best-fit group), or null.
+fun topGroup(c) = ((c.groups default []) orderBy ((g) -> -((g.points default 0) as Number)))[0] default null
+// ICP industry keywords -> Clay (LinkedIn) industry names. Keywords not listed here are reported, never guessed.
+var industryMap = {
+  "financial services": ["Financial Services"], "financial": ["Financial Services"], "banking": ["Banking"], "bank": ["Banking"],
+  "capital markets": ["Capital Markets"], "insurance": ["Insurance"], "health care": ["Hospitals and Health Care"],
+  "healthcare": ["Hospitals and Health Care"], "hospital": ["Hospitals and Health Care"], "medical": ["Medical Equipment Manufacturing"],
+  "pharmaceutical": ["Pharmaceutical Manufacturing"], "retail": ["Retail"], "manufacturing": ["Manufacturing"],
+  "telecommunications": ["Telecommunications"], "telecom": ["Telecommunications"], "wireless": ["Wireless Services"],
+  "government": ["Government Administration"], "public sector": ["Government Administration"], "public administration": ["Government Administration"],
+  "armed forces": ["Armed Forces"], "utilities": ["Utilities"], "software": ["Software Development"],
+  "technology": ["Technology, Information and Internet"], "internet": ["Technology, Information and Internet"],
+  "information technology": ["IT Services and IT Consulting"], "it services": ["IT Services and IT Consulting"]
+}
+// Short country codes and other spellings -> the country name Clay uses.
+var countryMap = {"us": "United States", "usa": "United States", "u.s.": "United States", "united states of america": "United States", "ca": "Canada",
+  "uk": "United Kingdom", "gb": "United Kingdom", "great britain": "United Kingdom", "england": "United Kingdom", "scotland": "United Kingdom",
+  "wales": "United Kingdom", "northern ireland": "United Kingdom", "the netherlands": "Netherlands", "czech republic": "Czechia"}
+// Keep only safe characters in a value that goes inside quotes (no quotes or backslashes can get in).
+fun safe(s) = trim(((s default "") as String) replace /[^A-Za-z0-9 &,.'()\-]/ with "")
+// Capitalise each word ("united states" -> "United States").
+fun titleCase(s) = ((s as String) splitBy " ") map ((w) -> if (isEmpty(w)) w else upper(w[0]) ++ (if (sizeOf(w) > 1) w[1 to -1] else "")) joinBy " "
+// The industry keywords of the best-fit industry group.
+var industryKeywords = ((topGroup(criterion("industry")).keywords) default []) map ((k) -> lower(trim(k as String)))
+// Clay industry names for those keywords (max 10).
+var industries = ((flatten(industryKeywords map ((k) -> industryMap[k] default []))) distinctBy ((x) -> x)) filter ((x, i) -> i < 10)
+// Keywords with no known Clay industry name.
+var unmapped = industryKeywords filter ((k) -> industryMap[k] == null)
+// Country values: the request's regions, else the best-fit region group of the ICP.
+var rawCountries = if (f.regions is Array) f.regions else ((topGroup(criterion("region")).values) default [])
+// Clay country names (mapped, title-cased, safe, max 30).
+var countries = ((rawCountries map ((v) -> do { var k = lower(trim(v as String)) --- safe(countryMap[k] default titleCase(k)) })) filter ((x) -> not isEmpty(x)) distinctBy ((x) -> x)) filter ((x, i) -> i < 30)
+// Best-fit employee band minimum from the ICP (the band with the most points).
+var icpMinEmployees = (((criterion("employees").bands default []) orderBy ((b) -> -((b.points default 0) as Number)))[0].min) default 0
+// Smallest employee count: the request's min_employees, else the ICP's.
+var minEmployees = (f.min_employees default icpMinEmployees) as Number
+// The query parts.
+var clauses = (if (isEmpty(industries)) [] else ["(" ++ ((industries map ((x) -> "industry = \"" ++ safe(x) ++ "\"")) joinBy " or ") ++ ")"])
+  ++ (if (isEmpty(countries)) [] else ["locations.any(is_headquarters = true and (" ++ ((countries map ((x) -> "country_name = \"" ++ x ++ "\"")) joinBy " or ") ++ "))"])
+  ++ (if (minEmployees > 0) ["estimated_employee_count >= " ++ (floor(minEmployees) as String)] else [])
+---
+{
+  // The Clay query (a match-all size rule when the ICP gives nothing to filter on).
+  query: "select from companies where " ++ (if (isEmpty(clauses)) "estimated_employee_count >= 1" else (clauses joinBy " and ")),
+  // What was used, for the reply.
+  used: {industries: industries, countries: countries, min_employees: if (minEmployees > 0) minEmployees else null},
+  // ICP keywords that could not be mapped to a Clay industry.
+  unmapped_industry_keywords: unmapped
+}

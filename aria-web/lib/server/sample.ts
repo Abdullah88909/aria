@@ -1,0 +1,234 @@
+// SERVER ONLY. SAMPLE DATA for demoing the screens without Anypoint credentials.
+// Everything here is made up, labelled "(sample)", and shaped exactly like aria-mule 0.6.0 replies.
+// Saved sample profiles live in memory and disappear when the dev server restarts (MOCKED).
+import { DEFAULT_ICP, RESERVED_PROFILE_NAMES } from "../icp";
+import type { AskResponse, Icp, ProfilesList, ScoreResponse, ScoreResult, Signal, SignalsResponse, SignalsResult } from "../types";
+
+export type SampleReply = { status: number; body: unknown };
+
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// Same domain always gives the same made-up numbers.
+function hash(s: string) {
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
+  return h;
+}
+const corr = () => `sample-${Math.random().toString(36).slice(2, 10)}`;
+const titleCase = (domain: string) => {
+  const root = domain.split(".")[0];
+  return root.charAt(0).toUpperCase() + root.slice(1);
+};
+
+// In-memory profile store (kept on globalThis so dev hot-reloads don't wipe it).
+type Stored = { icp: Icp; saved_at: string };
+const g = globalThis as unknown as { __ariaSampleProfiles?: Map<string, Stored> };
+const store: Map<string, Stored> = g.__ariaSampleProfiles ?? (g.__ariaSampleProfiles = new Map());
+
+// Four made-up company types: fraction of each criterion's points earned, plus the value and reason shown.
+type Part = { value: unknown; frac: number | null; reason: string };
+const ARCHETYPES: Record<string, Part>[] = [
+  {
+    employees: { value: "10,001+ employees", frac: 1, reason: "1,000+ employees (counted from 10001)" },
+    industry: { value: "Banking", frac: 1, reason: "high-fit industry" },
+    revenue: { value: "$1B-$10B", frac: 1, reason: "$1B+ revenue" },
+    region: { value: "United States", frac: 1, reason: "US, Canada, UK or EU" },
+    tech_stack: { value: null, frac: null, reason: "" },
+  },
+  {
+    employees: { value: "5,001-10,000 employees", frac: 1, reason: "1,000+ employees (counted from 5001)" },
+    industry: { value: "Hospitals and Health Care", frac: 1, reason: "high-fit industry" },
+    revenue: { value: "$100M-$500M", frac: 0.6, reason: "$100M-$1B revenue" },
+    region: { value: "Canada", frac: 1, reason: "US, Canada, UK or EU" },
+    tech_stack: { value: "Salesforce, Workday", frac: 1, reason: "uses enterprise SaaS" },
+  },
+  {
+    employees: { value: "501-1,000 employees", frac: 0.5, reason: "200-999 employees (counted from 501)" },
+    industry: { value: "Software Development", frac: 0.4, reason: "technology (partial fit)" },
+    revenue: { value: 250000000, frac: 0.4, reason: "$100M-$500M total funding (revenue missing) (from total_funding_usd)" },
+    region: { value: "Germany", frac: 1, reason: "US, Canada, UK or EU" },
+    tech_stack: { value: null, frac: null, reason: "" },
+  },
+  {
+    employees: { value: "11-50 employees", frac: 0, reason: "under 200 employees (counted from 11)" },
+    industry: { value: "Marketing Services", frac: 0, reason: "No ICP keyword matched." },
+    revenue: { value: null, frac: null, reason: "" },
+    region: { value: "Singapore", frac: 0, reason: "Not in the ICP list." },
+    tech_stack: { value: null, frac: null, reason: "" },
+  },
+];
+
+export async function sampleScore(domains: string[], profile?: string): Promise<SampleReply> {
+  await sleep(1800);
+  let icp: Icp = DEFAULT_ICP;
+  let profileName = "default";
+  if (profile && !RESERVED_PROFILE_NAMES.includes(profile)) {
+    const s = store.get(profile);
+    if (!s) {
+      return { status: 404, body: { error: "ICP_PROFILE_NOT_FOUND", message: "No saved ICP profile has that name. (Sample mode only knows profiles saved in sample mode since the server started.)", correlation_id: corr(), status: 404 } };
+    }
+    icp = s.icp;
+    profileName = profile;
+  }
+  const tiers = [...(icp.tiers ?? DEFAULT_ICP.tiers ?? [])].sort((a, b) => b.min - a.min);
+  const meta = { icp_name: icp.name, icp_version: icp.version, icp_profile: profileName };
+  const results: ScoreResult[] = domains.map((domain) => {
+    if (domain.includes("unknown")) {
+      return { domain, company: null, score: null, tier: null, breakdown: [], missing_data: [], error: { code: "CLAY_NOT_FOUND", reason: "no_company_for_domain", status: null }, ...meta };
+    }
+    if (domain.includes("mismatch")) {
+      return { domain, company: null, score: null, tier: null, breakdown: [], missing_data: [], match_warning: `Clay returned a different company (other-${domain}) for ${domain}. (sample)`, error: { code: "CLAY_DOMAIN_MISMATCH", reason: "clay_returned_a_different_company", status: null }, ...meta };
+    }
+    const arch = ARCHETYPES[hash(domain) % ARCHETYPES.length];
+    const breakdown = icp.criteria.map((c) => {
+      const a = arch[c.id];
+      const base = { criterion: c.id, label: c.label ?? c.id, max: c.weight };
+      if (!a || a.frac === null) return { ...base, value: null, points: 0, reason: `No data from Clay for ${c.field}.` };
+      return { ...base, value: a.value, points: Math.round(a.frac * c.weight), reason: a.reason };
+    });
+    const missing = icp.criteria.filter((c) => !arch[c.id] || arch[c.id].frac === null).map((c) => c.id);
+    const total = icp.criteria.reduce((s, c) => s + c.weight, 0);
+    const earned = breakdown.reduce((s, r) => s + r.points, 0);
+    const score = total > 0 ? Math.round((earned * 100) / total) : 0;
+    const tier = tiers.find((t) => score >= t.min)?.tier ?? "D";
+    return { domain, company: `${titleCase(domain)} (sample)`, score, tier, breakdown, missing_data: missing, cached: false, ...meta };
+  });
+  const ranked = results
+    .map((r, i) => ({ d: r.domain, s: r.score, i }))
+    .filter((x): x is { d: string; s: number; i: number } => typeof x.s === "number")
+    .sort((a, b) => b.s - a.s || a.i - b.i)
+    .map((x) => x.d);
+  const body: ScoreResponse = {
+    results, ranked, icp_name: icp.name, icp_version: icp.version, icp_profile: profileName,
+    data_note: `SAMPLE DATA, not from Clay. ${icp.data_note ?? ""}`.trim(), correlation_id: corr(),
+  };
+  return { status: 200, body };
+}
+
+const RULES = {
+  funding: "News in the last 365 days about this company with a funding word: 3 if within 90 days, 2 if within 365. Else Clay total funding only: 1.",
+  hiring: "Pages about this company with a hiring word: 1 page = 1, 2 = 2, 3+ = 3; +1 (max 3) for surge words. Counts pages, not a true headcount trend.",
+  tech: "Pages about this company naming enterprise SaaS, plus Clay technologies if any: 1 vendor = 1, 2 = 2, 3+ = 3.",
+  news: "Dated news about this company in the last 90 days: 1-2 articles = 1, 3-4 = 2, 5+ = 3.",
+  growth: "Clay headcount growth % if present: 20%+ = 3, 10%+ = 2, above 0 = 1. Clay's Public API company fields do not include it today.",
+};
+
+export async function sampleSignals(domains: string[]): Promise<SampleReply> {
+  await sleep(2200);
+  const now = Date.now();
+  const day = (ago: number) => new Date(now - ago * 86400000).toISOString().slice(0, 10);
+  const results: SignalsResult[] = domains.map((domain) => {
+    const h = hash(domain);
+    const name = titleCase(domain);
+    const src = (k: string) => `https://example.com/sample/${domain}/${k}`;
+    const hiringOn = h % 4 !== 3;
+    const signals: Signal[] = [
+      h % 3 === 0
+        ? { signal: "funding", status: "not_detected", strength: 0, evidence: "No funding news in the last 365 days and no Clay funding figure. (sample)", source_url: null, as_of: null, rule: RULES.funding }
+        : h % 3 === 1
+          ? { signal: "funding", status: "detected", strength: 3, evidence: `${name} raises Series D to expand its platform (sample headline)`, source_url: src("funding"), as_of: day(21 + (h % 40)), rule: RULES.funding }
+          : { signal: "funding", status: "detected", strength: 1, evidence: "Clay lists total funding of $120M (no date; may be out of date). No funding news found in the last 365 days. (sample)", source_url: src("linkedin"), as_of: null, rule: RULES.funding },
+      hiringOn
+        ? { signal: "hiring_surge", status: "detected", strength: 1 + (h % 3), evidence: `${1 + (h % 3)} hiring page(s), e.g. ${name} careers: several open roles (sample)`, source_url: src("careers"), as_of: day(5 + (h % 20)), rule: RULES.hiring }
+        : { signal: "hiring_surge", status: "not_detected", strength: 0, evidence: "No hiring pages about this company found. (sample)", source_url: null, as_of: null, rule: RULES.hiring },
+      { signal: "tech_gaps", status: "detected", strength: 2, evidence: "Mentions: Salesforce, SAP (sample)", source_url: src("tech"), as_of: null, rule: RULES.tech },
+      { signal: "website_traffic", status: "not_available", strength: 0, evidence: "No free website-traffic data source is connected (tools like Similarweb are paid), so traffic is never estimated.", source_url: null, as_of: null, rule: "Always not_available until a traffic data source is added." },
+      h % 5 === 4
+        ? { signal: "news_mentions", status: "not_available", strength: 0, evidence: "Web search failed (timeout), so this signal is unknown. (sample)", source_url: null, as_of: null, rule: RULES.news }
+        : { signal: "news_mentions", status: "detected", strength: 1 + (h % 3), evidence: `${2 + (h % 4)} article(s) in 90 days; latest: ${name} announces AI customer-service partnership (sample)`, source_url: src("news"), as_of: day(3 + (h % 10)), rule: RULES.news },
+      { signal: "headcount_growth", status: "not_available", strength: 0, evidence: "Clay's Public API company data has no headcount growth figure, so growth is unknown.", source_url: null, as_of: null, rule: RULES.growth },
+    ];
+    const order = signals.map((s, i) => ({ s, i })).filter((x) => x.s.status === "detected").sort((a, b) => b.s.strength * 10 + 0 - (a.s.strength * 10) || a.i - b.i);
+    return {
+      domain, company: `${name} (sample)`, signals,
+      summary: { detected_count: order.length, total_strength: signals.reduce((t, s) => t + s.strength, 0), top_signals: order.slice(0, 3).map((x) => x.s.signal) },
+    };
+  });
+  const body: SignalsResponse = {
+    results, tavily_calls: 0,
+    data_note: "SAMPLE DATA, not from Tavily or Clay. Real signals come from fixed keyword and date rules (no AI judgement); not_available means unknown, not negative.",
+    correlation_id: corr(),
+  };
+  return { status: 200, body };
+}
+
+export async function sampleAsk(question: string): Promise<SampleReply> {
+  await sleep(2500);
+  const domain = (question.match(/[a-z0-9-]+\.[a-z]{2,}/i)?.[0] ?? "example.com").toLowerCase();
+  const answer = [
+    "**Sample answer: not live research.** Connect ARIA's backend credentials to get a real one.",
+    "",
+    `You asked: _"${question.slice(0, 200)}"_`,
+    "",
+    `Here is how ARIA would handle it for **${domain}**:`,
+    "",
+    "| Step | Tool | What it does |",
+    "| --- | --- | --- |",
+    "| 1 | `company_research` | Looks the company up in Clay (size, industry, revenue, HQ) |",
+    "| 2 | `icp_score` | Scores it against your ICP with fixed rules, no AI |",
+    "| 3 | `buying_signals` | Checks funding, hiring, tech stack and news with dated sources |",
+    "",
+    "- Every claim in a real answer links to a source below.",
+    "- Missing data is called out, never guessed.",
+  ].join("\n");
+  const body: AskResponse = {
+    answer,
+    model: "sample-model",
+    usage: { input_tokens: 0, output_tokens: 0 },
+    tools_used: [
+      { name: "company_research", query: domain },
+      { name: "icp_score", query: domain },
+      { name: "buying_signals", query: domain },
+    ],
+    sources: [`https://example.com/sample/${domain}/about`, `https://example.com/sample/${domain}/news`],
+    correlation_id: corr(),
+  };
+  return { status: 200, body };
+}
+
+export async function sampleProfilesList(): Promise<SampleReply> {
+  await sleep(400);
+  const profiles = Array.from(store.entries())
+    .map(([name, s]) => ({ name, icp_name: s.icp.name, icp_version: s.icp.version, saved_at: s.saved_at }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const body: ProfilesList = {
+    default: { name: "default", icp_name: DEFAULT_ICP.name, icp_version: DEFAULT_ICP.version, read_only: true },
+    profiles, count: profiles.length, max: 20, correlation_id: corr(),
+  };
+  return { status: 200, body };
+}
+
+export async function sampleProfileGet(name: string): Promise<SampleReply> {
+  await sleep(300);
+  if (RESERVED_PROFILE_NAMES.includes(name)) return { status: 200, body: { name: "default", read_only: true, icp: DEFAULT_ICP, correlation_id: corr() } };
+  const s = store.get(name);
+  if (!s) return { status: 404, body: { error: "ICP_PROFILE_NOT_FOUND", message: "No saved ICP profile has that name.", correlation_id: corr(), status: 404 } };
+  return { status: 200, body: { name, read_only: false, saved_at: s.saved_at, icp: s.icp, correlation_id: corr() } };
+}
+
+export async function sampleProfilePut(name: string, icp: Icp): Promise<SampleReply> {
+  await sleep(700);
+  if (RESERVED_PROFILE_NAMES.includes(name)) {
+    return { status: 400, body: { error: "ICP_PROFILE_RESERVED", message: "That name is reserved. Save your profile under another name.", correlation_id: corr(), status: 400 } };
+  }
+  // A light version of Mule's checks (the real ones are in icp-validate.dwl).
+  const reasons: string[] = [];
+  if (!icp.name) reasons.push("name must be text up to 60 characters");
+  if (!icp.version) reasons.push("version must be text up to 40 characters");
+  const sum = (icp.criteria ?? []).reduce((s, c) => s + (Number(c.weight) || 0), 0);
+  if (sum !== 100) reasons.push(`criterion weights must add up to 100 (they add up to ${sum})`);
+  if (reasons.length) return { status: 400, body: { error: "INVALID_ICP", message: "The ICP is not valid.", reasons, correlation_id: corr(), status: 400 } };
+  const exists = store.has(name);
+  if (!exists && store.size >= 20) return { status: 409, body: { error: "ICP_PROFILE_LIMIT", message: "At most 20 ICP profiles can be saved. Delete one first.", correlation_id: corr(), status: 409 } };
+  store.set(name, { icp, saved_at: new Date().toISOString().replace(/\.\d{3}Z$/, "Z") });
+  return { status: exists ? 200 : 201, body: { saved: true, name, created: !exists, icp_name: icp.name, icp_version: icp.version, correlation_id: corr() } };
+}
+
+export async function sampleProfileDelete(name: string): Promise<SampleReply> {
+  await sleep(300);
+  if (RESERVED_PROFILE_NAMES.includes(name)) {
+    return { status: 400, body: { error: "ICP_PROFILE_RESERVED", message: "That name is reserved.", correlation_id: corr(), status: 400 } };
+  }
+  if (!store.delete(name)) return { status: 404, body: { error: "ICP_PROFILE_NOT_FOUND", message: "No saved ICP profile has that name.", correlation_id: corr(), status: 404 } };
+  return { status: 200, body: { deleted: true, name, correlation_id: corr() } };
+}

@@ -1,0 +1,297 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- signals.xml: Buying Signal Detector (module 2). Six signals per company from Tavily web results and the shared Clay lookup, decided by fixed DataWeave rules (no AI). -->
+<!-- Two ways in: the AI tool buying_signals (from ask.xml) and POST /api/v1/signals (from main.xml, behind Client ID Enforcement). -->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+  <!-- aria-signal-search: one Tavily search for a signal (vars.searchSpec), reusing the web_search flow. Never fails: payload = {ok: true, results} or {ok: false, reason}. -->
+  <flow name="aria-signal-search">
+    <!-- Catch any failure so the other signals still come back. -->
+    <try>
+      <!-- Same Tavily config, key and 15-second limit as the web_search tool (tools.xml). -->
+      <flow-ref name="aria-tool-web-search" />
+      <!-- Wrap the results. -->
+      <ee:transform>
+        <!-- Replace the payload. -->
+        <ee:message>
+          <!-- {ok: true, results: [...]}. -->
+          <ee:set-payload><![CDATA[%dw 2.0
+// Keep it as a plain Mule object.
+output application/java
+---
+// The search worked; keep its result list.
+{ok: true, results: if (payload is Array) payload else []}]]></ee:set-payload>
+        </ee:message>
+      </ee:transform>
+      <!-- Any failure (timeout, Tavily error, no key). -->
+      <error-handler>
+        <!-- Keep going with a failure marker. -->
+        <on-error-continue type="ANY">
+          <!-- {ok: false, reason} with the short reason from the web_search flow. -->
+          <ee:transform>
+            <!-- Replace the payload. -->
+            <ee:message>
+              <!-- The failure marker. -->
+              <ee:set-payload><![CDATA[%dw 2.0
+// Keep it as a plain Mule object.
+output application/java
+---
+// The search failed; say why in a word.
+{ok: false, reason: vars.searchError default "search_failed"}]]></ee:set-payload>
+            </ee:message>
+          </ee:transform>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+
+  <!-- aria-signals-account: shared Clay lookup for vars.lookupDomain, then the signals (aria-signals-for-account). Sets vars.account (with signals). -->
+  <flow name="aria-signals-account">
+    <!-- Shared Clay lookup (cached for 1 hour): sets vars.account. Clay problems do not stop the web searches. -->
+    <flow-ref name="aria-clay-company-lookup" />
+    <!-- Searches and rules for that account. -->
+    <flow-ref name="aria-signals-for-account" />
+  </flow>
+
+  <!-- aria-signals-for-account (0.7.0): 4 Tavily searches at the same time, then the 6 signal rules, for an account already in vars.account. -->
+  <!-- Discover calls this directly with the provider's profile, so no extra Clay lookup is spent. Sets vars.signalResult and vars.account (with signals). -->
+  <flow name="aria-signals-for-account">
+    <!-- Plan the 4 searches (see dw/signals-specs.dwl). -->
+    <ee:transform>
+      <!-- Save as one variable. -->
+      <ee:variables>
+        <!-- vars.signalSpecs becomes {company, news, funding, hiring, tech}. -->
+        <ee:set-variable variableName="signalSpecs" resource="dw/signals-specs.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Run the 4 searches in parallel; each takes at most 15 seconds, and 20 seconds is the hard stop for all. -->
+    <try>
+      <!-- Parallel searches. -->
+      <scatter-gather timeout="20000">
+        <!-- News in the last 90 days. -->
+        <route>
+          <!-- This route's search. -->
+          <set-variable variableName="searchSpec" value="#[vars.signalSpecs.news]" />
+          <!-- Run it. -->
+          <flow-ref name="aria-signal-search" />
+        </route>
+        <!-- Funding news in the last 365 days. -->
+        <route>
+          <!-- This route's search. -->
+          <set-variable variableName="searchSpec" value="#[vars.signalSpecs.funding]" />
+          <!-- Run it. -->
+          <flow-ref name="aria-signal-search" />
+        </route>
+        <!-- Hiring pages in the last 90 days. -->
+        <route>
+          <!-- This route's search. -->
+          <set-variable variableName="searchSpec" value="#[vars.signalSpecs.hiring]" />
+          <!-- Run it. -->
+          <flow-ref name="aria-signal-search" />
+        </route>
+        <!-- Enterprise software mentions. -->
+        <route>
+          <!-- This route's search. -->
+          <set-variable variableName="searchSpec" value="#[vars.signalSpecs.tech]" />
+          <!-- Run it. -->
+          <flow-ref name="aria-signal-search" />
+        </route>
+      </scatter-gather>
+      <!-- Collect the 4 answers by name. -->
+      <ee:transform>
+        <!-- Save as one variable. -->
+        <ee:variables>
+          <!-- vars.signalSearches becomes {news, funding, hiring, tech}. -->
+          <ee:set-variable variableName="signalSearches"><![CDATA[%dw 2.0
+// Keep it as a plain Mule object.
+output application/java
+---
+{
+  // Route 0: news.
+  news: payload."0".payload default {ok: false, reason: "no_result"},
+  // Route 1: funding.
+  funding: payload."1".payload default {ok: false, reason: "no_result"},
+  // Route 2: hiring.
+  hiring: payload."2".payload default {ok: false, reason: "no_result"},
+  // Route 3: tech.
+  tech: payload."3".payload default {ok: false, reason: "no_result"}
+}]]></ee:set-variable>
+        </ee:variables>
+      </ee:transform>
+      <!-- The whole group failed or hit the 20-second stop. -->
+      <error-handler>
+        <!-- Keep going: every search signal becomes not_available. -->
+        <on-error-continue type="ANY">
+          <!-- Log the error type only. -->
+          <logger level="WARN" message='#[output text/plain --- "ARIA signals searches failed as a group, error=" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+          <!-- All four marked as failed. -->
+          <ee:transform>
+            <!-- Save as one variable. -->
+            <ee:variables>
+              <!-- vars.signalSearches with four failures. -->
+              <ee:set-variable variableName="signalSearches"><![CDATA[%dw 2.0
+// Keep it as a plain Mule object.
+output application/java
+---
+// Same failure for all four searches.
+{news: {ok: false, reason: "timeout"}, funding: {ok: false, reason: "timeout"}, hiring: {ok: false, reason: "timeout"}, tech: {ok: false, reason: "timeout"}}]]></ee:set-variable>
+            </ee:variables>
+          </ee:transform>
+        </on-error-continue>
+      </error-handler>
+    </try>
+    <!-- Clear the search plan so a later web_search tool call uses its own query. -->
+    <set-variable variableName="searchSpec" value="#[null]" />
+    <!-- Count the Tavily searches made (4 per company, 1 basic credit each). -->
+    <set-variable variableName="tavilyCalls" value="#[(vars.tavilyCalls default 0) + 4]" />
+    <!-- Decide the 6 signals (see dw/signals-detect.dwl). -->
+    <ee:transform>
+      <!-- Save as one variable. -->
+      <ee:variables>
+        <!-- vars.signalResult becomes {signals, summary}. -->
+        <ee:set-variable variableName="signalResult" resource="dw/signals-detect.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Put them in the shared account context (see dw/account-with-signals.dwl). -->
+    <ee:transform>
+      <!-- Save as one variable. -->
+      <ee:variables>
+        <!-- vars.account gains signals. -->
+        <ee:set-variable variableName="account" resource="dw/account-with-signals.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Log counts only (no domain or company details). -->
+    <logger level="INFO" message='#[output text/plain --- "ARIA signals done, detected=" ++ (vars.signalResult.summary.detected_count as String) ++ ", strength=" ++ (vars.signalResult.summary.total_strength as String) ++ ", tavily_calls=4, clay_ok=" ++ ((vars.account.ok default false) as String) ++ ", correlation_id=" ++ correlationId]' />
+  </flow>
+
+  <!-- aria-tool-buying-signals: the AI tool. Signals for vars.toolCall.query (a checked domain). -->
+  <flow name="aria-tool-buying-signals">
+    <!-- No listener here: only aria-ask (ask.xml) calls this flow. -->
+    <!-- Log the start; never the domain or keys. -->
+    <logger level="INFO" message='#[output text/plain --- "ARIA tool buying_signals running, correlation_id=" ++ correlationId]' />
+    <!-- The domain (already checked by validate-tool-calls.dwl). -->
+    <set-variable variableName="lookupDomain" value="#[vars.toolCall.query]" />
+    <!-- Lookup + searches + rules. -->
+    <flow-ref name="aria-signals-account" />
+    <!-- Build what the AI reads (see dw/signals-tool-result.dwl). -->
+    <ee:transform>
+      <!-- Replace the payload. -->
+      <ee:message>
+        <!-- {domain, company, signals, summary, data_note, sources}. -->
+        <ee:set-payload resource="dw/signals-tool-result.dwl" />
+      </ee:message>
+    </ee:transform>
+  </flow>
+
+  <!-- aria-signals-http: POST /api/v1/signals with {"domains": [...]} (1-5). One bad domain never fails the batch. -->
+  <flow name="aria-signals-http">
+    <!-- No listener here: main.xml sends POST /api/v1/signals here (so Client ID Enforcement applies). -->
+    <!-- Log the request; never the domains or keys. -->
+    <logger level="INFO" message='#[output text/plain --- "ARIA signals batch received, correlation_id=" ++ correlationId]' />
+    <!-- At most 5 domains (each uses about 4 Tavily searches). -->
+    <set-variable variableName="maxDomains" value="#[5]" />
+    <!-- Check the body (same checker as the ICP batch; see dw/icp-batch-validate.dwl). -->
+    <ee:transform>
+      <!-- Save as one variable. -->
+      <ee:variables>
+        <!-- vars.signalsRequest becomes {ok, domains} or {ok: false, error, message, invalid?}. -->
+        <ee:set-variable variableName="signalsRequest" resource="dw/icp-batch-validate.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Decide. -->
+    <choice>
+      <!-- Bad body: 400. -->
+      <when expression="#[not vars.signalsRequest.ok]">
+        <!-- Answer 400. -->
+        <set-variable variableName="httpStatus" value="#[400]" />
+        <!-- Explain. -->
+        <set-payload value="#[output application/json --- {error: vars.signalsRequest.error, message: vars.signalsRequest.message, invalid: vars.signalsRequest.invalid default null, correlation_id: correlationId}]" />
+      </when>
+      <!-- No Clay key: 503 (the value is never read out). -->
+      <when expression="#[isEmpty(trim(p('clay.apiKey') default ''))]">
+        <!-- Answer 503. -->
+        <set-variable variableName="httpStatus" value="#[503]" />
+        <!-- Say what is missing. -->
+        <set-payload value="#[output application/json --- {error: 'CLAY_NOT_CONFIGURED', message: 'The Clay key is not set on this server.', correlation_id: correlationId}]" />
+      </when>
+      <!-- No search key: 503 (the value is never read out). -->
+      <when expression="#[isEmpty(trim(p('search.apiKey') default ''))]">
+        <!-- Answer 503. -->
+        <set-variable variableName="httpStatus" value="#[503]" />
+        <!-- Say what is missing. -->
+        <set-payload value="#[output application/json --- {error: 'SEARCH_NOT_CONFIGURED', message: 'The search key is not set on this server.', correlation_id: correlationId}]" />
+      </when>
+      <!-- Good: one domain at a time. -->
+      <otherwise>
+        <!-- Start an empty real Mule list of rows. -->
+        <ee:transform>
+          <!-- One variable. -->
+          <ee:variables>
+            <!-- vars.signalRows becomes []. -->
+            <ee:set-variable variableName="signalRows"><![CDATA[%dw 2.0
+// Keep it as a real Mule list.
+output application/java
+---
+// An empty list.
+[]]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <!-- No Tavily searches yet. -->
+        <set-variable variableName="tavilyCalls" value="#[0]" />
+        <!-- Start time, to stop starting new domains after 180 seconds (each domain takes at most about 65 seconds). -->
+        <set-variable variableName="signalsStartMs" value="#[now() as Number {unit: 'milliseconds'}]" />
+        <!-- Each domain. -->
+        <foreach collection="#[vars.signalsRequest.domains]" counterVariableName="domainNumber">
+          <!-- This domain. -->
+          <set-variable variableName="lookupDomain" value="#[payload]" />
+          <!-- Not skipped yet. -->
+          <set-variable variableName="signalsSkipped" value="#[false]" />
+          <!-- Time check: keep the whole reply under CloudHub's 300-second limit. -->
+          <choice>
+            <!-- Inside the 180-second budget. -->
+            <when expression="#[((now() as Number {unit: 'milliseconds'}) - vars.signalsStartMs) &lt; 180000]">
+              <!-- Lookup + searches + rules. -->
+              <flow-ref name="aria-signals-account" />
+            </when>
+            <!-- Out of time: skip this domain. -->
+            <otherwise>
+              <!-- Mark it skipped. -->
+              <set-variable variableName="signalsSkipped" value="#[true]" />
+              <!-- An empty account context for this domain. -->
+              <set-variable variableName="account" value="#[{domain: vars.lookupDomain, ok: false, cached: false, profile: null, error: null, quota: null, signals: null}]" />
+            </otherwise>
+          </choice>
+          <!-- Add this domain's row (see dw/signals-add-result.dwl). -->
+          <ee:transform>
+            <!-- Save the longer list. -->
+            <ee:variables>
+              <!-- vars.signalRows becomes the old list plus this row. -->
+              <ee:set-variable variableName="signalRows" resource="dw/signals-add-result.dwl" />
+            </ee:variables>
+          </ee:transform>
+        </foreach>
+        <!-- Build the reply (see dw/signals-batch-response.dwl). -->
+        <ee:transform>
+          <!-- Replace the payload. -->
+          <ee:message>
+            <!-- {results, tavily_calls, data_note, correlation_id}. -->
+            <ee:set-payload resource="dw/signals-batch-response.dwl" />
+          </ee:message>
+        </ee:transform>
+        <!-- Log counts only. -->
+        <logger level="INFO" message='#[output text/plain --- "ARIA signals batch done, domains=" ++ (sizeOf(vars.signalRows) as String) ++ ", tavily_calls=" ++ (vars.tavilyCalls as String) ++ ", correlation_id=" ++ correlationId]' />
+      </otherwise>
+    </choice>
+    <!-- Unexpected problems: a safe JSON 500. -->
+    <error-handler>
+      <!-- Anything else. -->
+      <on-error-continue type="ANY">
+        <!-- Log the error type and a short single-line description (never keys). -->
+        <logger level="ERROR" message='#[output text/plain --- do { var d = ((error.description default "") as String) replace /[\r\n\t]+/ with " " --- "ARIA signals batch internal error, error=" ++ error.errorType.namespace ++ ":" ++ error.errorType.identifier ++ ", description=" ++ (if (sizeOf(d) > 300) d[0 to 299] else d) ++ ", correlation_id=" ++ correlationId }]' />
+        <!-- Answer 500. -->
+        <set-variable variableName="httpStatus" value="#[500]" />
+        <!-- Generic message. -->
+        <set-payload value="#[output application/json --- {error: 'INTERNAL_ERROR', error_type: error.errorType.namespace ++ ':' ++ error.errorType.identifier, correlation_id: correlationId}]" />
+      </on-error-continue>
+    </error-handler>
+  </flow>
+</mule>

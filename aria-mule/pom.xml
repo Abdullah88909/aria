@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Maven build file for the small cloud ARIA app (health check + one AI question endpoint). -->
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <!-- Use Maven project format version 4.0.0. -->
+    <modelVersion>4.0.0</modelVersion>
+    <!-- Same publisher name as the main ARIA Mule project. -->
+    <groupId>com.aria</groupId>
+    <!-- A different name so this JAR is never confused with the full prototype. -->
+    <artifactId>aria-mule</artifactId>
+    <!-- 0.7.2 fixes: fast ICP propose (own model property, reasoning off via thinking {type: "disabled"}, compact prompt, 3000 tokens, 25 s per try, no retry when the model only thought) and strict Clay record choice (only records named like the domain are scored; others give CLAY_DOMAIN_MISMATCH). -->
+    <!-- 0.7.1 fixes: Clay record choice (registrable domain; name equals or starts with the domain root; never sub-brands; up to 10 lookup results when unclear), robust ICP draft JSON extraction (fences, prose, JSON strings, thinking fallback, max_tokens 8000, safe WARN shape log), and a hardened discover reply (all logic in dw files, null-safe, tolerant Clay reply reader, step breadcrumbs, safe error detail log). -->
+    <!-- 0.7.0 adds POST /api/v1/icp/propose (AI-drafted ICP, validated, not saved), POST /api/v1/companies/discover and the discover_companies tool (Clay company search, ICP score + signals, ranked, 1-hour cache, Clay budget guard), and finishes the 0.6.1 fixes (no sub-brand matches, no funding from IPO/market headlines, tech_gaps only from pages about the company). -->
+    <!-- 0.6.0 adds module 2, Buying Signals (POST /api/v1/signals, buying_signals tool), custom ICP profiles per business (inline icp, saved profiles), and an exact domain match in the shared Clay lookup. 0.5.0 added the ICP Scorer; 0.3.x added company_research; 0.2.x added web_search and the agent loop. -->
+    <version>0.7.2</version>
+    <!-- Build a deployable Mule application JAR. -->
+    <packaging>mule-application</packaging>
+    <!-- Readable name shown by tools. -->
+    <name>ARIA Mule app</name>
+    <!-- Shared build settings. -->
+    <properties>
+        <!-- Read files as UTF-8. -->
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <!-- Same Mule baseline as the main project. -->
+        <app.runtime>4.9.0</app.runtime>
+        <!-- Same Mule build plugin version as the main project (already downloaded). -->
+        <mule.maven.plugin.version>4.10.3</mule.maven.plugin.version>
+    </properties>
+    <!-- How to build the app. -->
+    <build>
+        <!-- Build tools. -->
+        <plugins>
+            <!-- The Mule plugin knows how to package a Mule app. -->
+            <plugin>
+                <!-- Publisher of the Mule build plugin. -->
+                <groupId>org.mule.tools.maven</groupId>
+                <!-- Name of the Mule build plugin. -->
+                <artifactId>mule-maven-plugin</artifactId>
+                <!-- Use the version set above. -->
+                <version>${mule.maven.plugin.version}</version>
+                <!-- Let it add the mule-application packaging type. -->
+                <extensions>true</extensions>
+            </plugin>
+        </plugins>
+    </build>
+    <!-- Libraries the app needs. -->
+    <dependencies>
+        <!-- The HTTP connector lets the app receive web requests and call Vercel AI Gateway. -->
+        <dependency>
+            <!-- Publisher of the HTTP connector. -->
+            <groupId>org.mule.connectors</groupId>
+            <!-- Name of the HTTP connector. -->
+            <artifactId>mule-http-connector</artifactId>
+            <!-- Same version the main project already uses. -->
+            <version>1.12.2</version>
+            <!-- Load it as a Mule plugin. -->
+            <classifier>mule-plugin</classifier>
+        </dependency>
+        <!-- Object Store connector: keeps found Clay profiles for 1 hour to save Clay quota. -->
+        <dependency>
+            <!-- Publisher of the Object Store connector. -->
+            <groupId>org.mule.connectors</groupId>
+            <!-- Name of the Object Store connector. -->
+            <artifactId>mule-objectstore-connector</artifactId>
+            <!-- Version already in the local Maven cache. -->
+            <version>1.2.2</version>
+            <!-- Packaged as a Mule plugin. -->
+            <classifier>mule-plugin</classifier>
+        </dependency>
+    </dependencies>
+    <!-- Where Maven downloads libraries from. -->
+    <repositories>
+        <!-- MuleSoft's public release repository. -->
+        <repository>
+            <!-- Name for this repository. -->
+            <id>mulesoft-releases</id>
+            <!-- Address of this repository. -->
+            <url>https://repository.mulesoft.org/releases/</url>
+        </repository>
+    </repositories>
+    <!-- Where Maven downloads build plugins from. -->
+    <pluginRepositories>
+        <!-- MuleSoft's public release repository. -->
+        <pluginRepository>
+            <!-- Name for this repository. -->
+            <id>mulesoft-releases</id>
+            <!-- Address of this repository. -->
+            <url>https://repository.mulesoft.org/releases/</url>
+        </pluginRepository>
+    </pluginRepositories>
+</project>

@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- tools.xml: the tools Mule runs for the AI: web_search (Tavily) and company_research (Clay, via the shared lookup in account.xml). icp_score lives in icp.xml. -->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <!-- How to reach Tavily: the host is fixed here, so the AI can never point Mule anywhere else. -->
+  <http:request-config name="ARIA_Tavily_Search">
+    <!-- Always use encrypted HTTPS to Tavily's API host on the standard port 443. -->
+    <http:request-connection protocol="HTTPS" host="api.tavily.com" port="443" />
+  </http:request-config>
+
+  <!-- How to reach Clay's Public API: the host is fixed here, so the AI can never point Mule anywhere else. -->
+  <http:request-config name="ARIA_Clay_API">
+    <!-- Always use encrypted HTTPS to Clay's API host on the standard port 443. -->
+    <http:request-connection protocol="HTTPS" host="api.clay.com" port="443" />
+  </http:request-config>
+
+  <!-- aria-tool-web-search: run one checked search (vars.toolCall) and return up to 5 small results. -->
+  <flow name="aria-tool-web-search">
+    <!-- No listener here: only aria-ask (ask.xml) calls this flow, never the outside world. -->
+    <!-- Log that a search is starting; never log the query text or the key. -->
+    <logger level="INFO" message='#[output text/plain --- "ARIA tool web_search running, correlation_id=" ++ correlationId]' />
+    <!-- Safety net: if the search key is missing, stop with a clear error (the key value is never read out). -->
+    <choice>
+      <!-- The search.apiKey property is empty or not set. -->
+      <when expression="#[isEmpty(trim(p('search.apiKey') default ''))]">
+        <!-- Raise ARIA's own error; ask.xml turns it into a 503 SEARCH_NOT_CONFIGURED reply. -->
+        <raise-error type="ARIA:SEARCH_NOT_CONFIGURED" description="The search key is not set on this server." />
+      </when>
+    </choice>
+    <!-- Start with no failure reason; it is filled in only if something goes wrong. -->
+    <set-variable variableName="searchError" value="#[null]" />
+    <!-- Start with no Tavily status; it is filled in after the call. -->
+    <set-variable variableName="searchStatus" value="#[null]" />
+    <!-- Build the Tavily request body (see dw/web-search-request.dwl). -->
+    <ee:transform>
+      <!-- Replace the payload with the request body. -->
+      <ee:message>
+        <!-- Query from the checked tool call, max 5 results, no extras. -->
+        <ee:set-payload resource="dw/web-search-request.dwl" />
+      </ee:message>
+    </ee:transform>
+    <!-- try: catch network problems here so they are reported as search failures, not AI failures. -->
+    <try>
+      <!-- Call Tavily's search endpoint; wait at most 15 seconds. -->
+      <http:request method="POST" config-ref="ARIA_Tavily_Search" path="/search" responseTimeout="15000">
+        <!-- The key goes in the Authorization header as "Bearer <key>", read from the protected property. -->
+        <http:headers>#[{'Authorization': 'Bearer ' ++ p('search.apiKey')}]</http:headers>
+        <!-- Do not throw on 4xx/5xx; we read the status ourselves below. -->
+        <http:response-validator>
+          <!-- Treat every status from 100 to 599 as received, so the choice below can inspect it. -->
+          <http:success-status-code-validator values="100..599" />
+        </http:response-validator>
+      </http:request>
+      <!-- Remember Tavily's status number (200 means OK). -->
+      <set-variable variableName="searchStatus" value="#[attributes.statusCode]" />
+      <!-- What to do if Tavily could not be reached at all. -->
+      <error-handler>
+        <!-- No connection, or no answer within 15 seconds. -->
+        <on-error-continue type="HTTP:CONNECTIVITY, HTTP:TIMEOUT">
+          <!-- Save a short reason: "timeout" or "unreachable". -->
+          <set-variable variableName="searchError" value="#[if (error.errorType.identifier == 'TIMEOUT') 'timeout' else 'unreachable']" />
+        </on-error-continue>
+      </error-handler>
+    </try>
+    <!-- Decide what to do with Tavily's answer. -->
+    <choice>
+      <!-- Tavily could not be reached. -->
+      <when expression="#[vars.searchError != null]">
+        <!-- Log only the short reason. -->
+        <logger level="WARN" message='#[output text/plain --- "ARIA tool web_search failed, reason=" ++ vars.searchError ++ ", correlation_id=" ++ correlationId]' />
+        <!-- Raise ARIA's own error; ask.xml turns it into a 502 SEARCH_FAILED reply. -->
+        <raise-error type="ARIA:SEARCH_FAILED" description="Tavily could not be reached." />
+      </when>
+      <!-- Tavily answered OK. -->
+      <when expression="#[vars.searchStatus == 200]">
+        <!-- Keep only title, url, and snippet for at most 5 results (see dw/web-search-response.dwl). -->
+        <ee:transform>
+          <!-- Replace the payload with the small result list. -->
+          <ee:message>
+            <!-- A list of {title, url, snippet}. -->
+            <ee:set-payload resource="dw/web-search-response.dwl" />
+          </ee:message>
+        </ee:transform>
+        <!-- Log how many results came back (no titles or text). -->
+        <logger level="INFO" message='#[output text/plain --- "ARIA tool web_search done, results=" ++ (sizeOf(payload) as String) ++ ", correlation_id=" ++ correlationId]' />
+      </when>
+      <!-- Tavily answered with an error status (401 bad key, 429 too many requests, 432 plan limit, ...). -->
+      <otherwise>
+        <!-- Save the short reason. -->
+        <set-variable variableName="searchError" value="provider_error" />
+        <!-- Log only the status number; never the headers or body. -->
+        <logger level="WARN" message='#[output text/plain --- "ARIA tool web_search provider error, status=" ++ (vars.searchStatus as String) ++ ", correlation_id=" ++ correlationId]' />
+        <!-- Raise ARIA's own error; ask.xml turns it into a 502 SEARCH_FAILED reply. -->
+        <raise-error type="ARIA:SEARCH_FAILED" description="Tavily returned an error status." />
+      </otherwise>
+    </choice>
+  </flow>
+
+  <!-- aria-tool-company-research: look up one company in Clay by its checked domain (vars.toolCall.query) using the shared lookup (account.xml). -->
+  <flow name="aria-tool-company-research">
+    <!-- No listener here: only aria-ask (ask.xml) calls this flow, never the outside world. -->
+    <!-- Log that a lookup is starting; never log the domain or the key. -->
+    <logger level="INFO" message='#[output text/plain --- "ARIA tool company_research running, correlation_id=" ++ correlationId]' />
+    <!-- The domain to look up (already checked by validate-tool-calls.dwl). -->
+    <set-variable variableName="lookupDomain" value="#[vars.toolCall.query]" />
+    <!-- Shared Clay lookup: sets vars.account (account.xml). -->
+    <flow-ref name="aria-clay-company-lookup" />
+    <!-- Finish: either the profile, or a clear failure. -->
+    <choice>
+      <!-- The lookup failed. -->
+      <when expression="#[not vars.account.ok]">
+        <!-- Log only the short reason and status number; never headers, body, domain, or key. -->
+        <logger level="WARN" message='#[output text/plain --- "ARIA tool company_research failed, reason=" ++ ((vars.clayError default "unknown") as String) ++ ", status=" ++ ((vars.clayStatus default "none") as String) ++ ", correlation_id=" ++ correlationId]' />
+        <!-- Raise ARIA's own error; ask.xml turns it into a 502 CLAY_FAILED reply. -->
+        <raise-error type="ARIA:CLAY_FAILED" description="The Clay company lookup failed." />
+      </when>
+      <!-- It worked. -->
+      <otherwise>
+        <!-- The payload becomes the profile, as a plain Mule object. -->
+        <ee:transform>
+          <!-- Replace the payload. -->
+          <ee:message>
+            <!-- The profile. -->
+            <ee:set-payload><![CDATA[%dw 2.0
+// Keep it as a plain Mule object.
+output application/java
+---
+// {found, name, domain, size, industry, ...} or {found: false, domain}.
+vars.account.profile]]></ee:set-payload>
+          </ee:message>
+        </ee:transform>
+        <!-- Log whether a company was found (no names or details). -->
+        <logger level="INFO" message='#[output text/plain --- "ARIA tool company_research done, found=" ++ ((payload.found default false) as String) ++ ", correlation_id=" ++ correlationId]' />
+      </otherwise>
+    </choice>
+  </flow>
+</mule>

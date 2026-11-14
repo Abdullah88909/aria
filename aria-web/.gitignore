@@ -1,0 +1,15 @@
+# Dependencies
+node_modules/
+
+# Next.js build output
+.next/
+out/
+*.tsbuildinfo
+
+# Local env files hold Anypoint credentials: never commit them
+.env
+.env*.local
+
+# Logs and OS junk
+npm-debug.log*
+.DS_Store

@@ -1,0 +1,233 @@
+{
+  "_about": "ARIA ICP config, read at runtime by icp.xml. Edit values, keep weights summing to 100, rebuild. Points in each band must not exceed its criterion weight.",
+  "name": "Likely MuleSoft buyer",
+  "version": "2026-11-13.1",
+  "data_note": "Company data comes from Clay and can be out of date (funding especially). Missing data scores 0 and is listed in missing_data, never guessed.",
+  "tiers": [
+    {
+      "tier": "A",
+      "min": 80
+    },
+    {
+      "tier": "B",
+      "min": 60
+    },
+    {
+      "tier": "C",
+      "min": 40
+    },
+    {
+      "tier": "D",
+      "min": 0
+    }
+  ],
+  "criteria": [
+    {
+      "id": "employees",
+      "label": "Company size (employees)",
+      "field": "size",
+      "type": "employee_bands",
+      "weight": 30,
+      "bands": [
+        {
+          "min": 1000,
+          "points": 30,
+          "label": "1,000+ employees"
+        },
+        {
+          "min": 200,
+          "points": 15,
+          "label": "200-999 employees"
+        },
+        {
+          "min": 0,
+          "points": 0,
+          "label": "under 200 employees"
+        }
+      ]
+    },
+    {
+      "id": "industry",
+      "label": "Industry",
+      "field": "industry",
+      "type": "keyword_groups",
+      "weight": 25,
+      "groups": [
+        {
+          "points": 25,
+          "label": "high-fit industry",
+          "keywords": [
+            "financial services",
+            "financial",
+            "banking",
+            "bank",
+            "capital markets",
+            "insurance",
+            "health care",
+            "healthcare",
+            "hospital",
+            "medical",
+            "pharmaceutical",
+            "retail",
+            "manufacturing",
+            "telecommunications",
+            "telecom",
+            "wireless",
+            "government",
+            "public sector",
+            "public administration",
+            "armed forces",
+            "utilities"
+          ]
+        },
+        {
+          "points": 10,
+          "label": "technology (partial fit)",
+          "keywords": [
+            "technology",
+            "software",
+            "information technology",
+            "it services",
+            "internet"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "revenue",
+      "label": "Annual revenue (or funding if revenue is missing)",
+      "field": "annual_revenue",
+      "type": "money_bands",
+      "weight": 20,
+      "bands": [
+        {
+          "min": 1000000000,
+          "points": 20,
+          "label": "$1B+ revenue"
+        },
+        {
+          "min": 100000000,
+          "points": 12,
+          "label": "$100M-$1B revenue"
+        },
+        {
+          "min": 10000000,
+          "points": 5,
+          "label": "$10M-$100M revenue"
+        },
+        {
+          "min": 0,
+          "points": 0,
+          "label": "under $10M revenue"
+        }
+      ],
+      "fallbackField": "total_funding_usd",
+      "fallbackBands": [
+        {
+          "min": 500000000,
+          "points": 12,
+          "label": "$500M+ total funding (revenue missing)"
+        },
+        {
+          "min": 100000000,
+          "points": 8,
+          "label": "$100M-$500M total funding (revenue missing)"
+        },
+        {
+          "min": 20000000,
+          "points": 4,
+          "label": "$20M-$100M total funding (revenue missing)"
+        },
+        {
+          "min": 0,
+          "points": 0,
+          "label": "under $20M total funding (revenue missing)"
+        }
+      ]
+    },
+    {
+      "id": "region",
+      "label": "Region (HQ country)",
+      "field": "country",
+      "type": "value_list",
+      "weight": 15,
+      "groups": [
+        {
+          "points": 15,
+          "label": "US, Canada, UK or EU",
+          "values": [
+            "united states",
+            "united states of america",
+            "usa",
+            "us",
+            "u.s.",
+            "canada",
+            "ca",
+            "united kingdom",
+            "uk",
+            "gb",
+            "great britain",
+            "england",
+            "scotland",
+            "wales",
+            "northern ireland",
+            "austria",
+            "belgium",
+            "bulgaria",
+            "croatia",
+            "cyprus",
+            "czechia",
+            "czech republic",
+            "denmark",
+            "estonia",
+            "finland",
+            "france",
+            "germany",
+            "greece",
+            "hungary",
+            "ireland",
+            "italy",
+            "latvia",
+            "lithuania",
+            "luxembourg",
+            "malta",
+            "netherlands",
+            "the netherlands",
+            "poland",
+            "portugal",
+            "romania",
+            "slovakia",
+            "slovenia",
+            "spain",
+            "sweden"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tech_stack",
+      "label": "Enterprise SaaS in use (Salesforce etc.)",
+      "field": "technologies",
+      "type": "keyword_groups",
+      "weight": 10,
+      "groups": [
+        {
+          "points": 10,
+          "label": "uses enterprise SaaS",
+          "keywords": [
+            "salesforce",
+            "sap",
+            "oracle",
+            "workday",
+            "servicenow",
+            "netsuite",
+            "microsoft dynamics",
+            "dynamics 365",
+            "hubspot",
+            "zendesk"
+          ]
+        }
+      ]
+    }
+  ]
+}

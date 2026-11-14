@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- health.xml: the liveness check. main.xml sends GET /health here. -->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+  <!-- No listener here: main.xml is the only front door. -->
+  <flow name="aria-health">
+    <!-- Log a line so we can find this request in Runtime Manager logs. -->
+    <logger level="INFO" message='#["ARIA health check, correlation_id=" ++ correlationId]' />
+    <!-- Reply with who we are and a trace ID; this does not check AI or providers. -->
+    <set-payload value='#[output application/json --- {application: "aria-mule", status: "ok", scope: "cloud_liveness", correlation_id: correlationId}]' />
+  </flow>
+</mule>

@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- icp-propose.xml (0.7.0): POST /api/v1/icp/propose. The AI drafts an ICP in icp.json format from a business description. -->
+<!-- Mule checks the draft with the same validator as saved profiles (dw/icp-validate.dwl) and asks the AI to fix it once if it is invalid. -->
+<!-- Nothing is saved here: saving stays on PUT /api/v1/icp/profiles/{name}. -->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <!-- aria-icp-propose-http: check the body, ask the AI (at most 2 calls), validate, reply with the draft or a clean error. -->
+  <flow name="aria-icp-propose-http">
+    <!-- No listener here: main.xml sends POST /api/v1/icp/propose here (so Client ID Enforcement applies). -->
+    <!-- Breadcrumb for error logs. -->
+    <set-variable variableName="step" value="propose_validate" />
+    <!-- Log the request; never the description, headers or keys. -->
+    <logger level="INFO" message='#[output text/plain --- "ARIA icp propose received, correlation_id=" ++ correlationId]' />
+    <!-- Check the body (see dw/icp-propose-validate.dwl). -->
+    <ee:transform>
+      <!-- Save as one variable. -->
+      <ee:variables>
+        <!-- vars.proposeRequest becomes {ok, description, level} or {ok: false, message}. -->
+        <ee:set-variable variableName="proposeRequest" resource="dw/icp-propose-validate.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Decide. -->
+    <choice>
+      <!-- Bad body: 400. -->
+      <when expression="#[not vars.proposeRequest.ok]">
+        <!-- Answer 400. -->
+        <set-variable variableName="httpStatus" value="#[400]" />
+        <!-- Explain. -->
+        <set-payload value="#[output application/json --- {error: 'INVALID_REQUEST', message: vars.proposeRequest.message, correlation_id: correlationId}]" />
+      </when>
+      <!-- No AI key: 503 (the value is never read out). -->
+      <when expression="#[isEmpty(trim(p('ai.gateway.apiKey') default ''))]">
+        <!-- Answer 503. -->
+        <set-variable variableName="httpStatus" value="#[503]" />
+        <!-- Say what is missing. -->
+        <set-payload value="#[output application/json --- {error: 'AI_NOT_CONFIGURED', message: 'The AI gateway key is not set on this server.', correlation_id: correlationId}]" />
+      </when>
+      <!-- Good: draft it. -->
+      <otherwise>
+        <!-- Propose settings (model, token cap, reasoning off) and the first message. -->
+        <ee:transform>
+          <!-- Two variables. -->
+          <ee:variables>
+            <!-- vars.proposeConfig becomes {model, maxTokens, reasoningOff} (see dw/icp-propose-config.dwl). -->
+            <ee:set-variable variableName="proposeConfig" resource="dw/icp-propose-config.dwl" />
+            <!-- vars.proposeMessages becomes the first user message (see dw/icp-propose-start.dwl). -->
+            <ee:set-variable variableName="proposeMessages" resource="dw/icp-propose-start.dwl" />
+          </ee:variables>
+        </ee:transform>
+        <!-- Token totals start at zero. -->
+        <set-variable variableName="usage" value="#[{input_tokens: 0, output_tokens: 0}]" />
+        <!-- Becomes true once we have a final reply. -->
+        <set-variable variableName="proposeDone" value="#[false]" />
+        <!-- The reply we will send; filled in below. -->
+        <set-variable variableName="proposeResult" value="#[null]" />
+        <!-- At most 2 tries: the first draft, then one fix. -->
+        <foreach collection="#[(1 to 2) as Array]" counterVariableName="proposeAttempt">
+          <!-- Skip the second pass once done. -->
+          <choice>
+            <!-- Still working. -->
+            <when expression="#[not vars.proposeDone]">
+              <!-- Breadcrumb. -->
+              <set-variable variableName="step" value="propose_model_call" />
+              <!-- Build the AI request (see dw/icp-propose-model-request.dwl). -->
+              <ee:transform>
+                <!-- Replace the payload. -->
+                <ee:message>
+                  <!-- Anthropic Messages body, no tools. -->
+                  <ee:set-payload resource="dw/icp-propose-model-request.dwl" />
+                </ee:message>
+              </ee:transform>
+              <!-- Same gateway and key header as ask.xml; ai.propose.timeoutMs per try (default 25 seconds). -->
+              <http:request method="POST" config-ref="ARIA_Vercel_Gateway" path="/v1/messages" responseTimeout="${ai.propose.timeoutMs}">
+                <!-- The key comes from the protected property. -->
+                <http:headers>#[{'x-api-key': p('ai.gateway.apiKey'), 'anthropic-version': '2023-06-01'}]</http:headers>
+                <!-- Read every status ourselves. -->
+                <http:response-validator>
+                  <!-- 100-599 count as received. -->
+                  <http:success-status-code-validator values="100..599" />
+                </http:response-validator>
+              </http:request>
+              <!-- Remember the status. -->
+              <set-variable variableName="modelStatus" value="#[attributes.statusCode]" />
+              <!-- Read the reply once (see dw/read-model-reply.dwl). -->
+              <ee:transform>
+                <!-- Save as one variable. -->
+                <ee:variables>
+                  <!-- vars.reply. -->
+                  <ee:set-variable variableName="reply" resource="dw/read-model-reply.dwl" />
+                </ee:variables>
+              </ee:transform>
+              <!-- Add this call's tokens (see dw/add-usage.dwl). -->
+              <ee:transform>
+                <!-- Save as one variable. -->
+                <ee:variables>
+                  <!-- vars.usage. -->
+                  <ee:set-variable variableName="usage" resource="dw/add-usage.dwl" />
+                </ee:variables>
+              </ee:transform>
+              <!-- Log status and try number only. -->
+              <logger level="INFO" message='#[output text/plain --- "ARIA icp propose model reply, attempt=" ++ (vars.proposeAttempt as String) ++ ", status=" ++ (vars.modelStatus as String) ++ ", correlation_id=" ++ correlationId]' />
+              <!-- OK or not. -->
+              <choice>
+                <!-- The gateway answered OK: check the draft. -->
+                <when expression="#[vars.modelStatus == 200]">
+                  <!-- Breadcrumb. -->
+                  <set-variable variableName="step" value="propose_check" />
+                  <!-- Read the JSON draft (see dw/icp-propose-read.dwl). -->
+                  <ee:transform>
+                    <!-- Save as one variable. -->
+                    <ee:variables>
+                      <!-- vars.proposeRead becomes {candidate, parseError}. -->
+                      <ee:set-variable variableName="proposeRead" resource="dw/icp-propose-read.dwl" />
+                    </ee:variables>
+                  </ee:transform>
+                  <!-- No JSON object found: log safe facts about the reply (types, sizes, codes; never the model text). -->
+                  <choice>
+                    <!-- Nothing parsed. -->
+                    <when expression="#[vars.proposeRead.candidate == null]">
+                      <!-- WARN with the safe shape line built in dw/icp-propose-read.dwl. -->
+                      <logger level="WARN" message='#[output text/plain --- "ARIA icp propose reply not parsed, attempt=" ++ (vars.proposeAttempt as String) ++ ", " ++ ((vars.proposeRead.logLine default "no shape") as String) ++ ", correlation_id=" ++ correlationId]' />
+                    </when>
+                  </choice>
+                  <!-- The candidate the validator reads. -->
+                  <set-variable variableName="icpCandidate" value="#[vars.proposeRead.candidate]" />
+                  <!-- Same validator as saved profiles (see dw/icp-validate.dwl). -->
+                  <ee:transform>
+                    <!-- Save as one variable. -->
+                    <ee:variables>
+                      <!-- vars.icpCheck becomes {ok, errors, icp}. -->
+                      <ee:set-variable variableName="icpCheck" resource="dw/icp-validate.dwl" />
+                    </ee:variables>
+                  </ee:transform>
+                  <!-- Drafts also need a reason per criterion and pain points (see dw/icp-propose-check.dwl). -->
+                  <ee:transform>
+                    <!-- Save as one variable. -->
+                    <ee:variables>
+                      <!-- vars.icpCheck, stricter. -->
+                      <ee:set-variable variableName="icpCheck" resource="dw/icp-propose-check.dwl" />
+                    </ee:variables>
+                  </ee:transform>
+                  <!-- Decide: done, retry once, or fail now (see dw/icp-propose-next.dwl). -->
+                  <ee:transform>
+                    <!-- Save as one variable. -->
+                    <ee:variables>
+                      <!-- vars.proposeNext becomes {action, code}. -->
+                      <ee:set-variable variableName="proposeNext" resource="dw/icp-propose-next.dwl" />
+                    </ee:variables>
+                  </ee:transform>
+                  <!-- Valid, retry, or give up. -->
+                  <choice>
+                    <!-- Valid: reply with the draft. -->
+                    <when expression="#[vars.proposeNext.action == 'done']">
+                      <!-- The reply (see dw/icp-propose-response.dwl). -->
+                      <ee:transform>
+                        <!-- Save as one variable. -->
+                        <ee:variables>
+                          <!-- vars.proposeResult. -->
+                          <ee:set-variable variableName="proposeResult" resource="dw/icp-propose-response.dwl" />
+                        </ee:variables>
+                      </ee:transform>
+                      <!-- Answer 200. -->
+                      <set-variable variableName="httpStatus" value="#[200]" />
+                      <!-- Stop. -->
+                      <set-variable variableName="proposeDone" value="#[true]" />
+                    </when>
+                    <!-- First try had an answer but it was invalid: ask the AI to fix it once. -->
+                    <when expression="#[vars.proposeNext.action == 'retry']">
+                      <!-- Log the number of problems only. -->
+                      <logger level="INFO" message='#[output text/plain --- "ARIA icp propose draft invalid, retrying once, problems=" ++ (sizeOf(vars.icpCheck.errors default []) as String) ++ ", correlation_id=" ++ correlationId]' />
+                      <!-- Add the fix-it turn (see dw/icp-propose-retry-messages.dwl). -->
+                      <ee:transform>
+                        <!-- Save as one variable. -->
+                        <ee:variables>
+                          <!-- vars.proposeMessages gets two more messages. -->
+                          <ee:set-variable variableName="proposeMessages" resource="dw/icp-propose-retry-messages.dwl" />
+                        </ee:variables>
+                      </ee:transform>
+                    </when>
+                    <!-- Still invalid after the retry, or no answer at all (fail fast): 422 with the reasons. -->
+                    <otherwise>
+                      <!-- Answer 422 Unprocessable. -->
+                      <set-variable variableName="httpStatus" value="#[422]" />
+                      <!-- Log the outcome codes only. -->
+                      <logger level="WARN" message='#[output text/plain --- "ARIA icp propose gave up, code=" ++ ((vars.proposeNext.code default "none") as String) ++ ", attempt=" ++ (vars.proposeAttempt as String) ++ ", parsed=" ++ ((vars.proposeRead.candidate != null) as String) ++ ", problems=" ++ (sizeOf(vars.icpCheck.errors default []) as String) ++ ", correlation_id=" ++ correlationId]' />
+                      <!-- ARIA's error shape with reasons, safe reply facts and correlation_id (see dw/icp-propose-invalid.dwl). -->
+                      <ee:transform>
+                        <!-- Save as one variable. -->
+                        <ee:variables>
+                          <!-- vars.proposeResult becomes the 422 body. -->
+                          <ee:set-variable variableName="proposeResult" resource="dw/icp-propose-invalid.dwl" />
+                        </ee:variables>
+                      </ee:transform>
+                      <!-- Stop. -->
+                      <set-variable variableName="proposeDone" value="#[true]" />
+                    </otherwise>
+                  </choice>
+                </when>
+                <!-- The gateway returned an error status. -->
+                <otherwise>
+                  <!-- Answer 502. -->
+                  <set-variable variableName="httpStatus" value="#[502]" />
+                  <!-- Status and short error type only. -->
+                  <set-variable variableName="proposeResult" value="#[output application/json --- {error: 'AI_PROVIDER_ERROR', message: 'The AI gateway returned an error.', provider_status: vars.modelStatus, provider_error_type: vars.reply.errorType default null, correlation_id: correlationId}]" />
+                  <!-- Stop. -->
+                  <set-variable variableName="proposeDone" value="#[true]" />
+                </otherwise>
+              </choice>
+            </when>
+          </choice>
+        </foreach>
+        <!-- Send the prepared reply. -->
+        <set-payload value="#[vars.proposeResult]" />
+        <!-- Log the outcome only. -->
+        <logger level="INFO" message='#[output text/plain --- "ARIA icp propose done, status=" ++ ((vars.httpStatus default 200) as String) ++ ", correlation_id=" ++ correlationId]' />
+      </otherwise>
+    </choice>
+    <!-- Problems we did not expect. -->
+    <error-handler>
+      <!-- Could not reach the gateway, or it was too slow. -->
+      <on-error-continue type="HTTP:CONNECTIVITY, HTTP:TIMEOUT">
+        <!-- Log the error type only. -->
+        <logger level="WARN" message='#[output text/plain --- "ARIA icp propose provider unreachable, error=" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+        <!-- Answer 502. -->
+        <set-variable variableName="httpStatus" value="#[502]" />
+        <!-- Timeout or connection problem. -->
+        <set-payload value="#[output application/json --- {error: if (error.errorType.identifier == 'TIMEOUT') 'AI_PROVIDER_TIMEOUT' else 'AI_PROVIDER_UNREACHABLE', message: 'The AI gateway did not answer in time.', correlation_id: correlationId}]" />
+      </on-error-continue>
+      <!-- Anything else. -->
+      <on-error-continue type="ANY">
+        <!-- Log the error type and step only. -->
+        <logger level="ERROR" message='#[output text/plain --- "ARIA icp propose internal error, error=" ++ error.errorType.namespace ++ ":" ++ error.errorType.identifier ++ ", step=" ++ ((vars.step default "unknown") as String) ++ ", correlation_id=" ++ correlationId]' />
+        <!-- Answer 500. -->
+        <set-variable variableName="httpStatus" value="#[500]" />
+        <!-- Generic message. -->
+        <set-payload value="#[output application/json --- {error: 'INTERNAL_ERROR', message: 'Drafting the ICP failed unexpectedly.', error_type: error.errorType.namespace ++ ':' ++ error.errorType.identifier, step: vars.step default null, correlation_id: correlationId}]" />
+      </on-error-continue>
+    </error-handler>
+  </flow>
+</mule>

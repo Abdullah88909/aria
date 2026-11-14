@@ -1,0 +1,12 @@
+{
+  "minMuleVersion": "4.9.0",
+  "javaSpecificationVersions": [
+    "17"
+  ],
+  "secureProperties": [
+    "ai.gateway.apiKey",
+    "anypoint.platform.client_secret",
+    "search.apiKey",
+    "clay.apiKey"
+  ]
+}

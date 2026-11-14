@@ -1,0 +1,562 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- icp.xml: ICP Scorer (module 1). Scores companies against the ICP in icp.json, with no AI in the scoring. -->
+<!-- Two ways in: the AI tool icp_score (from ask.xml) and POST /api/v1/icp/score (from main.xml, behind Client ID Enforcement). -->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+  <!-- 0.6.0: saved custom ICP profiles, kept in a persistent store (survives restarts; no time limit set here). -->
+  <!-- Each entry: key = profile name, value = JSON text {icp, saved_at}. At most 20 profiles (checked in aria-icp-profile-http). -->
+  <os:object-store name="ARIA_ICP_Profiles" persistent="true" />
+
+  <!-- aria-icp-resolve: pick the ICP for a request into vars.icp and vars.icpProfile, from vars.icpSource {icp, profile}. -->
+  <!-- Never raises: vars.icpResolve = {ok: true} or {ok: false, status, error, message, reasons}. Both icp and profile = 400 ICP_CONFLICT. -->
+  <flow name="aria-icp-resolve">
+    <!-- Start as OK; the steps below replace this on a problem. -->
+    <set-variable variableName="icpResolve" value="#[{ok: true}]" />
+    <!-- Decide which ICP to use. -->
+    <choice>
+      <!-- Both an inline ICP and a profile name: refuse, so it is never unclear which one scored. -->
+      <when expression="#[(vars.icpSource.icp != null) and (vars.icpSource.profile != null)]">
+        <!-- 400 ICP_CONFLICT. -->
+        <set-variable variableName="icpResolve" value="#[{ok: false, status: 400, error: 'ICP_CONFLICT', message: 'Send either icp (a custom ICP) or profile (a saved ICP name), not both.'}]" />
+      </when>
+      <!-- An inline custom ICP: check it strictly. -->
+      <when expression="#[vars.icpSource.icp != null]">
+        <!-- The ICP to check. -->
+        <set-variable variableName="icpCandidate" value="#[vars.icpSource.icp]" />
+        <!-- Check it (see dw/icp-validate.dwl). -->
+        <ee:transform>
+          <!-- Save as one variable. -->
+          <ee:variables>
+            <!-- vars.icpCheck becomes {ok, errors, icp}. -->
+            <ee:set-variable variableName="icpCheck" resource="dw/icp-validate.dwl" />
+          </ee:variables>
+        </ee:transform>
+        <!-- Use it, or explain why not. -->
+        <choice>
+          <!-- Valid: use the clean copy. -->
+          <when expression="#[vars.icpCheck.ok]">
+            <!-- The clean ICP. -->
+            <set-variable variableName="icp" value="#[vars.icpCheck.icp]" />
+            <!-- Marked as an inline ICP in results. -->
+            <set-variable variableName="icpProfile" value="inline" />
+          </when>
+          <!-- Invalid: 400 INVALID_ICP with the reasons. -->
+          <otherwise>
+            <!-- The problem and reasons. -->
+            <set-variable variableName="icpResolve" value="#[{ok: false, status: 400, error: 'INVALID_ICP', message: 'The custom ICP is not valid.', reasons: vars.icpCheck.errors}]" />
+          </otherwise>
+        </choice>
+      </when>
+      <!-- A saved profile name. -->
+      <when expression="#[vars.icpSource.profile != null]">
+        <!-- The name to check (a non-text name becomes '!' so it fails the check). -->
+        <set-variable variableName="profileName" value="#[if (vars.icpSource.profile is String) vars.icpSource.profile else '!']" />
+        <!-- Check the name (see dw/icp-profile-name.dwl). -->
+        <ee:transform>
+          <!-- Save as one variable. -->
+          <ee:variables>
+            <!-- vars.profileCheck becomes {ok, name, isDefault}. -->
+            <ee:set-variable variableName="profileCheck" resource="dw/icp-profile-name.dwl" />
+          </ee:variables>
+        </ee:transform>
+        <!-- Use the right ICP. -->
+        <choice>
+          <!-- Bad name: 400. -->
+          <when expression="#[not vars.profileCheck.ok]">
+            <!-- 400 INVALID_PROFILE_NAME. -->
+            <set-variable variableName="icpResolve" value="#[{ok: false, status: 400, error: 'INVALID_PROFILE_NAME', message: 'A profile name is 2-40 lower-case letters, digits or hyphens, starting with a letter or digit.'}]" />
+          </when>
+          <!-- "default" or "likely-mulesoft-buyer": the built-in icp.json. -->
+          <when expression="#[vars.profileCheck.isDefault]">
+            <!-- Load icp.json (see dw/icp-load.dwl). -->
+            <ee:transform>
+              <!-- Save as one variable. -->
+              <ee:variables>
+                <!-- vars.icp becomes the default ICP. -->
+                <ee:set-variable variableName="icp" resource="dw/icp-load.dwl" />
+              </ee:variables>
+            </ee:transform>
+            <!-- Marked as the default. -->
+            <set-variable variableName="icpProfile" value="default" />
+          </when>
+          <!-- A saved name: read it from the profile store. -->
+          <otherwise>
+            <!-- Read the saved JSON text, or '' if there is none. -->
+            <os:retrieve key="#[vars.profileCheck.name]" objectStore="ARIA_ICP_Profiles" target="storedProfile">
+              <!-- Empty text when the name is not saved. -->
+              <os:default-value>#['']</os:default-value>
+            </os:retrieve>
+            <!-- Turn it back into {icp, saved_at}, or null (see dw/icp-read-stored.dwl). -->
+            <ee:transform>
+              <!-- Save as one variable. -->
+              <ee:variables>
+                <!-- vars.storedIcp becomes {icp, saved_at} or null. -->
+                <ee:set-variable variableName="storedIcp" resource="dw/icp-read-stored.dwl" />
+              </ee:variables>
+            </ee:transform>
+            <!-- Found or not. -->
+            <choice>
+              <!-- Not saved: 404. -->
+              <when expression="#[vars.storedIcp == null]">
+                <!-- 404 ICP_PROFILE_NOT_FOUND. -->
+                <set-variable variableName="icpResolve" value="#[{ok: false, status: 404, error: 'ICP_PROFILE_NOT_FOUND', message: 'No saved ICP profile has that name. GET /api/v1/icp/profiles lists them.'}]" />
+              </when>
+              <!-- Saved: use it. -->
+              <otherwise>
+                <!-- The saved ICP. -->
+                <set-variable variableName="icp" value="#[vars.storedIcp.icp]" />
+                <!-- Marked with the profile name. -->
+                <set-variable variableName="icpProfile" value="#[vars.profileCheck.name]" />
+              </otherwise>
+            </choice>
+          </otherwise>
+        </choice>
+      </when>
+      <!-- Neither: the built-in default ICP. -->
+      <otherwise>
+        <!-- Load icp.json (see dw/icp-load.dwl). -->
+        <ee:transform>
+          <!-- Save as one variable. -->
+          <ee:variables>
+            <!-- vars.icp becomes the default ICP. -->
+            <ee:set-variable variableName="icp" resource="dw/icp-load.dwl" />
+          </ee:variables>
+        </ee:transform>
+        <!-- Marked as the default. -->
+        <set-variable variableName="icpProfile" value="default" />
+      </otherwise>
+    </choice>
+  </flow>
+
+  <!-- aria-icp-score-account: score vars.account (from the shared lookup) into vars.icpScore, or null if there is no found profile. -->
+  <flow name="aria-icp-score-account">
+    <!-- Only score a found company. -->
+    <choice>
+      <!-- Lookup worked and Clay found the company. -->
+      <when expression="#[(vars.account.ok default false) and (vars.account.profile.found default false)]">
+        <!-- The profile becomes the payload, as the scorer expects. -->
+        <ee:transform>
+          <!-- Replace the payload. -->
+          <ee:message>
+            <!-- The profile. -->
+            <ee:set-payload><![CDATA[%dw 2.0
+// Keep it as a plain Mule object.
+output application/java
+---
+// The found company profile.
+vars.account.profile]]></ee:set-payload>
+          </ee:message>
+        </ee:transform>
+        <!-- Score it. -->
+        <ee:transform>
+          <!-- Save as one variable. -->
+          <ee:variables>
+            <!-- vars.icpScore becomes the score object. -->
+            <ee:set-variable variableName="icpScore" resource="dw/icp-score.dwl" />
+          </ee:variables>
+        </ee:transform>
+      </when>
+      <!-- Nothing to score. -->
+      <otherwise>
+        <!-- No score. -->
+        <set-variable variableName="icpScore" value="#[null]" />
+      </otherwise>
+    </choice>
+  </flow>
+
+  <!-- aria-tool-icp-score: the AI tool. Look up vars.toolCall.query (a checked domain), score it, and return score + key profile fields. -->
+  <flow name="aria-tool-icp-score">
+    <!-- No listener here: only aria-ask (ask.xml) calls this flow. -->
+    <!-- Log that scoring is starting; never log the domain or the key. -->
+    <logger level="INFO" message='#[output text/plain --- "ARIA tool icp_score running, correlation_id=" ++ correlationId]' />
+    <!-- Pick the ICP: the optional saved profile the AI named, else the default (see aria-icp-resolve). -->
+    <set-variable variableName="icpSource" value="#[{icp: null, profile: vars.toolCall.profile default null}]" />
+    <!-- Sets vars.icp, vars.icpProfile and vars.icpResolve. -->
+    <flow-ref name="aria-icp-resolve" />
+    <!-- Stop politely if the profile is unknown or invalid; the AI reads the reason. -->
+    <choice>
+      <!-- Profile problem: no lookup, no Clay credit used. -->
+      <when expression="#[not vars.icpResolve.ok]">
+        <!-- Log only the error code. -->
+        <logger level="WARN" message='#[output text/plain --- "ARIA tool icp_score profile problem, error=" ++ (vars.icpResolve.error as String) ++ ", correlation_id=" ++ correlationId]' />
+        <!-- What the AI reads (see dw/icp-tool-profile-error.dwl). -->
+        <ee:transform>
+          <!-- Replace the payload. -->
+          <ee:message>
+            <!-- {domain, found: false, error, message, sources: []}. -->
+            <ee:set-payload resource="dw/icp-tool-profile-error.dwl" />
+          </ee:message>
+        </ee:transform>
+      </when>
+      <!-- Profile fine: look up and score. -->
+      <otherwise>
+        <!-- The domain to look up (already checked by validate-tool-calls.dwl). -->
+        <set-variable variableName="lookupDomain" value="#[vars.toolCall.query]" />
+        <!-- Shared Clay lookup: sets vars.account (account.xml). -->
+        <flow-ref name="aria-clay-company-lookup" />
+        <!-- Stop clearly if Clay failed. -->
+        <choice>
+          <!-- The lookup failed. -->
+          <when expression="#[not vars.account.ok]">
+            <!-- Log only the short reason. -->
+            <logger level="WARN" message='#[output text/plain --- "ARIA tool icp_score failed, reason=" ++ ((vars.clayError default "unknown") as String) ++ ", correlation_id=" ++ correlationId]' />
+            <!-- ask.xml turns this into 502 CLAY_FAILED. -->
+            <raise-error type="ARIA:CLAY_FAILED" description="The Clay company lookup failed." />
+          </when>
+        </choice>
+        <!-- Score it (or null if Clay found nothing). -->
+        <flow-ref name="aria-icp-score-account" />
+        <!-- Build what the AI reads (see dw/icp-tool-result.dwl). -->
+        <ee:transform>
+          <!-- Replace the payload. -->
+          <ee:message>
+            <!-- {domain, found, score, tier, breakdown, missing_data, company, data_note, sources}. -->
+            <ee:set-payload resource="dw/icp-tool-result.dwl" />
+          </ee:message>
+        </ee:transform>
+        <!-- Log the score and tier only (no company details). -->
+        <logger level="INFO" message='#[output text/plain --- "ARIA tool icp_score done, found=" ++ ((payload.found default false) as String) ++ ", score=" ++ ((payload.score default "none") as String) ++ ", tier=" ++ ((payload.tier default "none") as String) ++ ", correlation_id=" ++ correlationId]' />
+      </otherwise>
+    </choice>
+  </flow>
+
+  <!-- aria-icp-score-http: POST /api/v1/icp/score with {"domains": [...]} (1-10). Each domain is looked up and scored; one bad domain never fails the batch. -->
+  <flow name="aria-icp-score-http">
+    <!-- No listener here: main.xml sends POST /api/v1/icp/score to this flow (so Client ID Enforcement applies). -->
+    <!-- Log the request; never log the domains or keys. -->
+    <logger level="INFO" message='#[output text/plain --- "ARIA icp batch received, correlation_id=" ++ correlationId]' />
+    <!-- Check the body (see dw/icp-batch-validate.dwl). -->
+    <ee:transform>
+      <!-- Save as one variable. -->
+      <ee:variables>
+        <!-- vars.icpRequest becomes {ok, domains} or {ok: false, error, message, invalid?}. -->
+        <ee:set-variable variableName="icpRequest" resource="dw/icp-batch-validate.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Start with no ICP problem. -->
+    <set-variable variableName="icpResolve" value="#[{ok: true}]" />
+    <!-- If the body is fine, pick the ICP now (no Clay call happens before this). -->
+    <choice>
+      <!-- Body is fine. -->
+      <when expression="#[vars.icpRequest.ok]">
+        <!-- The optional inline ICP and profile name from the body. -->
+        <set-variable variableName="icpSource" value="#[{icp: vars.icpRequest.icp, profile: vars.icpRequest.profile}]" />
+        <!-- Sets vars.icp, vars.icpProfile and vars.icpResolve. -->
+        <flow-ref name="aria-icp-resolve" />
+      </when>
+    </choice>
+    <!-- Decide. -->
+    <choice>
+      <!-- Bad body: 400 with the reason. -->
+      <when expression="#[not vars.icpRequest.ok]">
+        <!-- Answer 400 Bad Request. -->
+        <set-variable variableName="httpStatus" value="#[400]" />
+        <!-- Explain, listing bad entries if any. -->
+        <set-payload value="#[output application/json --- {error: vars.icpRequest.error, message: vars.icpRequest.message, invalid: vars.icpRequest.invalid default null, correlation_id: correlationId}]" />
+      </when>
+      <!-- The ICP could not be used (bad inline ICP, bad or unknown profile, or both given): 400 or 404. -->
+      <when expression="#[not vars.icpResolve.ok]">
+        <!-- 400 or 404 from aria-icp-resolve. -->
+        <set-variable variableName="httpStatus" value="#[vars.icpResolve.status]" />
+        <!-- Explain, with reasons for an invalid ICP. -->
+        <set-payload value="#[output application/json --- {error: vars.icpResolve.error, message: vars.icpResolve.message, reasons: vars.icpResolve.reasons default null, correlation_id: correlationId}]" />
+      </when>
+      <!-- No Clay key: 503 (the value is never read out). -->
+      <when expression="#[isEmpty(trim(p('clay.apiKey') default ''))]">
+        <!-- Answer 503 Service Unavailable. -->
+        <set-variable variableName="httpStatus" value="#[503]" />
+        <!-- Say what is missing. -->
+        <set-payload value="#[output application/json --- {error: 'CLAY_NOT_CONFIGURED', message: 'The Clay key is not set on this server.', correlation_id: correlationId}]" />
+      </when>
+      <!-- Good: score each domain. -->
+      <otherwise>
+        <!-- Start the results list (vars.icp was set by aria-icp-resolve). -->
+        <ee:transform>
+          <!-- One variable. -->
+          <ee:variables>
+            <!-- vars.icpResults starts as an empty real Mule list. -->
+            <ee:set-variable variableName="icpResults"><![CDATA[%dw 2.0
+// Keep it as a real Mule list.
+output application/java
+---
+// An empty list.
+[]]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <!-- Remember when we started (milliseconds), to stop looking up new domains after 200 seconds. -->
+        <set-variable variableName="icpStartMs" value="#[now() as Number {unit: 'milliseconds'}]" />
+        <!-- One domain at a time (each uses up to 2 Clay calls of at most 15 seconds). -->
+        <foreach collection="#[vars.icpRequest.domains]" counterVariableName="domainNumber">
+          <!-- This domain (already tidied and checked). -->
+          <set-variable variableName="lookupDomain" value="#[payload]" />
+          <!-- Time check: skip new lookups after 200 seconds so the reply stays under CloudHub's 300-second limit. -->
+          <choice>
+            <!-- Still inside the time budget. -->
+            <when expression="#[((now() as Number {unit: 'milliseconds'}) - vars.icpStartMs) &lt; 200000]">
+              <!-- Shared Clay lookup: sets vars.account (account.xml). -->
+              <flow-ref name="aria-clay-company-lookup" />
+            </when>
+            <!-- Out of time: record a skip for this domain. -->
+            <otherwise>
+              <!-- Reason for the skipped row. -->
+              <set-variable variableName="clayError" value="time_budget" />
+              <!-- No Clay status. -->
+              <set-variable variableName="clayStatus" value="#[null]" />
+              <!-- Not cached. -->
+              <set-variable variableName="accountCached" value="#[false]" />
+              <!-- No quota numbers. -->
+              <set-variable variableName="clayQuota" value="#[null]" />
+              <!-- Build the (failed) account context (see dw/account-context.dwl). -->
+              <ee:transform>
+                <!-- Save as one variable. -->
+                <ee:variables>
+                  <!-- vars.account becomes an error context with code SKIPPED_TIME_BUDGET. -->
+                  <ee:set-variable variableName="account" resource="dw/account-context.dwl" />
+                </ee:variables>
+              </ee:transform>
+            </otherwise>
+          </choice>
+          <!-- Score it, or null if it failed or was not found. -->
+          <flow-ref name="aria-icp-score-account" />
+          <!-- Add this domain's row to the list (see dw/icp-add-result.dwl). -->
+          <ee:transform>
+            <!-- Save the longer list. -->
+            <ee:variables>
+              <!-- vars.icpResults becomes the old list plus this row. -->
+              <ee:set-variable variableName="icpResults" resource="dw/icp-add-result.dwl" />
+            </ee:variables>
+          </ee:transform>
+        </foreach>
+        <!-- Build the reply: results, ranking, ICP version (see dw/icp-batch-response.dwl). -->
+        <ee:transform>
+          <!-- Replace the payload. -->
+          <ee:message>
+            <!-- {results, ranked, icp_version, icp_name, data_note, correlation_id}. -->
+            <ee:set-payload resource="dw/icp-batch-response.dwl" />
+          </ee:message>
+        </ee:transform>
+        <!-- Log counts only (no domains or company details). -->
+        <logger level="INFO" message='#[output text/plain --- "ARIA icp batch done, domains=" ++ (sizeOf(vars.icpResults) as String) ++ ", scored=" ++ (sizeOf(payload.ranked default []) as String) ++ ", correlation_id=" ++ correlationId]' />
+      </otherwise>
+    </choice>
+    <!-- Unexpected problems: a safe JSON 500 instead of Mule's raw error. -->
+    <error-handler>
+      <!-- Anything else. -->
+      <on-error-continue type="ANY">
+        <!-- Log the error type and a short, single-line description (never keys). -->
+        <logger level="ERROR" message='#[output text/plain --- do { var d = ((error.description default "") as String) replace /[\r\n\t]+/ with " " --- "ARIA icp batch internal error, error=" ++ error.errorType.namespace ++ ":" ++ error.errorType.identifier ++ ", description=" ++ (if (sizeOf(d) > 300) d[0 to 299] else d) ++ ", correlation_id=" ++ correlationId }]' />
+        <!-- Answer 500. -->
+        <set-variable variableName="httpStatus" value="#[500]" />
+        <!-- Generic message with the error type. -->
+        <set-payload value="#[output application/json --- {error: 'INTERNAL_ERROR', error_type: error.errorType.namespace ++ ':' ++ error.errorType.identifier, correlation_id: correlationId}]" />
+      </on-error-continue>
+    </error-handler>
+  </flow>
+
+  <!-- aria-icp-profiles-list-http: GET /api/v1/icp/profiles lists the built-in default and every saved profile (names and versions only). -->
+  <flow name="aria-icp-profiles-list-http">
+    <!-- No listener here: main.xml sends this route here (so Client ID Enforcement applies). -->
+    <!-- Read every saved profile: name -> saved JSON text. -->
+    <os:retrieve-all objectStore="ARIA_ICP_Profiles" />
+    <!-- The default ICP, for its name and version. -->
+    <ee:transform>
+      <!-- Save as one variable. -->
+      <ee:variables>
+        <!-- vars.icpDefault becomes icp.json. -->
+        <ee:set-variable variableName="icpDefault" resource="dw/icp-load.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- The most profiles allowed. -->
+    <set-variable variableName="maxProfiles" value="#[20]" />
+    <!-- Build the list (see dw/icp-profiles-list.dwl). -->
+    <ee:transform>
+      <!-- Replace the payload. -->
+      <ee:message>
+        <!-- {default, profiles, count, max, correlation_id}. -->
+        <ee:set-payload resource="dw/icp-profiles-list.dwl" />
+      </ee:message>
+    </ee:transform>
+    <!-- Unexpected problems: a safe JSON 500. -->
+    <error-handler>
+      <!-- Anything. -->
+      <on-error-continue type="ANY">
+        <!-- Log only the error type. -->
+        <logger level="ERROR" message='#[output text/plain --- "ARIA icp profiles list error, error=" ++ error.errorType.namespace ++ ":" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+        <!-- Answer 500. -->
+        <set-variable variableName="httpStatus" value="#[500]" />
+        <!-- Generic message. -->
+        <set-payload value="#[output application/json --- {error: 'INTERNAL_ERROR', error_type: error.errorType.namespace ++ ':' ++ error.errorType.identifier, correlation_id: correlationId}]" />
+      </on-error-continue>
+    </error-handler>
+  </flow>
+
+  <!-- aria-icp-profile-http: GET, PUT or DELETE /api/v1/icp/profiles/{name}. PUT body = an ICP like icp.json (or {"icp": {...}}). -->
+  <!-- "default" and "likely-mulesoft-buyer" are reserved: GET shows icp.json; PUT and DELETE are refused. -->
+  <flow name="aria-icp-profile-http">
+    <!-- No listener here: main.xml sends these routes here (so Client ID Enforcement applies). -->
+    <!-- Check the name from the URL (see dw/icp-profile-name.dwl). -->
+    <ee:transform>
+      <!-- Save as one variable. -->
+      <ee:variables>
+        <!-- vars.profileCheck becomes {ok, name, isDefault}. -->
+        <ee:set-variable variableName="profileCheck" resource="dw/icp-profile-name.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Log the method only (names are not secret, but kept out of logs anyway). -->
+    <logger level="INFO" message='#[output text/plain --- "ARIA icp profile request, method=" ++ attributes.method ++ ", correlation_id=" ++ correlationId]' />
+    <!-- Decide. -->
+    <choice>
+      <!-- Bad name: 400. -->
+      <when expression="#[not vars.profileCheck.ok]">
+        <!-- Answer 400. -->
+        <set-variable variableName="httpStatus" value="#[400]" />
+        <!-- Explain the rule. -->
+        <set-payload value="#[output application/json --- {error: 'INVALID_PROFILE_NAME', message: 'A profile name is 2-40 lower-case letters, digits or hyphens, starting with a letter or digit.', correlation_id: correlationId}]" />
+      </when>
+      <!-- GET the reserved default: show icp.json. -->
+      <when expression="#[attributes.method == 'GET' and vars.profileCheck.isDefault]">
+        <!-- Show the default ICP (read-only). -->
+        <set-payload value="#[output application/json --- {name: 'default', read_only: true, icp: readUrl('classpath://icp.json', 'application/json'), correlation_id: correlationId}]" />
+      </when>
+      <!-- PUT or DELETE the reserved default: refused. -->
+      <when expression="#[vars.profileCheck.isDefault]">
+        <!-- Answer 400. -->
+        <set-variable variableName="httpStatus" value="#[400]" />
+        <!-- Explain. -->
+        <set-payload value="#[output application/json --- {error: 'ICP_PROFILE_RESERVED', message: 'default and likely-mulesoft-buyer are the built-in ICP and cannot be changed or deleted. Save your ICP under another name.', correlation_id: correlationId}]" />
+      </when>
+      <!-- GET a saved profile. -->
+      <when expression="#[attributes.method == 'GET']">
+        <!-- Read the saved JSON text, or '' if there is none. -->
+        <os:retrieve key="#[vars.profileCheck.name]" objectStore="ARIA_ICP_Profiles" target="storedProfile">
+          <!-- Empty text when the name is not saved. -->
+          <os:default-value>#['']</os:default-value>
+        </os:retrieve>
+        <!-- Turn it back into {icp, saved_at}, or null (see dw/icp-read-stored.dwl). -->
+        <ee:transform>
+          <!-- Save as one variable. -->
+          <ee:variables>
+            <!-- vars.storedIcp becomes {icp, saved_at} or null. -->
+            <ee:set-variable variableName="storedIcp" resource="dw/icp-read-stored.dwl" />
+          </ee:variables>
+        </ee:transform>
+        <!-- Found or not. -->
+        <choice>
+          <!-- Not saved: 404. -->
+          <when expression="#[vars.storedIcp == null]">
+            <!-- Answer 404. -->
+            <set-variable variableName="httpStatus" value="#[404]" />
+            <!-- Explain. -->
+            <set-payload value="#[output application/json --- {error: 'ICP_PROFILE_NOT_FOUND', message: 'No saved ICP profile has that name.', correlation_id: correlationId}]" />
+          </when>
+          <!-- Saved: show it. -->
+          <otherwise>
+            <!-- The profile. -->
+            <set-payload value="#[output application/json --- {name: vars.profileCheck.name, read_only: false, saved_at: vars.storedIcp.saved_at, icp: vars.storedIcp.icp, correlation_id: correlationId}]" />
+          </otherwise>
+        </choice>
+      </when>
+      <!-- PUT: create or replace a saved profile. -->
+      <when expression="#[attributes.method == 'PUT']">
+        <!-- The ICP to check: the body itself, or its "icp" field. -->
+        <ee:transform>
+          <!-- Save as one variable. -->
+          <ee:variables>
+            <!-- vars.icpCandidate becomes the ICP from the body (null if the body is not JSON). -->
+            <ee:set-variable variableName="icpCandidate"><![CDATA[%dw 2.0
+// Keep it as a plain Mule object.
+output application/java
+// Bring in "try", which turns a crash into a {success, result} answer.
+import try from dw::Runtime
+// The body as an object, or null if it cannot be read.
+var body = try(() -> payload).result default null
+---
+// Use body.icp if it is there, else the whole body.
+if ((body is Object) and (body.icp is Object)) body.icp else body]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <!-- Check it (see dw/icp-validate.dwl). -->
+        <ee:transform>
+          <!-- Save as one variable. -->
+          <ee:variables>
+            <!-- vars.icpCheck becomes {ok, errors, icp}. -->
+            <ee:set-variable variableName="icpCheck" resource="dw/icp-validate.dwl" />
+          </ee:variables>
+        </ee:transform>
+        <!-- Is this name already saved? -->
+        <os:contains key="#[vars.profileCheck.name]" objectStore="ARIA_ICP_Profiles" target="profileExists" />
+        <!-- All saved names, to enforce the limit. -->
+        <os:retrieve-all-keys objectStore="ARIA_ICP_Profiles" target="profileKeys" />
+        <!-- Decide. -->
+        <choice>
+          <!-- Invalid ICP: 400 with reasons. -->
+          <when expression="#[not vars.icpCheck.ok]">
+            <!-- Answer 400. -->
+            <set-variable variableName="httpStatus" value="#[400]" />
+            <!-- Explain. -->
+            <set-payload value="#[output application/json --- {error: 'INVALID_ICP', message: 'The ICP is not valid.', reasons: vars.icpCheck.errors, correlation_id: correlationId}]" />
+          </when>
+          <!-- New name but already 20 saved: 409. -->
+          <when expression="#[(not vars.profileExists) and (sizeOf(vars.profileKeys default []) &gt;= 20)]">
+            <!-- Answer 409 Conflict. -->
+            <set-variable variableName="httpStatus" value="#[409]" />
+            <!-- Explain. -->
+            <set-payload value="#[output application/json --- {error: 'ICP_PROFILE_LIMIT', message: 'At most 20 ICP profiles can be saved. Delete one first.', correlation_id: correlationId}]" />
+          </when>
+          <!-- Save it. -->
+          <otherwise>
+            <!-- Write {icp, saved_at} as JSON text under the name. -->
+            <os:store key="#[vars.profileCheck.name]" objectStore="ARIA_ICP_Profiles">
+              <!-- The clean ICP copy and the time saved (UTC). -->
+              <os:value>#[write({icp: vars.icpCheck.icp, saved_at: now() as String {format: "yyyy-MM-dd'T'HH:mm:ssXXX"}}, 'application/json', {indent: false})]</os:value>
+            </os:store>
+            <!-- 201 for a new profile, 200 for a replaced one. -->
+            <set-variable variableName="httpStatus" value="#[if (vars.profileExists) 200 else 201]" />
+            <!-- Confirm. -->
+            <set-payload value="#[output application/json --- {saved: true, name: vars.profileCheck.name, created: not vars.profileExists, icp_name: vars.icpCheck.icp.name, icp_version: vars.icpCheck.icp.version, correlation_id: correlationId}]" />
+          </otherwise>
+        </choice>
+      </when>
+      <!-- DELETE a saved profile. -->
+      <when expression="#[attributes.method == 'DELETE']">
+        <!-- Is it saved? -->
+        <os:contains key="#[vars.profileCheck.name]" objectStore="ARIA_ICP_Profiles" target="profileExists" />
+        <!-- Decide. -->
+        <choice>
+          <!-- Saved: remove it. -->
+          <when expression="#[vars.profileExists]">
+            <!-- Remove it from the store. -->
+            <os:remove key="#[vars.profileCheck.name]" objectStore="ARIA_ICP_Profiles" />
+            <!-- Confirm. -->
+            <set-payload value="#[output application/json --- {deleted: true, name: vars.profileCheck.name, correlation_id: correlationId}]" />
+          </when>
+          <!-- Not saved: 404. -->
+          <otherwise>
+            <!-- Answer 404. -->
+            <set-variable variableName="httpStatus" value="#[404]" />
+            <!-- Explain. -->
+            <set-payload value="#[output application/json --- {error: 'ICP_PROFILE_NOT_FOUND', message: 'No saved ICP profile has that name.', correlation_id: correlationId}]" />
+          </otherwise>
+        </choice>
+      </when>
+      <!-- Any other method: 405. -->
+      <otherwise>
+        <!-- Answer 405 Method Not Allowed. -->
+        <set-variable variableName="httpStatus" value="#[405]" />
+        <!-- Explain. -->
+        <set-payload value="#[output application/json --- {error: 'METHOD_NOT_ALLOWED', message: 'Use GET, PUT or DELETE on /api/v1/icp/profiles/{name}.', correlation_id: correlationId}]" />
+      </otherwise>
+    </choice>
+    <!-- Unexpected problems (for example a body that is not JSON): a safe JSON answer. -->
+    <error-handler>
+      <!-- Anything. -->
+      <on-error-continue type="ANY">
+        <!-- Log only the error type. -->
+        <logger level="ERROR" message='#[output text/plain --- "ARIA icp profile error, error=" ++ error.errorType.namespace ++ ":" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+        <!-- Answer 500. -->
+        <set-variable variableName="httpStatus" value="#[500]" />
+        <!-- Generic message. -->
+        <set-payload value="#[output application/json --- {error: 'INTERNAL_ERROR', error_type: error.errorType.namespace ++ ':' ++ error.errorType.identifier, correlation_id: correlationId}]" />
+      </on-error-continue>
+    </error-handler>
+  </flow>
+</mule>
