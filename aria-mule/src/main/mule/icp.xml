@@ -355,22 +355,36 @@ output application/java
   <!-- aria-icp-profiles-list-http: GET /api/v1/icp/profiles lists the built-in default and every saved profile (names and versions only). -->
   <flow name="aria-icp-profiles-list-http">
     <!-- No listener here: main.xml sends this route here (so Client ID Enforcement applies). -->
-    <!-- Get the names of all saved profiles (retrieve-all hands back wrapped values that the list could not read, so the list came back empty). -->
+    <!-- Get the names of all saved profiles (retrieve-all hands back wrapped values the list could not read). -->
     <os:retrieve-all-keys objectStore="ARIA_ICP_Profiles" target="profileKeys" />
-    <!-- Start an empty name -> saved JSON text map. -->
-    <set-variable variableName="savedProfiles" value="#[{}]" />
+    <!-- Start an empty list of {name, icp_name, icp_version, saved_at}. -->
+    <set-variable variableName="savedList" value="#[[]]" />
     <!-- Go through the names one by one (at most 20). -->
     <foreach collection="#[vars.profileKeys default []]">
-      <!-- Read one saved profile as plain text, the same way GET /icp/profiles/{name} does. -->
-      <os:retrieve key="#[payload as String]" objectStore="ARIA_ICP_Profiles" target="oneProfile">
+      <!-- Remember this name as plain text. -->
+      <set-variable variableName="profileKey" value="#[output application/java --- payload as String]" />
+      <!-- Read the saved profile exactly like GET /icp/profiles/{name} does. -->
+      <os:retrieve key="#[vars.profileKey]" objectStore="ARIA_ICP_Profiles" target="storedProfile">
         <!-- Empty text if it vanished in between. -->
         <os:default-value>#['']</os:default-value>
       </os:retrieve>
-      <!-- Add it to the map under its name. -->
-      <set-variable variableName="savedProfiles" value="#[vars.savedProfiles ++ {(payload as String): (vars.oneProfile default '') as String}]" />
+      <!-- Turn it back into {icp, saved_at}, or null (same file GET uses). -->
+      <ee:transform>
+        <!-- Save as one variable. -->
+        <ee:variables>
+          <!-- vars.storedIcp becomes {icp, saved_at} or null. -->
+          <ee:set-variable variableName="storedIcp" resource="dw/icp-read-stored.dwl" />
+        </ee:variables>
+      </ee:transform>
+      <!-- Add one summary row (skip anything unreadable, see dw/icp-profiles-add-row.dwl). -->
+      <ee:transform>
+        <!-- Save as one variable. -->
+        <ee:variables>
+          <!-- vars.savedList grows by one row. -->
+          <ee:set-variable variableName="savedList" resource="dw/icp-profiles-add-row.dwl" />
+        </ee:variables>
+      </ee:transform>
     </foreach>
-    <!-- Hand the map (name -> saved JSON text) to the list builder. -->
-    <set-payload value="#[vars.savedProfiles]" />
     <!-- The default ICP, for its name and version. -->
     <ee:transform>
       <!-- Save as one variable. -->

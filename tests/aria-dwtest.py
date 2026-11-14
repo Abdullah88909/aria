@@ -422,7 +422,14 @@ check('profile name: default names reserved', pn('default')['isDefault'] is True
 check('profile name from the URL path', pn(attrs={'requestPath': '/api/v1/icp/profiles/fintech', 'method': 'GET'}) == {'ok': True, 'name': 'fintech', 'isDefault': False} and pn(attrs={'requestPath': '/api/v1/icp/profiles/a/b'})['ok'] is False)
 saved = json.dumps({'icp': fv['icp'], 'saved_at': '2026-11-13T22:00:00Z'})
 check('stored profile read back / garbage -> null', run('icp-read-stored.dwl', {}, {'storedProfile': saved})['icp']['name'] == 'Fintech platforms' and run('icp-read-stored.dwl', {}, {'storedProfile': '{oops'}) is None and run('icp-read-stored.dwl', {}, {'storedProfile': ''}) is None)
-pl = run('icp-profiles-list.dwl', {'zeta': saved, 'fintech': saved, 'broken': 'oops'}, {'icpDefault': ICP, 'maxProfiles': 20})
+# 0.7.5: rows are built one per key with icp-read-stored.dwl + icp-profiles-add-row.dwl, then listed.
+def addrow(lst, key, text):
+    st = run('icp-read-stored.dwl', {}, {'storedProfile': text})
+    return run('icp-profiles-add-row.dwl', {}, {'savedList': lst, 'profileKey': key, 'storedIcp': st})
+rows = addrow(addrow(addrow([], 'zeta', saved), 'broken', 'oops'), 'fintech', saved)
+check('0.7.5: add-row adds readable profiles and skips broken ones', [r['name'] for r in rows] == ['zeta', 'fintech'] and rows[1]['icp_name'] == 'Fintech platforms' and rows[1]['saved_at'] == '2026-11-13T22:00:00Z')
+check('0.7.5: icp.xml lists profiles by key, not retrieve-all', 'os:retrieve-all-keys objectStore="ARIA_ICP_Profiles" target="profileKeys"' in open(REPO + '/aria-mule/src/main/mule/icp.xml').read() and '<os:retrieve-all objectStore="ARIA_ICP_Profiles"' not in open(REPO + '/aria-mule/src/main/mule/icp.xml').read())
+pl = run('icp-profiles-list.dwl', {}, {'savedList': rows, 'icpDefault': ICP, 'maxProfiles': 20})
 check('profiles list: default read-only + saved sorted, broken skipped', pl['default'] == {'name': 'default', 'icp_name': 'Likely MuleSoft buyer', 'icp_version': ICP['version'], 'read_only': True} and [p['name'] for p in pl['profiles']] == ['fintech', 'zeta'] and pl['count'] == 2 and pl['max'] == 20)
 prow = run('icp-add-result.dwl', {}, {'icpResults': [], 'account': a_ok, 'icpScore': fs, 'icp': fv['icp'], 'icpProfile': 'fintech'})[0]
 drow = run('icp-add-result.dwl', {}, {'icpResults': [], 'account': acx(lookupDomain='down.com', clayError='timeout', clayStatus=None), 'icpScore': None, 'icp': ICP})[0]
