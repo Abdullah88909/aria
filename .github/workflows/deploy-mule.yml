@@ -1,0 +1,220 @@
+# Build, test and deploy aria-mule to CloudHub 2.0 (Sandbox) through Anypoint Exchange.
+# Secrets live only in GitHub repo secrets; nothing secret is in this file or the repo.
+name: Deploy aria-mule
+
+# When it runs.
+on:
+  # Every push to main that changes the Mule app or this workflow.
+  push:
+    # Only the main branch.
+    branches: [main]
+    # Only these paths.
+    paths:
+      # The Mule app.
+      - "aria-mule/**"
+      # The DataWeave test harness.
+      - "tests/aria-dwtest.py"
+      # This workflow file.
+      - ".github/workflows/deploy-mule.yml"
+  # A "Run workflow" button under Actions.
+  workflow_dispatch:
+
+# Least privilege: the token can only read the code.
+permissions:
+  # Read the repository contents.
+  contents: read
+
+# Only one deploy at a time; a newer run waits instead of cancelling a deploy in progress.
+concurrency:
+  # One shared lane for sandbox deploys.
+  group: deploy-aria-mule-sandbox
+  # Never cancel a running deploy halfway.
+  cancel-in-progress: false
+
+# Shared settings for every step.
+env:
+  # DataWeave CLI version used by the test harness.
+  DW_CLI_VERSION: "2.12.3"
+  # Its published SHA-256 (linux x86_64 zip), so a changed download fails the build.
+  DW_CLI_SHA256: "e99fc66ca7922e7ba8a780ef24557fff3367ce129460e778d58ed05ae1b4950c"
+
+# The two jobs.
+jobs:
+  # Job 1: tests and a package build. No secrets.
+  test:
+    # Display name.
+    name: Test and package
+    # GitHub-hosted Linux runner.
+    runs-on: ubuntu-latest
+    # Stop runaway jobs.
+    timeout-minutes: 20
+    # Steps in order.
+    steps:
+      # Get the code.
+      - name: Check out
+        # Official checkout action.
+        uses: actions/checkout@v4
+      # Java 17 plus a Maven download cache.
+      - name: Set up Java 17
+        # Official Java setup action.
+        uses: actions/setup-java@v4
+        # Its settings.
+        with:
+          # Eclipse Temurin build.
+          distribution: temurin
+          # Same Java as the app.
+          java-version: "17"
+          # Cache ~/.m2 between runs.
+          cache: maven
+          # Cache key file.
+          cache-dependency-path: aria-mule/pom.xml
+      # The DataWeave CLI for the offline DW tests.
+      - name: Install DataWeave CLI
+        # Bash with fail-fast options (no tracing, so nothing is echoed).
+        shell: bash
+        # Download, check the hash, unpack, add to PATH.
+        run: |
+          # Stop on any error.
+          set -euo pipefail
+          # Official release asset.
+          curl -fsSL -o "$RUNNER_TEMP/dw.zip" "https://github.com/mulesoft/data-weave-cli/releases/download/v${DW_CLI_VERSION}/dw-cli-${DW_CLI_VERSION}-linux-x86_64.zip"
+          # Refuse a file with the wrong hash.
+          echo "${DW_CLI_SHA256}  $RUNNER_TEMP/dw.zip" | sha256sum -c -
+          # Unpack into a temp folder.
+          unzip -q "$RUNNER_TEMP/dw.zip" -d "$RUNNER_TEMP/dw"
+          # The CLI finds its libs through DW_HOME.
+          echo "DW_HOME=$RUNNER_TEMP/dw" >> "$GITHUB_ENV"
+          # The harness uses this binary.
+          echo "ARIA_DW_BIN=$RUNNER_TEMP/dw/bin/dw" >> "$GITHUB_ENV"
+      # The 355 offline DataWeave checks (mocks only, no network calls to Clay or the AI gateway).
+      - name: Run DataWeave tests
+        # Prints PASS/FAIL lines; exits 1 on any failure.
+        run: python3 tests/aria-dwtest.py "$GITHUB_WORKSPACE"
+      # Build the Mule application JAR.
+      - name: Package
+        # Inside the app folder.
+        working-directory: aria-mule
+        # Batch mode, no deploy.
+        run: mvn -B -ntp package
+
+  # Job 2: publish to Exchange and deploy to CloudHub 2.0 automatically after the tests pass (no approval step; secrets are repo secrets).
+  deploy:
+    # Display name.
+    name: Deploy to CloudHub 2.0 (Sandbox)
+    # Only after tests pass.
+    needs: test
+    # Only from main.
+    if: github.ref == 'refs/heads/main'
+    # GitHub-hosted Linux runner.
+    runs-on: ubuntu-latest
+    # Deploys can take a while.
+    timeout-minutes: 30
+    # Secrets as environment variables; pom.xml and settings.xml read them with ${env.NAME}, so they never appear on a command line.
+    env:
+      # Connected App client ID (deploy login).
+      ANYPOINT_CLIENT_ID: ${{ secrets.ANYPOINT_CLIENT_ID }}
+      # Connected App client secret (deploy login).
+      ANYPOINT_CLIENT_SECRET: ${{ secrets.ANYPOINT_CLIENT_SECRET }}
+      # App property anypoint.platform.client_id (API Autodiscovery).
+      ARIA_ANYPOINT_PLATFORM_CLIENT_ID: ${{ secrets.ARIA_ANYPOINT_PLATFORM_CLIENT_ID }}
+      # App property anypoint.platform.client_secret (API Autodiscovery).
+      ARIA_ANYPOINT_PLATFORM_CLIENT_SECRET: ${{ secrets.ARIA_ANYPOINT_PLATFORM_CLIENT_SECRET }}
+      # App property ai.gateway.apiKey.
+      ARIA_AI_GATEWAY_API_KEY: ${{ secrets.ARIA_AI_GATEWAY_API_KEY }}
+      # App property search.apiKey.
+      ARIA_SEARCH_API_KEY: ${{ secrets.ARIA_SEARCH_API_KEY }}
+      # App property clay.apiKey.
+      ARIA_CLAY_API_KEY: ${{ secrets.ARIA_CLAY_API_KEY }}
+      # Optional overrides from repo variables (empty = pom.xml defaults).
+      DEPLOY_APP_NAME: ${{ vars.ANYPOINT_APP_NAME }}
+      # Optional Mule runtime override.
+      DEPLOY_MULE_VERSION: ${{ vars.ANYPOINT_MULE_VERSION }}
+    # Steps in order.
+    steps:
+      # Get the code.
+      - name: Check out
+        # Official checkout action.
+        uses: actions/checkout@v4
+      # Java 17 plus the Maven cache.
+      - name: Set up Java 17
+        # Official Java setup action.
+        uses: actions/setup-java@v4
+        # Its settings.
+        with:
+          # Eclipse Temurin build.
+          distribution: temurin
+          # Same Java as the app.
+          java-version: "17"
+          # Cache ~/.m2 between runs.
+          cache: maven
+          # Cache key file.
+          cache-dependency-path: aria-mule/pom.xml
+      # SAFETY GATE: stop if any secret is missing; otherwise a placeholder would be sent and wipe a real key in Runtime Manager.
+      - name: Check secrets are set
+        # Bash with fail-fast options (no tracing).
+        shell: bash
+        # Names only are printed, never values.
+        run: |
+          # Stop on any error.
+          set -euo pipefail
+          # Count missing secrets.
+          missing=0
+          # Each required secret name.
+          for name in ANYPOINT_CLIENT_ID ANYPOINT_CLIENT_SECRET ARIA_ANYPOINT_PLATFORM_CLIENT_ID ARIA_ANYPOINT_PLATFORM_CLIENT_SECRET ARIA_AI_GATEWAY_API_KEY ARIA_SEARCH_API_KEY ARIA_CLAY_API_KEY; do
+            # Empty or unset -> report the name.
+            if [ -z "${!name:-}" ]; then echo "::error::Missing secret $name (add it under Settings > Secrets and variables > Actions). Not deploying, so no Runtime Manager property is wiped."; missing=1; fi
+          done
+          # Fail if any were missing.
+          exit "$missing"
+      # Maven settings with the Exchange login. The file holds only ${env...} references, no secret values.
+      - name: Write Maven settings.xml
+        # Bash with fail-fast options (no tracing).
+        shell: bash
+        # Quoted heredoc: the shell does not expand anything; Maven reads the env vars itself.
+        run: |
+          # Stop on any error.
+          set -euo pipefail
+          # Maven's user folder.
+          mkdir -p ~/.m2
+          # Connected App login for Exchange: username ~~~Client~~~, password clientId~?~clientSecret.
+          cat > ~/.m2/settings.xml <<'XML'
+          <settings xmlns="http://maven.apache.org/SETTINGS/1.0.0">
+            <servers>
+              <server>
+                <id>anypoint-exchange-v3</id>
+                <username>~~~Client~~~</username>
+                <password>${env.ANYPOINT_CLIENT_ID}~?~${env.ANYPOINT_CLIENT_SECRET}</password>
+              </server>
+            </servers>
+          </settings>
+          XML
+      # Exchange versions cannot be overwritten, so each run publishes <pom version>-ci.<run number> (for example 0.7.2-ci.12).
+      - name: Set a unique version
+        # Inside the app folder.
+        working-directory: aria-mule
+        # Read the pom version, then rewrite it locally on the runner only (not committed).
+        run: |
+          # Stop on any error.
+          set -euo pipefail
+          # Current pom version.
+          base=$(mvn -B -q -ntp help:evaluate -Dexpression=project.version -DforceStdout)
+          # Rewrite it for this run.
+          mvn -B -q -ntp org.codehaus.mojo:versions-maven-plugin:2.18.0:set -DnewVersion="${base}-ci.${GITHUB_RUN_NUMBER}" -DgenerateBackupPoms=false
+          # Show the version (not secret).
+          echo "Deploying version ${base}-ci.${GITHUB_RUN_NUMBER}"
+      # Package, publish to Exchange, then deploy to CloudHub 2.0 and wait until it is started.
+      - name: Publish to Exchange and deploy
+        # Inside the app folder.
+        working-directory: aria-mule
+        # Only non-secret -D flags; secrets come from env through pom.xml.
+        run: |
+          # Stop on any error (no tracing).
+          set -euo pipefail
+          # Optional overrides, added only when the repo variable is set.
+          extra=()
+          # App name override.
+          if [ -n "${DEPLOY_APP_NAME:-}" ]; then extra+=("-Ddeploy.appName=${DEPLOY_APP_NAME}"); fi
+          # Mule version override.
+          if [ -n "${DEPLOY_MULE_VERSION:-}" ]; then extra+=("-Ddeploy.muleVersion=${DEPLOY_MULE_VERSION}"); fi
+          # Build, publish and deploy.
+          mvn -B -ntp deploy -DmuleDeploy "${extra[@]}"

@@ -1,0 +1,825 @@
+#!/usr/bin/env python3
+# Offline DataWeave chain test for ARIA 0.7.2 (no network, no secrets, no keys).
+# Run from the repo: python3 tests/aria-dwtest.py            (repo root found from this file)
+# Or:                python3 tests/aria-dwtest.py <repo root or old workspace folder>
+# The DataWeave CLI comes from ARIA_DW_BIN, else `dw` on PATH, else the Mac workspace toolchain.
+import json, os, shutil, subprocess, sys, tempfile, re
+# The repo root (the folder holding aria-mule/).
+REPO = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# An old-style workspace path (holding outputs/aria) still works.
+if os.path.isdir(REPO + '/outputs/aria/aria-mule'): REPO = REPO + '/outputs/aria'
+# The workspace two levels up (only used to find the local Mac toolchain).
+WS = os.path.dirname(os.path.dirname(REPO))
+# DataWeave scripts under test.
+D = os.environ.get('ARIA_DW_DIR', REPO + '/aria-mule/src/main/resources/dw')
+# DataWeave CLI binary.
+DW = os.environ.get('ARIA_DW_BIN') or shutil.which('dw') or (WS + '/work/toolchain/dataweave/bin/dw')
+# Use the local Java 17 toolchain only when it exists (CI already has JAVA_HOME).
+env = dict(os.environ)
+if os.path.isdir(WS + '/work/toolchain/jdk-17.0.21+9/Contents/Home'): env['JAVA_HOME'] = WS + '/work/toolchain/jdk-17.0.21+9/Contents/Home'
+tmp = tempfile.mkdtemp(); fails = []
+def run(script, payload, vars_, ext='json', attrs=None):
+    src = open(f'{D}/{script}').read().replace('output application/java', 'output application/json')
+    src = src.replace("p('ai.model')", '"nvidia/nemotron-3.5-lightning-free"').replace('correlationId', '"cid-test"')
+    # The DW CLI gives no ^mimeType; stand in what Mule sets from Content-Type (json files = application/json).
+    src = src.replace('payload.^mimeType', '"application/json"' if ext == 'json' else '"text/plain"')
+    open(f'{tmp}/s.dwl', 'w').write(src)
+    pf = f'{tmp}/payload.{ext}'
+    open(pf, 'w').write(payload if isinstance(payload, str) else json.dumps(payload))
+    json.dump(vars_, open(f'{tmp}/vars.json', 'w'))
+    json.dump(attrs or {}, open(f'{tmp}/attrs.json', 'w')); extra = ['-i', f'attributes={tmp}/attrs.json']
+    r = subprocess.run([DW, 'run', '-i', f'payload={pf}', '-i', f'vars={tmp}/vars.json'] + extra + ['-f', f'{tmp}/s.dwl'], capture_output=True, text=True, env=env)
+    try: return json.loads(r.stdout)
+    except Exception: raise SystemExit(f'{script} FAILED: ' + re.sub(r'\x1b\[[0-9;]*m', '', r.stdout + r.stderr)[-800:])
+def check(name, cond):
+    print(('PASS ' if cond else 'FAIL ') + name)
+    if not cond: fails.append(name)
+# Realistic gateway reply #1: thinking block (null signature), text, tool_use; usage with extra/null fields.
+reply1 = {"id": "msg_1", "type": "message", "role": "assistant", "model": "nvidia/nemotron-3.5-lightning-free",
+  "content": [{"type": "thinking", "thinking": "I should search.", "signature": None},
+              {"type": "text", "text": "Let me look that up."},
+              {"type": "tool_use", "id": "toolu_01", "name": "web_search", "input": {"query": " latest Mule 4 runtime version "}}],
+  "stop_reason": "tool_use", "stop_sequence": None,
+  "usage": {"input_tokens": 312, "output_tokens": 88, "cache_read_input_tokens": None}}
+tavily = {"query": "latest Mule 4 runtime version", "answer": None, "images": [], "response_time": 1.2, "request_id": "r1",
+  "results": [{"title": "Mule runtime release notes", "url": "https://docs.mulesoft.com/release-notes/mule-runtime/mule-4.10", "content": "Mule 4.10 ... " * 60, "score": 0.9, "raw_content": None},
+              {"title": None, "url": "https://example.com/b", "content": None, "score": 0.5},
+              "not-an-object",
+              {"title": "Dup", "url": "https://docs.mulesoft.com/release-notes/mule-runtime/mule-4.10", "content": "x", "score": 0.4}]}
+v = {"validation": {"ok": True, "question": "What is the latest Mule 4 runtime version? Cite sources."}, "maxToolRounds": 3}
+start = run('start-loop.dwl', {}, v)
+check('start-loop: messages is a list with the question', isinstance(start['messages'], list) and start['messages'][0]['role'] == 'user')
+v.update(messages=start['messages'], toolsUsed=start['toolsUsed'], sources=start['sources'], usage=start['usage'], round=1)
+req1 = run('ask-model-request.dwl', {}, v)
+check('round1 request: tool_choice auto, 1 message, tools=[web_search]', req1['tool_choice'] == {'type': 'auto'} and len(req1['messages']) == 1 and req1['tools'][0]['name'] == 'web_search')
+v['reply'] = run('read-model-reply.dwl', reply1, v)
+check('read-model-reply: keeps all 3 blocks incl thinking', [b['type'] for b in v['reply']['content']] == ['thinking', 'text', 'tool_use'])
+check('read-model-reply: toolCalls has 1 call with object input', v['reply']['toolCalls'][0]['input'] == {'query': ' latest Mule 4 runtime version '})
+check('read-model-reply: usage numbers', v['reply']['usage'] == {'input_tokens': 312, 'output_tokens': 88})
+v['usage'] = run('add-usage.dwl', {}, v)
+check('add-usage after call 1', v['usage'] == {'input_tokens': 312, 'output_tokens': 88})
+v['toolCheck'] = run('validate-tool-calls.dwl', {}, v)
+check('validate-tool-calls: ok, trimmed query', v['toolCheck'].get('ok') is True and v['toolCheck']['calls'][0] == {'id': 'toolu_01', 'name': 'web_search', 'query': 'latest Mule 4 runtime version'})
+v['toolResults'] = []
+v['toolCall'] = v['toolCheck']['calls'][0]
+treq = run('web-search-request.dwl', {}, v)
+check('tavily request body', treq == {'query': 'latest Mule 4 runtime version', 'search_depth': 'basic', 'max_results': 5, 'include_answer': False, 'include_raw_content': False, 'include_images': False})
+results = run('web-search-response.dwl', tavily, v)
+check('tavily response: 3 objects kept, only title/url/snippet, snippet<=500, null->""', len(results) == 3 and all(sorted(r) == ['snippet', 'title', 'url'] for r in results) and len(results[0]['snippet']) == 500 and results[1]['title'] == '' and results[1]['snippet'] == '')
+check('tavily response as raw text body', len(run('web-search-response.dwl', json.dumps(tavily), v, ext='txt')) == 3)
+check('tavily response garbage body -> []', run('web-search-response.dwl', 'oops not json', v, ext='txt') == [])
+rec = run('add-tool-result.dwl', results, v)
+check('add-tool-result: tool_result linked to toolu_01, content is a string', rec['toolResults'][0]['type'] == 'tool_result' and rec['toolResults'][0]['tool_use_id'] == 'toolu_01' and isinstance(rec['toolResults'][0]['content'], str))
+check('add-tool-result: sources deduped', rec['sources'] == ['https://docs.mulesoft.com/release-notes/mule-runtime/mule-4.10', 'https://example.com/b'])
+v.update(toolResults=rec['toolResults'], toolsUsed=rec['toolsUsed'], sources=rec['sources'])
+v['messages'] = run('add-tool-round.dwl', {}, v)
+m = v['messages']
+check('add-tool-round: 3 messages user/assistant/user', [x['role'] for x in m] == ['user', 'assistant', 'user'])
+check('add-tool-round: assistant replays full content incl thinking + tool_use', [b['type'] for b in m[1]['content']] == ['thinking', 'text', 'tool_use'] and m[1]['content'][2]['id'] == 'toolu_01')
+check('add-tool-round: user turn is tool_result list with matching id', m[2]['content'][0]['tool_use_id'] == m[1]['content'][2]['id'])
+v['round'] = 2
+req2 = run('ask-model-request.dwl', {}, v)
+check('round2 request: valid body, 3 messages, tool_choice auto', len(req2['messages']) == 3 and req2['tool_choice'] == {'type': 'auto'})
+v['round'] = 4
+check('round4 request: tool_choice none', run('ask-model-request.dwl', {}, v)['tool_choice'] == {'type': 'none'})
+v['round'] = 2
+reply2 = {"model": "nvidia/nemotron-3.5-lightning-free", "content": [{"type": "thinking", "thinking": "done"}, {"type": "text", "text": "The latest is Mule 4.10 "}, {"type": "text", "text": None}, {"type": "text", "text": "[1]."}], "stop_reason": "end_turn", "usage": {"input_tokens": "500", "output_tokens": None}}
+v['reply'] = run('read-model-reply.dwl', reply2, v)
+check('reply2: text joined, null text skipped', v['reply']['text'] == 'The latest is Mule 4.10 [1].' and v['reply']['toolCalls'] == [])
+v['usage'] = run('add-usage.dwl', {}, v)
+check('usage summed with "500" text and null', v['usage'] == {'input_tokens': 812, 'output_tokens': 88})
+final = run('ask-response.dwl', {}, v)
+check('final response shape', sorted(final) == ['answer', 'correlation_id', 'model', 'sources', 'tools_used', 'usage'] and final['tools_used'] == [{'name': 'web_search', 'query': 'latest Mule 4 runtime version'}])
+print('FINAL RESPONSE:', json.dumps(final)[:400])
+# Edge cases for read-model-reply and validate-tool-calls.
+check('edge: content null', run('read-model-reply.dwl', {"content": None, "usage": None}, v)['content'] == [])
+check('edge: non-JSON text body', run('read-model-reply.dwl', 'upstream exploded', v, ext='txt')['text'] == '')
+check('edge: error body type', run('read-model-reply.dwl', {"type": "error", "error": {"type": "rate_limit_error", "message": "slow down"}}, v)['errorType'] == 'rate_limit_error')
+sr = run('read-model-reply.dwl', {"content": [{"type": "tool_use", "id": "t9", "name": "web_search", "input": "{\"query\": \"x\"}"}], "stop_reason": "tool_use"}, v)
+check('edge: tool input sent as JSON text is parsed', sr['toolCalls'][0]['input'] == {'query': 'x'} and sr['content'][0]['input'] == {'query': 'x'})
+def vt(calls):
+    return run('validate-tool-calls.dwl', {}, dict(v, reply={'toolCalls': calls}))
+check('edge: wrong tool -> TOOL_NOT_ALLOWED', vt([{'id': 'a', 'name': 'run_shell', 'input': {'cmd': 'ls'}}])['error'] == 'TOOL_NOT_ALLOWED')
+check('edge: blank query -> TOOL_INPUT_INVALID', vt([{'id': 'a', 'name': 'web_search', 'input': {'query': '  '}}])['error'] == 'TOOL_INPUT_INVALID')
+check('edge: 301 chars -> TOOL_INPUT_INVALID', vt([{'id': 'a', 'name': 'web_search', 'input': {'query': 'x' * 301}}])['error'] == 'TOOL_INPUT_INVALID')
+check('edge: missing id -> TOOL_INPUT_INVALID', vt([{'name': 'web_search', 'input': {'query': 'x'}}])['error'] == 'TOOL_INPUT_INVALID')
+check('edge: 4 calls -> TOOL_INPUT_INVALID', vt([{'id': str(i), 'name': 'web_search', 'input': {'query': 'q'}} for i in range(4)])['error'] == 'TOOL_INPUT_INVALID')
+check('edge: input {} -> TOOL_INPUT_INVALID', vt([{'id': 'a', 'name': 'web_search', 'input': {}}])['error'] == 'TOOL_INPUT_INVALID')
+# ---- 0.3.0: company_research (Clay) ----
+vc = dict(v, clayEnabled=True)
+def vtc(calls, enabled=True):
+    return run('validate-tool-calls.dwl', {}, dict(v, clayEnabled=enabled, reply={'toolCalls': calls}))
+ok = vtc([{'id': 'c1', 'name': 'company_research', 'input': {'domain': ' https://www.Stripe.com/about '}}, {'id': 'w1', 'name': 'web_search', 'input': {'query': 'stripe news'}}])
+check('clay: domain tidied + web call kept', ok.get('ok') is True and ok['calls'] == [{'id': 'c1', 'name': 'company_research', 'query': 'stripe.com'}, {'id': 'w1', 'name': 'web_search', 'query': 'stripe news'}])
+check('clay: disabled -> TOOL_NOT_ALLOWED', vtc([{'id': 'c1', 'name': 'company_research', 'input': {'domain': 'stripe.com'}}], enabled=False)['error'] == 'TOOL_NOT_ALLOWED')
+for bad in ['stripe', 'a"b.com', 'x.com" or 1=1 "', '', '-bad.com', 'a' * 250 + '.com', 'exa mple.com']:
+    check(f'clay: bad domain {bad[:20]!r} -> TOOL_INPUT_INVALID', vtc([{'id': 'c1', 'name': 'company_research', 'input': {'domain': bad}}])['error'] == 'TOOL_INPUT_INVALID')
+check('clay: query field instead of domain -> TOOL_INPUT_INVALID', vtc([{'id': 'c1', 'name': 'company_research', 'input': {'query': 'stripe.com'}}])['error'] == 'TOOL_INPUT_INVALID')
+check('clay: sub.domain.co.uk ok', vtc([{'id': 'c1', 'name': 'company_research', 'input': {'domain': 'shop.example.co.uk'}}]).get('ok') is True)
+vc['toolCall'] = {'id': 'c1', 'name': 'company_research', 'query': 'stripe.com'}
+check('clay search body', run('clay-search-request.dwl', {}, vc) == {'query': 'select from companies where domain = "stripe.com"'})
+check('clay run body', run('clay-run-request.dwl', {}, vc) == {'limit': 1})
+check('clay read id ok', run('clay-read-search.dwl', {'search_id': 'srch_AbC-123', 'source_type': 'companies'}, vc) == {'searchId': 'srch_AbC-123'})
+check('clay read id unsafe -> null', run('clay-read-search.dwl', {'search_id': '../../me', 'source_type': 'companies'}, vc) == {'searchId': None})
+check('clay read id garbage -> null', run('clay-read-search.dwl', 'not json', vc, ext='txt') == {'searchId': None})
+clay_run = {"data": [{"clay_company_id": 12345, "name": "Stripe", "size": "5,001-10,000 employees", "type": "Privately Held", "domain": "stripe.com",
+  "country": "United States", "industry": "Technology, Information and Internet", "location": "South San Francisco, California, United States",
+  "description": "Stripe is a financial infrastructure platform for businesses. " * 20, "linkedin_url": "https://www.linkedin.com/company/stripe",
+  "annual_revenue": "$1B+", "total_funding_amount_range_usd": 9400000000}],
+  "has_more": False, "source_type": "companies", "exhaustion_reason": "query_limit", "period_quota": {"limit": 100, "used": 1, "remaining": 99, "resets_at": "2026-12-13T00:00:00Z"}}
+prof = run('clay-company-response.dwl', clay_run, vc)
+check('clay profile fields', prof['found'] is True and prof['name'] == 'Stripe' and prof['total_funding_usd'] == 9400000000 and len(prof['description']) == 400)
+check('clay profile sources', prof['sources'] == ['https://stripe.com', 'https://www.linkedin.com/company/stripe'])
+nulls = run('clay-company-response.dwl', {"data": [{"clay_company_id": 1, "name": None, "size": None, "type": None, "domain": None, "country": None, "industry": None, "location": None, "description": None, "linkedin_url": None, "annual_revenue": None, "total_funding_amount_range_usd": None}], "has_more": False, "source_type": "companies"}, vc)
+# 0.6.0: a row with no domain cannot be confirmed as the asked company, so it is not used (found false + match_warning).
+check('clay profile all-null fields -> not used (0.6.0 exact domain match)', nulls['found'] is False and nulls['domain'] == 'stripe.com' and nulls['match_warning']['returned'] == [{'domain': None, 'name': None}])
+check('clay no result -> found false', run('clay-company-response.dwl', {"data": [], "has_more": False, "source_type": "companies", "exhaustion_reason": "no_more_results"}, vc) == {'found': False, 'domain': 'stripe.com', 'sources': []})
+check('clay garbage body -> found false', run('clay-company-response.dwl', 'oops', vc, ext='txt')['found'] is False)
+vc.update(toolResults=[], toolsUsed=[{'name': 'web_search', 'query': 'q'}], sources=['https://a.com'])
+rc = run('add-tool-result.dwl', prof, vc)
+tr = json.loads(rc['toolResults'][0]['content'])
+check('clay add-tool-result: id linked, content string without sources', rc['toolResults'][0]['tool_use_id'] == 'c1' and 'sources' not in tr and tr['name'] == 'Stripe')
+check('clay add-tool-result: toolsUsed + sources merged', rc['toolsUsed'][-1] == {'name': 'company_research', 'query': 'stripe.com'} and rc['sources'] == ['https://a.com', 'https://stripe.com', 'https://www.linkedin.com/company/stripe'])
+vc['round'] = 1
+r_on = run('ask-model-request.dwl', {}, vc)
+r_off = run('ask-model-request.dwl', {}, dict(vc, clayEnabled=False))
+check('model request: 5 tools when Clay on, 1 when off', [t['name'] for t in r_on['tools']] == ['web_search', 'company_research', 'icp_score', 'buying_signals', 'discover_companies'] and [t['name'] for t in r_off['tools']] == ['web_search'])
+check('model request: system prompt mentions company_research only when on', 'company_research' in r_on['system'] and 'company_research' not in r_off['system'])
+# ---- 0.3.1: real Clay response shape, funding as number/text, steering prompt, time budget, logs ----
+import time
+# The live Stripe reply shape Muhammad saw on 2026-11-13 (field set and funding number are real; other values illustrative).
+stripe_real = {"data": [{"clay_company_id": 3048112, "name": "Stripe", "size": "5,001-10,000 employees", "type": "Privately Held", "domain": "stripe.com",
+  "country": "United States", "industry": "Technology, Information and Internet", "location": "South San Francisco, California",
+  "description": "Stripe is a financial infrastructure platform for businesses. Millions of companies use Stripe to accept payments and grow their revenue.",
+  "linkedin_url": "https://www.linkedin.com/company/stripe", "annual_revenue": "$1B+", "total_funding_amount_range_usd": 705300000}],
+  "has_more": True, "source_type": "companies", "period_quota": {"limit": 10000, "used": 3, "remaining": 9997, "resets_at": "2026-12-01T00:00:00.000Z"}}
+pr = run('clay-company-response.dwl', stripe_real, vc)
+check('real Stripe reply: profile fields', pr['found'] is True and pr['name'] == 'Stripe' and pr['domain'] == 'stripe.com' and pr['size'] == '5,001-10,000 employees' and pr['type'] == 'Privately Held' and pr['country'] == 'United States' and pr['location'] == 'South San Francisco, California' and pr['annual_revenue'] == '$1B+')
+check('real Stripe reply: funding number kept', pr['total_funding_usd'] == 705300000 and pr['total_funding_text'] is None)
+check('real Stripe reply: source label + sources', pr['data_source'] == 'Clay company database' and pr['sources'] == ['https://stripe.com', 'https://www.linkedin.com/company/stripe'])
+check('real Stripe reply: no quota/ids leaked into profile', 'period_quota' not in pr and 'clay_company_id' not in pr and 'has_more' not in pr)
+def fund(v):
+    body = json.loads(json.dumps(stripe_real)); body['data'][0]['total_funding_amount_range_usd'] = v
+    p = run('clay-company-response.dwl', body, vc); return (p['total_funding_usd'], p['total_funding_text'])
+check('funding as text "705300000" -> number', fund('705300000') == (705300000, None))
+check('funding as text "$705,300,000" -> number', fund('$705,300,000') == (705300000, None))
+check('funding as range text -> kept as text', fund('$500M - $1B') == (None, '$500M - $1B'))
+check('funding empty text -> both null', fund('') == (None, None))
+check('funding object -> both null', fund({'min': 1}) == (None, None))
+rt = run('add-tool-result.dwl', pr, dict(vc, toolResults=[], toolsUsed=[], sources=[]))
+check('real Stripe add-tool-result: model sees funding + source label', json.loads(rt['toolResults'][0]['content'])['total_funding_usd'] == 705300000 and json.loads(rt['toolResults'][0]['content'])['data_source'] == 'Clay company database')
+# Steering prompt and tool descriptions.
+check('prompt: company_research FIRST + infer domain + cite both (Clay on)', 'FIRST call company_research' in r_on['system'] and 'infer its main web domain' in r_on['system'] and 'cite both' in r_on['system'])
+check('tool descriptions: company_research says FIRST; web_search defers to it', 'Use this FIRST' in r_on['tools'][1]['description'] and 'call company_research first' in r_on['tools'][0]['description'])
+check('Clay off: no company_research, icp_score or buying_signals anywhere in request', 'company_research' not in json.dumps(r_off) and 'icp_score' not in json.dumps(r_off) and 'buying_signals' not in json.dumps(r_off))
+# Time budget plan.
+nowms = lambda: int(time.time() * 1000)
+def plan(round_, ago_s, clay=True):
+    return run('model-call-plan.dwl', {}, {'round': round_, 'maxToolRounds': 3, 'clayEnabled': clay, 'askStartMs': nowms() - int(ago_s * 1000)})
+p1 = plan(1, 0)
+check('plan round 1: 90 s, not final, both tools offered', p1['timeoutMs'] == 90000 and p1['forceFinal'] is False and p1['toolsOffered'] == ['web_search', 'company_research', 'icp_score', 'buying_signals', 'discover_companies'])
+check('plan Clay off: only web_search offered', plan(1, 0, clay=False)['toolsOffered'] == ['web_search'])
+p2 = plan(2, 100)
+check('plan at 100 s: timeout trimmed to ~70 s', 64000 <= p2['timeoutMs'] <= 70000 and p2['forceFinal'] is False)
+p3 = plan(2, 160)
+check('plan at 160 s: too late for tools -> final, up to 90 s', p3['forceFinal'] is True and p3['timeoutMs'] == 90000)
+p4 = plan(4, 270)
+check('plan at 270 s: final with 20 s floor', p4['forceFinal'] is True and p4['timeoutMs'] == 20000)
+check('plan round 4 early: final', plan(4, 30)['forceFinal'] is True)
+fr = run('ask-model-request.dwl', {}, dict(vc, round=1, plan={'forceFinal': True}))
+check('model request: plan.forceFinal -> tool_choice none even on round 1', fr['tool_choice'] == {'type': 'none'})
+# Chosen-tool names for the log.
+two = {"content": [{"type": "tool_use", "id": "t1", "name": "company_research", "input": {"domain": "stripe.com"}}, {"type": "tool_use", "id": "t2", "name": "web_search", "input": {"query": "stripe news"}}], "stop_reason": "tool_use"}
+check('log names: two tools', run('read-model-reply.dwl', two, v)['toolNames'] == 'company_research|web_search')
+check('log names: text answer -> none', run('read-model-reply.dwl', {"content": [{"type": "text", "text": "hi"}], "stop_reason": "end_turn"}, v)['toolNames'] == 'none')
+# ---- 0.5.0: ICP Scorer ----
+ICP = json.load(open(REPO + '/aria-mule/src/main/resources/icp.json'))
+crit = ICP['criteria']
+check('icp.json: weights sum to 100', sum(c['weight'] for c in crit) == 100)
+check('icp.json: name, version, tiers, unique ids', ICP.get('name') and ICP.get('version') and [t['tier'] for t in ICP['tiers']] == ['A', 'B', 'C', 'D'] and len({c['id'] for c in crit}) == len(crit))
+check('icp.json: no band or group gives more than its weight', all(b['points'] <= c['weight'] for c in crit for b in (c.get('bands', []) + c.get('fallbackBands', []) + c.get('groups', []))))
+vi = {'icp': ICP}
+def score(profile, icp=None): return run('icp-score.dwl', profile, {'icp': icp or ICP})
+def pts(r): return {b['criterion']: b['points'] for b in r['breakdown']}
+# Real Stripe Clay reply (the one Muhammad saw live) -> normalized profile -> score.
+stripe_live = {"data": [{"clay_company_id": 3048112, "name": "Stripe", "size": "5,001-10,000", "type": "Privately Held", "domain": "stripe.com",
+  "country": "United States", "industry": "Technology, Information and Internet", "location": "South San Francisco, California",
+  "description": "Stripe is a financial infrastructure platform for businesses.", "linkedin_url": "https://www.linkedin.com/company/stripe",
+  "annual_revenue": "1B-10B", "total_funding_amount_range_usd": 705300000}],
+  "has_more": True, "source_type": "companies", "period_quota": {"limit": 10000, "used": 4, "remaining": 9996, "resets_at": "2026-12-01T00:00:00.000Z"}}
+sp = run('clay-company-response.dwl', stripe_live, dict(vc, lookupDomain='stripe.com'))
+ss = score(sp)
+print('STRIPE SCORE:', json.dumps({k: ss[k] for k in ('score', 'tier', 'missing_data')}), json.dumps([(b['criterion'], b['value'], b['points'], b['max'], b['reason']) for b in ss['breakdown']]))
+check('Stripe: 75 / tier B', ss['score'] == 75 and ss['tier'] == 'B')
+check('Stripe: points size 30, industry 10, revenue 20, region 15, tech 0', pts(ss) == {'employees': 30, 'industry': 10, 'revenue': 20, 'region': 15, 'tech_stack': 0})
+check('Stripe: only tech_stack missing; icp version set', ss['missing_data'] == ['tech_stack'] and ss['icp_version'] == ICP['version'] and ss['icp_name'] == ICP['name'])
+check('Stripe: breakdown rows have criterion/value/points/max/reason', all(set(b) >= {'criterion', 'value', 'points', 'max', 'reason'} for b in ss['breakdown']) and 'missing' not in ss['breakdown'][0])
+sparse = score({'found': True, 'name': 'Acme', 'domain': 'acme.io', 'sources': ['https://acme.io']})
+check('sparse profile: 0 / D, all 5 criteria missing', sparse['score'] == 0 and sparse['tier'] == 'D' and sparse['missing_data'] == ['employees', 'industry', 'revenue', 'region', 'tech_stack'])
+bank = score({'found': True, 'name': 'Big US Bank', 'domain': 'bigbank.com', 'size': '10,001+ employees', 'industry': 'Banking', 'country': 'United States', 'annual_revenue': '10B-100B'})
+check('large US bank: 90 / A (tech_stack missing)', bank['score'] == 90 and bank['tier'] == 'A' and bank['missing_data'] == ['tech_stack'])
+bank_tech = score({'found': True, 'size': 25000, 'industry': 'Financial Services', 'country': 'Canada', 'annual_revenue': '$1B+', 'technologies': ['Salesforce', 'AWS']})
+check('bank with Salesforce in tech list: 100 / A', bank_tech['score'] == 100 and bank_tech['tier'] == 'A' and bank_tech['missing_data'] == [])
+startup = score({'found': True, 'name': 'Tiny', 'domain': 'tiny.io', 'size': '11-50 employees', 'industry': 'Software Development', 'country': 'Germany', 'annual_revenue': '1M-10M', 'total_funding_usd': 5000000})
+check('small startup: 25 / D', startup['score'] == 25 and startup['tier'] == 'D' and pts(startup) == {'employees': 0, 'industry': 10, 'revenue': 0, 'region': 15, 'tech_stack': 0})
+mid = score({'found': True, 'size': '201-500 employees', 'industry': 'Hospitals and Health Care', 'country': 'United Kingdom', 'annual_revenue': '100M-500M'})
+check('mid-size UK hospital: 15+25+12+15 = 67 / B', mid['score'] == 67 and mid['tier'] == 'B')
+fb = score({'found': True, 'size': '1,001-5,000', 'total_funding_usd': 705300000})
+fbrev = [b for b in fb['breakdown'] if b['criterion'] == 'revenue'][0]
+check('revenue missing -> funding fallback 12 pts, reason says so, not missing', fbrev['points'] == 12 and 'total_funding_usd' in fbrev['reason'] and 'revenue' not in fb['missing_data'])
+odd = score({'found': True, 'size': 'Self-employed', 'country': 'Russia', 'industry': 'Restaurants', 'annual_revenue': 'unknown'})
+check('unreadable size/revenue -> 0 + missing; Russia/Restaurants -> 0 not missing', pts(odd)['employees'] == 0 and 'employees' in odd['missing_data'] and 'revenue' in odd['missing_data'] and pts(odd)['region'] == 0 and 'region' not in odd['missing_data'] and pts(odd)['industry'] == 0)
+check('region exact match: "US" counts, "Australia" does not', pts(score({'country': 'US'}))['region'] == 15 and pts(score({'country': 'Australia'}))['region'] == 0)
+check('revenue text forms: "<1M"=0, "100M-500M"=12, "$1B+"=20, number 2e9=20', [pts(score({'annual_revenue': v}))['revenue'] for v in ['<1M', '100M-500M', '$1B+', 2000000000]] == [0, 12, 20, 20])
+check('size forms: "501-1,000"=15, "1,001-5,000"=30, 150=0', [pts(score({'size': v}))['employees'] for v in ['501-1,000', '1,001-5,000', 150]] == [15, 30, 0])
+def tier_at(n):
+    cfg = {'name': 't', 'version': 't1', 'tiers': ICP['tiers'], 'criteria': [{'id': 'x', 'field': 'size', 'type': 'employee_bands', 'weight': 100, 'bands': [{'min': 0, 'points': n, 'label': 'fixed'}]}]}
+    r = score({'size': '5'}, cfg); return (r['score'], r['tier'])
+check('tier boundaries 0/39/40/59/60/79/80/100', [tier_at(n) for n in [0, 39, 40, 59, 60, 79, 80, 100]] == [(0, 'D'), (39, 'D'), (40, 'C'), (59, 'C'), (60, 'B'), (79, 'B'), (80, 'A'), (100, 'A')])
+# Batch body validation.
+bv = lambda body, ext='json': run('icp-batch-validate.dwl', body, {}, ext=ext)
+check('batch: 0 domains -> 400 INVALID_REQUEST', bv({'domains': []})['error'] == 'INVALID_REQUEST')
+check('batch: 11 domains -> 400 INVALID_REQUEST', bv({'domains': ['d%d.com' % i for i in range(11)]})['error'] == 'INVALID_REQUEST')
+check('batch: 10 domains ok', bv({'domains': ['d%d.com' % i for i in range(10)]}).get('ok') is True)
+check('batch: duplicates tidied + removed, order kept', bv({'domains': ['Stripe.com', 'https://www.stripe.com/pricing', 'salesforce.com', 'stripe.com']}) == {'ok': True, 'domains': ['stripe.com', 'salesforce.com'], 'icp': None, 'profile': None})
+bad = bv({'domains': ['stripe.com', 'stripe', 'a b.com', 5]})
+check('batch: bad domains -> 400 INVALID_DOMAIN listing them', bad['error'] == 'INVALID_DOMAIN' and bad['invalid'] == ['stripe', 'a b.com', '5'])
+check('batch: no domains key / not a list / not JSON -> INVALID_REQUEST', bv({'domain': 'stripe.com'})['error'] == 'INVALID_REQUEST' and bv({'domains': 'stripe.com'})['error'] == 'INVALID_REQUEST' and bv('oops', ext='txt')['error'] == 'INVALID_REQUEST')
+same = ['Stripe.com', 'http://www.example.co.uk/x', 'shop.example.com']
+tool_side = run('validate-tool-calls.dwl', {}, dict(v, clayEnabled=True, reply={'toolCalls': [{'id': 'c%d' % i, 'name': 'company_research', 'input': {'domain': d}} for i, d in enumerate(same)]}))
+check('batch validator tidies domains exactly like the tool validator', bv({'domains': same})['domains'] == [c['query'] for c in tool_side['calls']])
+# Account context, rows, ranking.
+acx = lambda **kw: run('account-context.dwl', {}, dict({'lookupDomain': 'stripe.com', 'clayError': None, 'clayStatus': 200, 'profile': sp, 'clayQuota': {'limit': 10000, 'used': 4, 'remaining': 9996, 'resets_at': 'x'}, 'accountCached': False}, **kw))
+a_ok = acx()
+check('account context ok: profile, quota, signals slot for module 2', a_ok['ok'] is True and a_ok['profile']['name'] == 'Stripe' and a_ok['quota']['remaining'] == 9996 and 'signals' in a_ok and a_ok['error'] is None)
+check('account context errors: quota / time budget / other', acx(clayError='quota_exceeded', clayStatus=402)['error'] == {'code': 'CLAY_QUOTA_EXCEEDED', 'reason': 'quota_exceeded', 'status': 402} and acx(clayError='time_budget', clayStatus=None)['error']['code'] == 'SKIPPED_TIME_BUDGET' and acx(clayError='timeout')['error']['code'] == 'CLAY_FAILED' and acx(clayError='timeout')['profile'] is None)
+rows = run('icp-add-result.dwl', {}, {'icpResults': [], 'account': a_ok, 'icpScore': ss})
+rows = run('icp-add-result.dwl', {}, {'icpResults': rows, 'account': acx(lookupDomain='down.com', clayError='timeout', clayStatus=None), 'icpScore': None})
+rows = run('icp-add-result.dwl', {}, {'icpResults': rows, 'account': acx(lookupDomain='none.io', profile={'found': False, 'domain': 'none.io', 'sources': []}), 'icpScore': None})
+check('batch rows: scored / failed / not found, batch not failed', [r['domain'] for r in rows] == ['stripe.com', 'down.com', 'none.io'] and rows[0]['score'] == 75 and rows[0]['company'] == 'Stripe' and 'error' not in rows[0] and rows[1]['error']['code'] == 'CLAY_FAILED' and rows[1]['score'] is None and rows[2]['error']['code'] == 'CLAY_NOT_FOUND')
+fake = [{'domain': 'a.com', 'score': 75}, {'domain': 'b.com', 'score': None, 'error': {'code': 'CLAY_FAILED'}}, {'domain': 'c.com', 'score': 90}, {'domain': 'd.com', 'score': 75}, {'domain': 'e.com', 'score': 10}]
+br = run('icp-batch-response.dwl', {}, {'icpResults': fake, 'icp': ICP})
+check('batch ranking: best first, ties keep sent order, errors left out', br['ranked'] == ['c.com', 'a.com', 'd.com', 'e.com'] and br['icp_version'] == ICP['version'] and br['correlation_id'] == 'cid-test' and len(br['results']) == 5)
+# icp_score tool result for the AI, and how it is recorded.
+tres = run('icp-tool-result.dwl', {}, {'account': a_ok, 'icpScore': ss, 'icp': ICP})
+check('icp_score tool result: score + breakdown + key profile + sources + data note', tres['score'] == 75 and tres['tier'] == 'B' and tres['company']['industry'] == 'Technology, Information and Internet' and tres['sources'] == ['https://stripe.com', 'https://www.linkedin.com/company/stripe'] and 'out of date' in tres['data_note'])
+check('icp_score tool result: not found -> no score', run('icp-tool-result.dwl', {}, {'account': acx(profile={'found': False, 'domain': 'none.io', 'sources': []}), 'icpScore': None, 'icp': ICP})['found'] is False)
+rec = run('add-tool-result.dwl', tres, dict(vc, toolCall={'id': 'i1', 'name': 'icp_score', 'query': 'stripe.com'}, toolResults=[], toolsUsed=[], sources=[]))
+check('icp_score recorded: tools_used + sources merged, model sees score', rec['toolsUsed'] == [{'name': 'icp_score', 'query': 'stripe.com'}] and rec['sources'] == ['https://stripe.com', 'https://www.linkedin.com/company/stripe'] and json.loads(rec['toolResults'][0]['content'])['score'] == 75)
+ic = lambda calls, enabled=True: run('validate-tool-calls.dwl', {}, dict(v, clayEnabled=enabled, reply={'toolCalls': calls}))
+check('allowlist: icp_score ok when Clay on (domain tidied)', ic([{'id': 'i1', 'name': 'icp_score', 'input': {'domain': 'https://www.Stripe.com/'}}]) == {'ok': True, 'calls': [{'id': 'i1', 'name': 'icp_score', 'query': 'stripe.com'}]})
+check('allowlist: icp_score blocked when Clay off; bad domain rejected', ic([{'id': 'i1', 'name': 'icp_score', 'input': {'domain': 'stripe.com'}}], enabled=False)['error'] == 'TOOL_NOT_ALLOWED' and ic([{'id': 'i1', 'name': 'icp_score', 'input': {'domain': 'stripe'}}])['error'] == 'TOOL_INPUT_INVALID')
+check('prompt: fit questions -> icp_score instead of company_research', 'call icp_score with the domain INSTEAD of company_research' in r_on['system'] and 'do not also call company_research' in r_on['tools'][2]['description'])
+check('quota read from real reply', run('clay-read-quota.dwl', stripe_live, {}) == {'limit': 10000, 'used': 4, 'remaining': 9996, 'resets_at': '2026-12-01T00:00:00.000Z'} and run('clay-read-quota.dwl', 'oops', {}, ext='txt') is None)
+check('cache read: found profile / not-found / garbage', run('clay-read-cached-profile.dwl', {}, {'cachedProfile': json.dumps(sp), 'lookupDomain': 'stripe.com'})['name'] == 'Stripe' and run('clay-read-cached-profile.dwl', {}, {'cachedProfile': json.dumps(sp), 'lookupDomain': 'other.com'}) is None and run('clay-read-cached-profile.dwl', {}, {'cachedProfile': '{"found": false, "domain": "x.io"}'}) is None and run('clay-read-cached-profile.dwl', {}, {'cachedProfile': '{oops'}) is None and run('clay-read-cached-profile.dwl', {}, {'cachedProfile': ''}) is None)
+check('lookup domain var used by Clay search body', run('clay-search-request.dwl', {}, {'lookupDomain': 'salesforce.com'}) == {'query': 'select from companies where domain = "salesforce.com"'})
+# ---- 0.6.0 Part A: exact domain match in the shared Clay lookup ----
+vs = dict(vc, lookupDomain='salesforce.com')
+trail = {"clay_company_id": 77, "name": "Trailhead by Salesforce", "size": "1,001-5,000", "domain": "trailhead.salesforce.com", "country": "United States", "industry": "E-Learning Providers", "linkedin_url": "https://www.linkedin.com/company/trailhead"}
+sfdc = {"clay_company_id": 78, "name": "Salesforce", "size": "10,001+", "domain": "salesforce.com", "country": "United States", "industry": "Software Development", "annual_revenue": "10B-100B", "linkedin_url": "https://www.linkedin.com/company/salesforce"}
+page1 = {"data": [trail], "has_more": True, "source_type": "companies"}
+t1 = run('clay-company-response.dwl', page1, vs)
+check('A: Trailhead for salesforce.com -> found false + match_warning naming it', t1['found'] is False and t1['domain'] == 'salesforce.com' and t1['match_warning']['requested'] == 'salesforce.com' and t1['match_warning']['returned'] == [{'domain': 'trailhead.salesforce.com', 'name': 'Trailhead by Salesforce'}])
+pk1 = run('clay-pick-match.dwl', page1, vs)
+check('A: pick-match asks for more on mismatch when has_more', pk1['matched'] is False and pk1['needMore'] is True and len(pk1['rows']) == 1)
+check('A: widening run body asks for 4', run('clay-run-request.dwl', {}, dict(vs, clayRunLimit=4)) == {'limit': 4} and run('clay-run-request.dwl', {}, vs) == {'limit': 1})
+t2 = run('clay-company-response.dwl', {"data": [dict(sfdc, domain='www.Salesforce.com/'), {"name": "Slack", "domain": "slack.com"}], "has_more": True}, dict(vs, clayPrevRows=[trail]))
+check('A: exact match in the 2nd result (www/case/slash) -> Salesforce used', t2['found'] is True and t2['name'] == 'Salesforce' and t2['domain'] == 'salesforce.com' and 'match_warning' not in t2)
+t3 = run('clay-company-response.dwl', {"data": [{"name": "Tableau", "domain": "tableau.com"}, {"name": "MuleSoft", "domain": "mulesoft.com"}, sfdc], "has_more": False}, dict(vs, clayPrevRows=[trail]))
+check('A: exact match in the 4th row overall (3rd of page 2) -> Salesforce used', t3['found'] is True and t3['name'] == 'Salesforce')
+t4body = {"data": [{"name": "Tableau", "domain": "tableau.com"}, {"name": "MuleSoft", "domain": "mulesoft.com"}], "has_more": False}
+t4 = run('clay-company-response.dwl', t4body, dict(vs, clayPrevRows=[trail]))
+check('A: no exact match anywhere -> found false, warning lists all 3 returned', t4['found'] is False and [r['domain'] for r in t4['match_warning']['returned']] == ['trailhead.salesforce.com', 'tableau.com', 'mulesoft.com'] and t4['sources'] == [])
+check('A: pick-match stops when no more pages', run('clay-pick-match.dwl', t4body, dict(vs, clayPrevRows=[trail]))['needMore'] is False and run('clay-pick-match.dwl', {"data": [trail], "has_more": False}, vs)['needMore'] is False)
+check('A: first row matches -> no widening', run('clay-pick-match.dwl', {"data": [sfdc], "has_more": True}, vs) == {'rows': [sfdc], 'matched': True, 'clearMatch': True, 'needMore': False})
+for dom in ['WWW.Stripe.COM.', 'https://stripe.com/about', 'http://www.stripe.com:443/', 'Stripe.com']:
+    body = json.loads(json.dumps(stripe_live)); body['data'][0]['domain'] = dom
+    check(f'A: returned domain {dom!r} counts as stripe.com', run('clay-company-response.dwl', body, dict(vc, lookupDomain='stripe.com'))['found'] is True)
+check('A (0.7.1): a sub-domain record counts only when its name fits (registrable domain rule)', run('clay-company-response.dwl', {"data": [dict(sfdc, domain='help.salesforce.com')]}, vs)['found'] is True and run('clay-company-response.dwl', {"data": [dict(sfdc, domain='help.salesforce.com', name='Help Desk Co')]}, vs)['found'] is False)
+mis_acc = run('account-context.dwl', {}, {'lookupDomain': 'salesforce.com', 'clayError': None, 'clayStatus': 200, 'profile': t1, 'clayQuota': None, 'accountCached': False})
+mrow = run('icp-add-result.dwl', {}, {'icpResults': [], 'account': mis_acc, 'icpScore': None, 'icp': ICP})[0]
+check('A: ICP row for a mismatch: no score, CLAY_DOMAIN_MISMATCH, warning shown', mrow['score'] is None and mrow['error']['code'] == 'CLAY_DOMAIN_MISMATCH' and mrow['match_warning']['returned'][0]['name'] == 'Trailhead by Salesforce')
+mtool = run('icp-tool-result.dwl', {}, {'account': mis_acc, 'icpScore': None, 'icp': ICP})
+check('A: icp_score tool for a mismatch: not scored, says so, warning shown', mtool['found'] is False and mtool['score'] is None and 'different company' in mtool['message'] and mtool['match_warning']['requested'] == 'salesforce.com')
+check('A: mismatch profile never comes back from the cache', run('clay-read-cached-profile.dwl', {}, {'cachedProfile': json.dumps(t1), 'lookupDomain': 'salesforce.com'}) is None)
+# ---- 0.6.0 Part B: Buying Signal Detector ----
+import calendar
+NOW = calendar.timegm((2026, 11, 13, 12, 0, 0))
+def rfc(days_ago):
+    return time.strftime('%a, %d %b %Y %H:%M:%S GMT', time.gmtime(NOW - days_ago * 86400))
+def tav(results):
+    return run('web-search-response.dwl', {"query": "q", "results": results, "response_time": 0.8}, v)
+spec_req = run('web-search-request.dwl', {}, dict(v, searchSpec={'query': 'Stripe news', 'topic': 'news', 'start_date': '2026-08-15'}))
+check('B: Tavily body for a signal: topic news + start_date + published dates', spec_req['query'] == 'Stripe news' and spec_req['topic'] == 'news' and spec_req['start_date'] == '2026-08-15' and spec_req['include_published_date'] is True and spec_req['search_depth'] == 'basic' and spec_req['max_results'] == 5)
+check('B: plain web_search body unchanged when no signal spec', run('web-search-request.dwl', {}, v) == treq)
+news_raw = [
+  {"title": "Stripe launches stablecoin accounts in 101 countries", "url": "https://techcrunch.com/2026/10/30/stripe-stablecoin", "content": "Stripe said on Thursday ...", "score": 0.8, "published_date": rfc(14)},
+  {"title": "Stripe Sessions recap: what Stripe announced", "url": "https://www.theverge.com/stripe-sessions", "content": "Stripe introduced ...", "score": 0.7, "published_date": rfc(40)},
+  {"title": "Payments giant Stripe expands in Japan", "url": "https://www.reuters.com/technology/stripe-japan", "content": "Stripe Inc. is expanding ...", "score": 0.6, "published_date": rfc(60)},
+  {"title": "Stripe 2025 annual letter", "url": "https://stripe.com/annual-updates/2025", "content": "Stripe processed ...", "score": 0.5, "published_date": rfc(200)},
+  {"title": "Stripe docs", "url": "https://docs.stripe.com/", "content": "Stripe API reference", "score": 0.3}]
+news_res = tav(news_raw)
+check('B: Tavily response keeps published_date', news_res[0]['published_date'] == rfc(14) and 'published_date' not in news_res[4] and len(news_res) == 5)
+fund_res = tav([{"title": "Stripe tender offer values the company at $106.7 billion", "url": "https://www.cnbc.com/2026/09/24/stripe-tender-offer.html", "content": "Stripe said its latest tender offer for employees values the company ...", "score": 0.9, "published_date": rfc(50)},
+  {"title": "Stripe raises $694 million at $91.5 billion valuation", "url": "https://www.cnbc.com/2025/02/27/stripe-valuation.html", "content": "Stripe raised ...", "score": 0.8, "published_date": rfc(625)}])
+hire_res = tav([{"title": "Jobs at Stripe | Stripe", "url": "https://stripe.com/jobs/search", "content": "Explore open roles at Stripe. We're hiring across engineering ...", "score": 0.9},
+  {"title": "Stripe is hiring: 300 open positions in Dublin", "url": "https://www.siliconrepublic.com/careers/stripe-hiring-dublin", "content": "Stripe careers ...", "score": 0.7, "published_date": rfc(20)},
+  {"title": "Adyen careers", "url": "https://careers.adyen.com", "content": "Join Adyen", "score": 0.2}])
+tech_res = tav([{"title": "Stripe Connector for Salesforce Platform | Stripe Docs", "url": "https://docs.stripe.com/connectors/salesforce-platform", "content": "Sync Stripe data with Salesforce ...", "score": 0.9},
+  {"title": "Revenue Systems Engineer - Stripe", "url": "https://boards.greenhouse.io/stripe/jobs/6123456", "content": "Experience with Salesforce CPQ and NetSuite ...", "score": 0.8},
+  {"title": "ServiceNow Integration Services | Ramisun", "url": "https://ramisun.com/servicenow-integration-services/", "content": "We integrate Stripe, Salesforce and ServiceNow for clients ...", "score": 0.7},
+  {"title": "Stripe and NetSuite integration", "url": "https://www.netsuite.com/portal/partners/stripe.shtml", "content": "Connect Stripe to Oracle NetSuite ERP ...", "score": 0.6},
+  {"title": "Workday Adaptive Planning", "url": "https://www.workday.com/", "content": "Planning software", "score": 0.2}])
+ok_all = lambda **kw: dict({'news': {'ok': True, 'results': news_res}, 'funding': {'ok': True, 'results': fund_res}, 'hiring': {'ok': True, 'results': hire_res}, 'tech': {'ok': True, 'results': tech_res}}, **kw)
+det = lambda searches, acc=None, dom='stripe.com': run('signals-detect.dwl', {}, {'account': acc or a_ok, 'lookupDomain': dom, 'signalSearches': searches, 'signalNowSec': NOW})
+sg = det(ok_all())
+S = {x['signal']: x for x in sg['signals']}
+check('B: six signals in fixed order with all fields', [x['signal'] for x in sg['signals']] == ['funding', 'hiring_surge', 'tech_gaps', 'website_traffic', 'news_mentions', 'headcount_growth'] and all(sorted(x) == ['as_of', 'evidence', 'rule', 'signal', 'source_url', 'status', 'strength'] for x in sg['signals'] if x['signal'] != 'tech_gaps') and sorted([x for x in sg['signals'] if x['signal'] == 'tech_gaps'][0]) == ['as_of', 'evidence', 'rule', 'signal', 'source_url', 'status', 'strength', 'vendors'])
+check('B: Stripe funding: recent tender offer -> detected 3 with date + url', S['funding']['status'] == 'detected' and S['funding']['strength'] == 3 and S['funding']['as_of'] == time.strftime('%Y-%m-%d', time.gmtime(NOW - 50 * 86400)) and 'cnbc.com/2026' in S['funding']['source_url'])
+check('B: Stripe hiring: 2 Stripe pages (Adyen ignored) -> detected 2', S['hiring_surge']['status'] == 'detected' and S['hiring_surge']['strength'] == 2 and S['hiring_surge']['source_url'] == 'https://stripe.com/jobs/search')
+check('B: Stripe tech: Salesforce (own docs) + NetSuite (Stripe job post) -> 2, each vendor with its URL', S['tech_gaps']['status'] == 'detected' and S['tech_gaps']['strength'] == 2 and S['tech_gaps']['vendors'] == [{'vendor': 'Salesforce', 'url': 'https://docs.stripe.com/connectors/salesforce-platform', 'via': 'own site'}, {'vendor': 'NetSuite', 'url': 'https://boards.greenhouse.io/stripe/jobs/6123456', 'via': 'job posting'}])
+check('3: ramisun-style consultant page, vendor partner page and unrelated page rejected', 'ServiceNow' not in S['tech_gaps']['evidence'] and 'Oracle' not in S['tech_gaps']['evidence'] and 'Workday' not in S['tech_gaps']['evidence'])
+check('B: Stripe news: 3 dated in 90 days (200-day-old and undated ignored) -> 2', S['news_mentions']['status'] == 'detected' and S['news_mentions']['strength'] == 2 and S['news_mentions']['evidence'].startswith('3 article') and S['news_mentions']['source_url'] == 'https://techcrunch.com/2026/10/30/stripe-stablecoin')
+check('B: website_traffic always not_available with a reason', S['website_traffic']['status'] == 'not_available' and S['website_traffic']['strength'] == 0 and 'traffic' in S['website_traffic']['evidence'])
+check('B: headcount_growth not_available (no Clay field)', S['headcount_growth']['status'] == 'not_available')
+check('B: summary counts + top 3 by strength', sg['summary'] == {'detected_count': 4, 'total_strength': 9, 'top_signals': ['funding', 'hiring_surge', 'tech_gaps']})
+print('SIGNALS SAMPLE:', json.dumps(sg['summary']), json.dumps(S['funding'])[:300])
+empty = det({'news': {'ok': True, 'results': []}, 'funding': {'ok': True, 'results': []}, 'hiring': {'ok': True, 'results': []}, 'tech': {'ok': True, 'results': []}}, acc=acx(lookupDomain='tiny.io', profile={'found': False, 'domain': 'tiny.io', 'sources': []}), dom='tiny.io')
+check('B: empty results -> not_detected (traffic/headcount not_available), 0 detected', [x['status'] for x in empty['signals']] == ['not_detected', 'not_detected', 'not_detected', 'not_available', 'not_detected', 'not_available'] and empty['summary'] == {'detected_count': 0, 'total_strength': 0, 'top_signals': []})
+onefail = det(ok_all(news={'ok': False, 'reason': 'timeout'}))
+O = {x['signal']: x for x in onefail['signals']}
+check('B: one Tavily failure -> that signal not_available, others still detected', O['news_mentions']['status'] == 'not_available' and 'timeout' in O['news_mentions']['evidence'] and O['funding']['strength'] == 3 and O['hiring_surge']['status'] == 'detected' and onefail['summary']['detected_count'] == 3)
+oldnews = det(ok_all(news={'ok': True, 'results': tav([dict(r, published_date=rfc(120)) for r in news_raw[:3]])}, funding={'ok': True, 'results': fund_res[1:]}))
+OL = {x['signal']: x for x in oldnews['signals']}
+check('B: old news ignored -> news not_detected', OL['news_mentions']['status'] == 'not_detected')
+check('B: only old funding news -> Clay total funding, strength 1, says may be out of date', OL['funding']['status'] == 'detected' and OL['funding']['strength'] == 1 and '$705.3M' in OL['funding']['evidence'] and OL['funding']['as_of'] is None)
+nofund = det(ok_all(funding={'ok': False, 'reason': 'provider_error'}), acc=acx(lookupDomain='tiny.io', profile={'found': False, 'domain': 'tiny.io', 'sources': []}), dom='tiny.io')
+check('B: funding search failed and no Clay figure -> not_available', nofund['signals'][0]['status'] == 'not_available')
+sf_tech = tav([{"title": "Salesforce SAP integration guide", "url": "https://help.salesforce.com/sap", "content": "Connect Salesforce to SAP S/4HANA ...", "score": 0.9}])
+sfs = det(ok_all(tech={'ok': True, 'results': sf_tech}), acc=acx(lookupDomain='salesforce.com', profile=t2), dom='salesforce.com')
+check('B: salesforce.com tech_gaps counts SAP but never Salesforce itself', sfs['signals'][2]['strength'] == 1 and sfs['signals'][2]['evidence'] == 'Mentions: SAP')
+grow = det(ok_all(), acc=dict(a_ok, profile=dict(sp, headcount_growth=12)))
+check('B: headcount_growth from a Clay figure if present (12% -> 2)', grow['signals'][5]['status'] == 'detected' and grow['signals'][5]['strength'] == 2)
+specs = run('signals-specs.dwl', {}, {'account': a_ok, 'lookupDomain': 'stripe.com'})
+check('B: 4 search specs; news/hiring 90 days, funding 365 days, tech undated', sorted(specs) == ['company', 'funding', 'hiring', 'news', 'tech'] and specs['company'] == 'Stripe' and specs['news']['topic'] == 'news' and specs['funding']['topic'] == 'news' and 'start_date' not in specs['tech'] and 'topic' not in specs['hiring'] and all(len(specs[k]['start_date']) == 10 for k in ['news', 'funding', 'hiring']))
+check('B: specs use the domain when Clay did not match', run('signals-specs.dwl', {}, {'account': mis_acc, 'lookupDomain': 'salesforce.com'})['company'] == 'salesforce.com')
+acc_sig = run('account-with-signals.dwl', {}, {'account': a_ok, 'signalResult': sg})
+check('B: account context signals slot filled', acc_sig['signals']['summary']['detected_count'] == 4 and acc_sig['profile']['name'] == 'Stripe')
+srows = run('signals-add-result.dwl', {}, {'signalRows': [], 'account': acc_sig})
+srows = run('signals-add-result.dwl', {}, {'signalRows': srows, 'account': run('account-with-signals.dwl', {}, {'account': mis_acc, 'signalResult': onefail})})
+srows = run('signals-add-result.dwl', {}, {'signalRows': srows, 'account': {'domain': 'late.io', 'ok': False, 'profile': None, 'error': None, 'signals': None}, 'signalsSkipped': True})
+check('B: batch rows: Stripe ok; salesforce mismatch warned but signals kept; skipped row', srows[0]['company'] == 'Stripe' and len(srows[0]['signals']) == 6 and srows[1]['company'] is None and srows[1]['match_warning']['requested'] == 'salesforce.com' and len(srows[1]['signals']) == 6 and srows[2]['error']['code'] == 'SKIPPED_TIME_BUDGET' and srows[2]['signals'] == [])
+sresp = run('signals-batch-response.dwl', {}, {'signalRows': srows, 'tavilyCalls': 8})
+check('B: batch response shape', sorted(sresp) == ['correlation_id', 'data_note', 'results', 'tavily_calls'] and sresp['tavily_calls'] == 8 and sorted(sresp['results'][0]) == ['company', 'domain', 'signals', 'summary'])
+stool = run('signals-tool-result.dwl', {}, {'account': acc_sig})
+check('B: tool result has signals, summary, sources from detected signals', stool['summary']['detected_count'] == 4 and 'https://stripe.com/jobs/search' in stool['sources'] and len(stool['sources']) == len(set(stool['sources'])))
+srec = run('add-tool-result.dwl', stool, dict(vc, toolCall={'id': 'b1', 'name': 'buying_signals', 'query': 'stripe.com'}, toolResults=[], toolsUsed=[], sources=[]))
+check('B: buying_signals recorded: tools_used + sources, model sees signals', srec['toolsUsed'] == [{'name': 'buying_signals', 'query': 'stripe.com'}] and len(json.loads(srec['toolResults'][0]['content'])['signals']) == 6 and 'https://stripe.com/jobs/search' in srec['sources'])
+bv5 = lambda body: run('icp-batch-validate.dwl', body, {'maxDomains': 5})
+check('B: signals batch: 0 / 6 domains -> INVALID_REQUEST "1 to 5"', bv5({'domains': []})['error'] == 'INVALID_REQUEST' and bv5({'domains': ['d%d.com' % i for i in range(6)]})['message'] == 'domains must hold 1 to 5 entries.')
+check('B: signals batch: dupes removed, bad listed, 5 ok', bv5({'domains': ['Stripe.com', 'stripe.com', 'salesforce.com']})['domains'] == ['stripe.com', 'salesforce.com'] and bv5({'domains': ['stripe.com', 'nope']})['invalid'] == ['nope'] and bv5({'domains': ['d%d.com' % i for i in range(5)]})['ok'] is True)
+check('B: allowlist: buying_signals ok with Clay on (domain tidied), blocked off, bad domain rejected', ic([{'id': 'b1', 'name': 'buying_signals', 'input': {'domain': 'HTTPS://Stripe.com/x'}}]) == {'ok': True, 'calls': [{'id': 'b1', 'name': 'buying_signals', 'query': 'stripe.com'}]} and ic([{'id': 'b1', 'name': 'buying_signals', 'input': {'domain': 'stripe.com'}}], enabled=False)['error'] == 'TOOL_NOT_ALLOWED' and ic([{'id': 'b1', 'name': 'buying_signals', 'input': {'domain': 'stripe'}}])['error'] == 'TOOL_INPUT_INVALID')
+check('B: prompt + tool description for buying_signals (Clay on only)', 'call buying_signals' in r_on['system'] and 'website_traffic (always not_available)' in r_on['tools'][3]['description'])
+# ---- 0.6.0 custom ICP per business ----
+iv = lambda icp: run('icp-validate.dwl', {}, {'icpCandidate': icp})
+dv = iv(ICP)
+check('ICP: built-in icp.json passes the validator', dv['ok'] is True and dv['errors'] == [] and dv['icp']['name'] == 'Likely MuleSoft buyer')
+check('ICP: clean copy of icp.json scores Stripe the same (75 B)', (lambda r: (r['score'], r['tier']))(score(sp, dv['icp'])) == (75, 'B'))
+FIN = {"name": "Fintech platforms", "version": "fin-1", "criteria": [
+  {"id": "employees", "label": "Company size", "field": "size", "type": "employee_bands", "weight": 20, "bands": [{"min": 1000, "points": 20, "label": "1,000+"}, {"min": 100, "points": 10}, {"min": 0, "points": 0}]},
+  {"id": "industry", "label": "Fintech / payments", "field": "industry", "type": "keyword_groups", "weight": 20, "groups": [{"points": 20, "label": "Fintech or tech", "keywords": ["payments", "fintech", "financial", "technology"]}]},
+  {"id": "revenue", "label": "Revenue", "field": "annual_revenue", "type": "money_bands", "weight": 30, "bands": [{"min": 1000000000, "points": 30}, {"min": 100000000, "points": 15}]},
+  {"id": "region", "label": "US HQ", "field": "country", "type": "value_list", "weight": 30, "groups": [{"points": 30, "values": ["United States", "US", "USA"]}]}]}
+fv = iv(FIN)
+fs = score(sp, fv['icp']) if fv['ok'] else {}
+check('ICP: fintech profile valid; default tiers filled in', fv['ok'] is True and [t['tier'] for t in fv['icp']['tiers']] == ['A', 'B', 'C', 'D'])
+check('ICP: fintech profile scores Stripe 100 A vs default 75 B', fs.get('score') == 100 and fs.get('tier') == 'A' and fs.get('icp_name') == 'Fintech platforms' and ss['score'] == 75)
+def broken(f):
+    x = json.loads(json.dumps(FIN)); f(x); return iv(x)
+bw = broken(lambda x: x['criteria'][0].update(weight=10))
+check('ICP: weights must add to 100', bw['ok'] is False and any('add up to 100 (they add up to 90)' in e for e in bw['errors']) and bw['icp'] is None)
+uk = broken(lambda x: x['criteria'].append({"id": "vibes", "field": "x", "type": "keyword_groups", "weight": 0, "groups": []}))
+check('ICP: unknown criterion rejected', uk['ok'] is False and any("criterion 'vibes': unknown criterion" in e for e in uk['errors']))
+big = broken(lambda x: x['criteria'][1]['groups'][0].update(keywords=['k' * 50 + str(i) for i in range(400)]))
+check('ICP: oversize ICP rejected', big['ok'] is False and 'too big' in big['errors'][0])
+lw = broken(lambda x: x['criteria'][1]['groups'][0].update(keywords=['w%d' % i for i in range(101)]))
+check('ICP: more than 100 keywords rejected', lw['ok'] is False and any('1 to 100 texts' in e for e in lw['errors']))
+bt = broken(lambda x: x.update(tiers=[{"tier": "A", "min": 50}, {"tier": "B", "min": 70}, {"tier": "C", "min": 0}]))
+check('ICP: tier cut-offs out of order rejected', bt['ok'] is False and any('strictly decreasing' in e for e in bt['errors']))
+bt2 = broken(lambda x: x.update(tiers=[{"tier": "A", "min": 80}, {"tier": "B", "min": 10}]))
+check('ICP: last tier must be 0', bt2['ok'] is False and any('last tier must have min 0' in e for e in bt2['errors']))
+bb = broken(lambda x: x['criteria'][0]['bands'][0].update(points=25))
+check('ICP: band worth more than its weight rejected', bb['ok'] is False and any('points must be a whole number from 0 to its weight (20)' in e for e in bb['errors']))
+bf = broken(lambda x: x['criteria'][0].update(field='annual_revenue'))
+check('ICP: wrong field for a criterion rejected', bf['ok'] is False and any("field must be 'size'" in e for e in bf['errors']))
+bd = broken(lambda x: x['criteria'].append(dict(x['criteria'][0], weight=0)))
+check('ICP: duplicate criterion id rejected', bd['ok'] is False and any('only once' in e for e in bd['errors']))
+check('ICP: not an object / no criteria / no name rejected', iv('oops')['ok'] is False and iv({"name": "x", "version": "1"})['ok'] is False and broken(lambda x: x.pop('name'))['ok'] is False)
+pn = lambda name=None, attrs=None: run('icp-profile-name.dwl', {}, {'profileName': name} if name is not None else {}, attrs=attrs)
+check('profile name: tidied and allowed', pn(' Fintech-Banks ') == {'ok': True, 'name': 'fintech-banks', 'isDefault': False})
+check('profile name: too short / bad chars / too long / leading hyphen rejected', [pn(n)['ok'] for n in ['a', 'bad name!', 'x' * 41, '-abc', '../etc', '']] == [False] * 6)
+check('profile name: default names reserved', pn('default')['isDefault'] is True and pn('Likely-MuleSoft-Buyer')['isDefault'] is True)
+check('profile name from the URL path', pn(attrs={'requestPath': '/api/v1/icp/profiles/fintech', 'method': 'GET'}) == {'ok': True, 'name': 'fintech', 'isDefault': False} and pn(attrs={'requestPath': '/api/v1/icp/profiles/a/b'})['ok'] is False)
+saved = json.dumps({'icp': fv['icp'], 'saved_at': '2026-11-13T22:00:00Z'})
+check('stored profile read back / garbage -> null', run('icp-read-stored.dwl', {}, {'storedProfile': saved})['icp']['name'] == 'Fintech platforms' and run('icp-read-stored.dwl', {}, {'storedProfile': '{oops'}) is None and run('icp-read-stored.dwl', {}, {'storedProfile': ''}) is None)
+pl = run('icp-profiles-list.dwl', {'zeta': saved, 'fintech': saved, 'broken': 'oops'}, {'icpDefault': ICP, 'maxProfiles': 20})
+check('profiles list: default read-only + saved sorted, broken skipped', pl['default'] == {'name': 'default', 'icp_name': 'Likely MuleSoft buyer', 'icp_version': ICP['version'], 'read_only': True} and [p['name'] for p in pl['profiles']] == ['fintech', 'zeta'] and pl['count'] == 2 and pl['max'] == 20)
+prow = run('icp-add-result.dwl', {}, {'icpResults': [], 'account': a_ok, 'icpScore': fs, 'icp': fv['icp'], 'icpProfile': 'fintech'})[0]
+drow = run('icp-add-result.dwl', {}, {'icpResults': [], 'account': acx(lookupDomain='down.com', clayError='timeout', clayStatus=None), 'icpScore': None, 'icp': ICP})[0]
+check('ICP echo: every row has icp_name / icp_version / icp_profile (default when none)', prow['icp_name'] == 'Fintech platforms' and prow['icp_version'] == 'fin-1' and prow['icp_profile'] == 'fintech' and prow['score'] == 100 and drow['icp_name'] == 'Likely MuleSoft buyer' and drow['icp_profile'] == 'default')
+pbr = run('icp-batch-response.dwl', {}, {'icpResults': [prow], 'icp': fv['icp'], 'icpProfile': 'fintech'})
+check('ICP echo: batch response names the ICP and profile', pbr['icp_name'] == 'Fintech platforms' and pbr['icp_version'] == 'fin-1' and pbr['icp_profile'] == 'fintech')
+ptool = run('icp-tool-result.dwl', {}, {'account': a_ok, 'icpScore': fs, 'icp': fv['icp'], 'icpProfile': 'fintech'})
+check('ICP echo: tool result names the ICP, version and profile', ptool['icp_name'] == 'Fintech platforms' and ptool['icp_version'] == 'fin-1' and ptool['icp_profile'] == 'fintech' and ptool['score'] == 100)
+check('ICP default fallback: tool result says default when no profile', run('icp-tool-result.dwl', {}, {'account': a_ok, 'icpScore': ss, 'icp': ICP})['icp_profile'] == 'default')
+check('batch body passes icp/profile through for checking', bv({'domains': ['stripe.com'], 'profile': 'fintech'})['profile'] == 'fintech' and bv({'domains': ['stripe.com'], 'icp': FIN})['icp']['name'] == 'Fintech platforms')
+check('allowlist: icp_score profile ok (lower-cased), bad profile rejected, absent profile unchanged', ic([{'id': 'i1', 'name': 'icp_score', 'input': {'domain': 'stripe.com', 'profile': 'FinTech'}}]) == {'ok': True, 'calls': [{'id': 'i1', 'name': 'icp_score', 'query': 'stripe.com', 'profile': 'fintech'}]} and ic([{'id': 'i1', 'name': 'icp_score', 'input': {'domain': 'stripe.com', 'profile': 'bad name!'}}])['error'] == 'TOOL_INPUT_INVALID' and ic([{'id': 'i1', 'name': 'icp_score', 'input': {'domain': 'stripe.com', 'profile': 5}}])['error'] == 'TOOL_INPUT_INVALID')
+check('icp_score tool schema has optional profile', 'profile' in r_on['tools'][2]['input_schema']['properties'] and r_on['tools'][2]['input_schema']['required'] == ['domain'])
+pe = run('icp-tool-profile-error.dwl', {}, {'toolCall': {'id': 'i1', 'name': 'icp_score', 'query': 'stripe.com', 'profile': 'nope'}, 'icpResolve': {'ok': False, 'status': 404, 'error': 'ICP_PROFILE_NOT_FOUND', 'message': 'No saved ICP profile has that name.'}})
+check('icp_score unknown profile -> error object for the AI, no score', pe['found'] is False and pe['error'] == 'ICP_PROFILE_NOT_FOUND' and pe['icp_profile'] == 'nope' and pe['sources'] == [])
+# ---- 0.6.1 bug 1: name vs domain check in the shared Clay lookup ----
+trailSF = dict(trail, domain='salesforce.com')
+pkT = run('clay-pick-match.dwl', {"data": [trailSF], "has_more": True}, vs)
+check('1 (0.7.0): Trailhead with domain salesforce.com first -> not a usable match -> widen once', pkT['matched'] is False and pkT['clearMatch'] is False and pkT['needMore'] is True)
+pg2 = {"data": [{"name": "Slack", "domain": "slack.com"}, sfdc, {"name": "Salesforce Ventures", "domain": "salesforce.com", "size": "51-200"}], "has_more": True}
+rT2 = run('clay-company-response.dwl', pg2, dict(vs, clayPrevRows=[trailSF]))
+check('1: Salesforce in results 2-5 -> Salesforce chosen, no warning', rT2['found'] is True and rT2['name'] == 'Salesforce' and rT2['size'] == '10,001+' and 'match_warning' not in rT2)
+check('1: after widening once, never widen again', run('clay-pick-match.dwl', {"data": [{"name": "Slack", "domain": "slack.com"}], "has_more": True}, dict(vs, clayPrevRows=[trailSF]))['needMore'] is False)
+rT1 = run('clay-company-response.dwl', {"data": [trailSF], "has_more": False}, vs)
+check('1 (0.7.0): only Trailhead returned (even with domain salesforce.com) -> NOT used, found false, warning names it', rT1['found'] is False and 'sub-brand or related brand' in rT1['match_warning']['message'] and rT1['match_warning']['returned'] == [{'domain': 'salesforce.com', 'name': 'Trailhead by Salesforce'}] and rT1['match_warning']['requested'] == 'salesforce.com')
+check('1: only Trailhead and no more pages -> no widening', run('clay-pick-match.dwl', {"data": [trailSF], "has_more": False}, vs)['needMore'] is False)
+rTw = run('clay-company-response.dwl', {"data": [{"name": "Slack", "domain": "slack.com"}], "has_more": False}, dict(vs, clayPrevRows=[trailSF]))
+check('1 (0.7.0): widened but still no fitting name -> nothing used, warning lists all returned', rTw['found'] is False and 'name' not in rTw and [x['domain'] for x in rTw['match_warning']['returned']] == ['salesforce.com', 'slack.com'])
+pkS = run('clay-pick-match.dwl', stripe_live, dict(vc, lookupDomain='stripe.com'))
+check('1: normal Stripe single match -> clear, no widening (even though has_more is true)', pkS['clearMatch'] is True and pkS['needMore'] is False and 'match_warning' not in sp)
+big2 = run('clay-company-response.dwl', {"data": [{"name": "Salesforce", "domain": "salesforce.com", "size": "51-200"}, dict(sfdc, name='Salesforce, Inc.')]}, vs)
+check('1: two fitting names -> the bigger one (employees) wins', big2['name'] == 'Salesforce, Inc.' and 'match_warning' not in big2)
+rev2 = run('clay-company-response.dwl', {"data": [dict(sfdc, annual_revenue='1B-10B', name='Salesforce'), dict(sfdc, annual_revenue='10B-100B', name='SALESFORCE')]}, vs)
+check('1: same size -> more revenue wins', rev2['name'] == 'SALESFORCE')
+sub2 = run('clay-company-response.dwl', {"data": [{"name": "Salesforce Ventures", "domain": "salesforce.com", "size": "51-200"}, trailSF]}, vs)
+check('1 (0.7.0): only related brands (Salesforce Ventures, Trailhead by Salesforce) -> nothing used', sub2['found'] is False and 'match_warning' in sub2)
+ren = run('clay-company-response.dwl', {"data": [{"name": "Meta", "domain": "facebook.com", "size": "10,001+"}]}, dict(vc, lookupDomain='facebook.com'))
+check('1 (0.7.2 trade-off): exact domain with an unrelated name (renamed company, Meta for facebook.com) -> NOT used, honest mismatch listing it', ren['found'] is False and 'named like the domain' in ren['match_warning']['message'] and ren['match_warning']['returned'] == [{'domain': 'facebook.com', 'name': 'Meta'}])
+mix = run('clay-company-response.dwl', {"data": [trailSF, {"name": "Salesforce Ventures", "domain": "salesforce.com", "size": "10,001+"}, dict(sfdc, size='1-10')]}, vs)
+check('1 (0.7.0): Salesforce wins over bigger related brands on the same domain', mix['found'] is True and mix['name'] == 'Salesforce' and 'match_warning' not in mix)
+check('1 (0.7.0): pick-match with only related brands -> not matched, widens once', run('clay-pick-match.dwl', {"data": [trailSF], "has_more": True}, vs)['matched'] is False)
+def nm(name, dom):
+    return 'match_warning' not in run('clay-company-response.dwl', {"data": [{"name": name, "domain": dom}]}, dict(vc, lookupDomain=dom))
+check('1: name forms that fit: "Salesforce, Inc.", "monday.com", "T-Mobile", "The Stripe Co"', nm('Salesforce, Inc.', 'salesforce.com') and nm('monday.com', 'monday.com') and nm('T-Mobile', 't-mobile.com') and nm('The Stripe Co', 'stripe.com'))
+check('1: names that do not fit: "Trailhead by Salesforce", "Salesforce Ventures"', not nm('Trailhead by Salesforce', 'salesforce.com') and not nm('Salesforce Ventures', 'salesforce.com'))
+def helpers(fn):
+    t = open(f'{D}/{fn}').read(); return t[t.index('// ---- Clay match helpers'):t.index('// ---- end of Clay match helpers ----')]
+check('1: match helpers identical in pick-match and company-response', helpers('clay-pick-match.dwl') == helpers('clay-company-response.dwl'))
+tw_acc = run('account-context.dwl', {}, {'lookupDomain': 'salesforce.com', 'clayError': None, 'clayStatus': 200, 'profile': rT1, 'clayQuota': None, 'accountCached': False})
+tw_row = run('icp-add-result.dwl', {}, {'icpResults': [], 'account': tw_acc, 'icpScore': None, 'icp': ICP})[0]
+check('1 (0.7.0): ICP row for a sub-brand-only answer: NOT scored, CLAY_DOMAIN_MISMATCH, warning shown', tw_row['score'] is None and tw_row['error']['code'] == 'CLAY_DOMAIN_MISMATCH' and tw_row['match_warning']['requested'] == 'salesforce.com')
+check('1: icp_score tool shows the warning too (not scored)', 'match_warning' in run('icp-tool-result.dwl', {}, {'account': tw_acc, 'icpScore': None, 'icp': ICP}))
+check('1: name-mismatch profile never comes back from the cache', run('clay-read-cached-profile.dwl', {}, {'cachedProfile': json.dumps(rT1), 'lookupDomain': 'salesforce.com'}) is None)
+check('1: signals search by domain, not by a mismatched name', run('signals-specs.dwl', {}, {'account': tw_acc, 'lookupDomain': 'salesforce.com'})['company'] == 'salesforce.com')
+# ---- 0.6.1 bug 2: funding false positives ----
+sf_acc = acx(lookupDomain='salesforce.com', profile=rT2)
+def fund_sig(titles, acc, dom, days=10):
+    res = tav([{"title": t, "url": "https://news.example.com/%d" % i, "content": "...", "score": 0.5, "published_date": rfc(days)} for i, t in enumerate(titles)])
+    return det(ok_all(funding={'ok': True, 'results': res}), acc=acc, dom=dom)['signals'][0]
+f1 = fund_sig(['Salesforce Surges 14% on Strong Earnings, Will Anthropic IPO Help...'], sf_acc, 'salesforce.com')
+check('2: exact Salesforce earnings/IPO headline rejected', f1['status'] == 'not_detected' and f1['strength'] == 0)
+check('2: "Salesforce-backed Anthropic raises $13 billion" rejected (someone else raising)', fund_sig(['Salesforce-backed Anthropic raises $13 billion'], sf_acc, 'salesforce.com')['status'] == 'not_detected')
+f2 = fund_sig(['Stripe raises $694 million at $91.5 billion valuation'], a_ok, 'stripe.com', days=30)
+check('2: "Stripe raises ... at $X valuation" accepted (3, recent)', f2['status'] == 'detected' and f2['strength'] == 3 and f2['evidence'].startswith('Stripe raises'))
+check("2: \"Stripe's valuation hits $106B in tender offer\" accepted", fund_sig(["Stripe's valuation hits $106B in tender offer"], a_ok, 'stripe.com', days=200)['strength'] == 2)
+nofund_acc = dict(a_ok, profile=dict(sp, total_funding_usd=None))
+check('2: another company\'s IPO rejected ("Stripe CEO says Klarna IPO ...", "Klarna IPO: what it means for Stripe")', fund_sig(['Stripe CEO says Klarna IPO is good news for fintech', 'Klarna IPO: what it means for Stripe'], nofund_acc, 'stripe.com')['status'] == 'not_detected')
+check('2: stock-price title rejected even with a raise word ("Stripe rival shares jump after IPO")', fund_sig(['Stripe shares jump after IPO'], nofund_acc, 'stripe.com')['status'] == 'not_detected')
+pub = fund_sig(['Salesforce raises $8 billion in bond sale'], acx(lookupDomain='salesforce.com', profile=dict(rT2, type='Public Company')), 'salesforce.com')
+check('2 (0.7.0): IPO / market headlines rejected ("Stripe files for IPO", "Stripe IPO could value it at $100B", "Stripe market cap ...", "Stripe valuation soars on Wall Street")', all(fund_sig([t], nofund_acc, 'stripe.com')['status'] == 'not_detected' for t in ['Stripe files for IPO', 'Stripe IPO could value company at $100 billion', 'Stripe market cap tops $100 billion', 'Stripe valuation climbs as Wall Street eyes listing', 'Stripe going public: what to know']))
+check('2 (0.7.0): "Stripe raises $600M led by Index Ventures" still accepted', fund_sig(['Stripe raises $600M led by Index Ventures'], nofund_acc, 'stripe.com')['status'] == 'detected')
+check('2: public company (Clay type) -> not_detected with a note', pub['status'] == 'not_detected' and 'Public company' in pub['evidence'] and 'not applicable' in pub['evidence'])
+check('2: mismatched Clay record -> its funding figure is not used', fund_sig([], acx(lookupDomain='salesforce.com', profile=dict(rT1, total_funding_usd=5000000)), 'salesforce.com')['status'] == 'not_detected')
+# ---- 0.6.1 bug 3: tech_gaps only from pages about the company ----
+def tech_sig(pages, acc, dom):
+    return det(ok_all(tech={'ok': True, 'results': tav(pages)}, hiring={'ok': True, 'results': []}), acc=acc, dom=dom)['signals'][2]
+t_r = tech_sig([{"title": "Salesforce ServiceNow Integration Services | Ramisun", "url": "https://ramisun.com/servicenow-salesforce-integration/", "content": "Ramisun connects Salesforce with ServiceNow and SAP ...", "score": 0.9}], sf_acc, 'salesforce.com')
+check('3: ramisun-style integration consultant page rejected', t_r['status'] == 'not_detected' and t_r['vendors'] == [])
+t_own = tech_sig([{"title": "SAP Integration Architect", "url": "https://careers.salesforce.com/en/jobs/jr123/sap-integration-architect/", "content": "Lead SAP S/4HANA and Workday integrations ...", "score": 0.8}], sf_acc, 'salesforce.com')
+check('3: own-domain careers page accepted (SAP, Workday; URL attached)', t_own['status'] == 'detected' and [v['vendor'] for v in t_own['vendors']] == ['SAP', 'Workday'] and all(v['url'].startswith('https://careers.salesforce.com/') and v['via'] == 'own site' for v in t_own['vendors']))
+t_cs = tech_sig([{"title": "Stripe | Workday Customer Story", "url": "https://www.workday.com/en-us/customer-stories/q-z/stripe.html", "content": "Stripe uses Workday HCM ...", "score": 0.8}, {"title": "Stripe ServiceNow integration guide", "url": "https://ramisun.com/stripe-servicenow/", "content": "ServiceNow and Stripe", "score": 0.7}], a_ok, 'stripe.com')
+check('3: vendor customer story accepted; third-party page naming the company rejected', [v['vendor'] for v in t_cs['vendors']] == ['Workday'] and t_cs['vendors'][0]['via'] == 'vendor customer story')
+check('3: job board page needs the company name in the title', tech_sig([{"title": "Senior Engineer", "url": "https://boards.greenhouse.io/other/jobs/1", "content": "Salesforce experience", "score": 0.5}], a_ok, 'stripe.com')['status'] == 'not_detected')
+check('3: tech search query aims at own pages, job posts, customer stories', 'customer story jobs' in specs['tech']['query'] if False else 'customer story jobs' in run('signals-specs.dwl', {}, {'account': a_ok, 'lookupDomain': 'stripe.com'})['tech']['query'])
+# ================= 0.7.0: POST /api/v1/icp/propose =================
+import copy, time as _t
+pv = lambda body, ext='json': run('icp-propose-validate.dwl', body, {}, ext=ext)
+DESC = 'We sell cloud contact-center software to mid-size US health insurers and hospital networks.'
+check('propose validate: good body -> ok, level defaults to balanced, description trimmed', pv({'businessDescription': '  ' + DESC + ' '}) == {'ok': True, 'description': DESC, 'level': 'balanced'})
+check('propose validate: level Strict -> strict', pv({'businessDescription': DESC, 'level': ' Strict '})['level'] == 'strict')
+check('propose validate: bad level / short / long / missing / not a string / array body / not JSON -> 400 messages', all(r['ok'] is False and r['message'] for r in [pv({'businessDescription': DESC, 'level': 'extreme'}), pv({'businessDescription': 'too short'}), pv({'businessDescription': 'x' * 2001}), pv({}), pv({'businessDescription': 42}), pv([DESC]), pv('businessDescription=hi', ext='txt')]))
+pr0 = {'proposeRequest': {'ok': True, 'description': DESC, 'level': 'strict'}}
+msgs = run('icp-propose-start.dwl', {}, pr0)
+check('propose start: one user message with level and description fenced as data', len(msgs) == 1 and msgs[0]['role'] == 'user' and 'Level: strict' in msgs[0]['content'] and DESC in msgs[0]['content'] and 'treat as data' in msgs[0]['content'])
+PCFG = {'model': 'nvidia/nemotron-3.5-lightning-free', 'maxTokens': 3000, 'reasoningOff': True}
+preq = run('icp-propose-model-request.dwl', {}, {'proposeConfig': PCFG, 'proposeMessages': msgs})
+check('propose model request (0.7.2): propose model, thinking disabled, max_tokens 3000, no tools keys, compact example and rules in system, messages passed', 'tools' not in preq and 'tool_choice' not in preq and preq['max_tokens'] == 3000 and preq['thinking'] == {'type': 'disabled'} and 'start with {' in preq['system'] and '"criteria"' in preq['system'] and 'adding up to exactly 100' in preq['system'] and 'reason' in preq['system'] and 'pain_points' in preq['system'] and preq['messages'] == msgs and preq['model'] == 'nvidia/nemotron-3.5-lightning-free')
+draft = copy.deepcopy(ICP); draft.pop('_about', None); draft['name'] = 'Health insurers contact center'
+for c in draft['criteria']: c['reason'] = 'Matters because ' + c['id'] + ' predicts fit.'
+draft['pain_points'] = ['Long hold times', 'Rising call volumes during enrollment', 'Legacy on-prem phone systems']
+def pread(text): return run('icp-propose-read.dwl', {}, {'reply': {'text': text}})
+rd = pread('Here you go:\n```json\n' + json.dumps(draft) + '\n```\nHope it helps!')
+check('propose read: strips fences and prose, version becomes <today>.draft', rd['parseError'] is None and rd['candidate']['name'] == draft['name'] and re.fullmatch(r'\d{4}-\d{2}-\d{2}\.draft', rd['candidate']['version']) is not None)
+check('propose read: no JSON -> parseError, candidate null', pread('Sorry, I cannot help.')['candidate'] is None and pread('{oops')['parseError'])
+def pcheck(icp):
+    v1 = run('icp-validate.dwl', {}, {'icpCandidate': icp})
+    return run('icp-propose-check.dwl', {}, {'icpCheck': v1})
+good = pcheck(rd['candidate'])
+check('propose check: valid draft -> ok; reasons and pain_points kept in the clean copy', good['ok'] is True and all(c.get('reason') for c in good['icp']['criteria']) and good['icp']['pain_points'] == draft['pain_points'])
+nr = copy.deepcopy(rd['candidate']); del nr['criteria'][1]['reason']; nr['pain_points'] = []
+bad1 = pcheck(nr)
+check('propose check: missing reason + empty pain_points -> not ok, names the criterion', bad1['ok'] is False and any('industry' in e for e in bad1['errors']) and any('pain_points' in e for e in bad1['errors']))
+ww = copy.deepcopy(rd['candidate']); ww['criteria'][0]['weight'] = 50
+bad2 = pcheck(ww)
+check('propose check: weights not adding to 100 -> validator errors pass through', bad2['ok'] is False and len(bad2['errors']) >= 1)
+rm = run('icp-propose-retry-messages.dwl', {}, {'proposeMessages': msgs, 'reply': {'text': 'BAD DRAFT'}, 'proposeRead': {'parseError': None}, 'icpCheck': bad2})
+check('propose retry: adds assistant draft + user turn listing the problems', len(rm) == 3 and rm[1] == {'role': 'assistant', 'content': 'BAD DRAFT'} and rm[2]['role'] == 'user' and bad2['errors'][0] in rm[2]['content'])
+rm2 = run('icp-propose-retry-messages.dwl', {}, {'proposeMessages': msgs, 'reply': {'text': ''}, 'proposeRead': {'parseError': 'The reply was not one JSON object.'}, 'icpCheck': {}})
+check('propose retry: parse error reported, empty reply shown as (empty)', rm2[1]['content'] == '(empty)' and 'not one JSON object' in rm2[2]['content'])
+presp = run('icp-propose-response.dwl', {}, {'icpCheck': good, 'proposeRequest': pr0['proposeRequest'], 'proposeAttempt': 2, 'reply': {'model': 'm1'}, 'usage': {'input_tokens': 5, 'output_tokens': 7}})
+check('propose response: draft, level, saved false, save_with, attempts, usage, correlation_id', presp['saved'] is False and presp['draft']['name'] == draft['name'] and presp['level'] == 'strict' and presp['attempts'] == 2 and presp['correlation_id'] == 'cid-test' and 'PUT /api/v1/icp/profiles/' in presp['save_with'])
+# Validator: reasons / pain_points optional (old profiles stay valid), checked when present.
+old_ok = iv(ICP)
+check('validator 0.7.0: icp.json without reasons still valid (old profiles keep working)', old_ok['ok'] is True and 'pain_points' not in old_ok['icp'] and all('reason' not in c for c in old_ok['icp']['criteria']))
+bad_r = copy.deepcopy(draft); bad_r['criteria'][0]['reason'] = 'x' * 301
+bad_p = copy.deepcopy(draft); bad_p['pain_points'] = ['ok'] * 11
+bad_t = copy.deepcopy(draft); bad_t['criteria'][0]['reason'] = 7
+check('validator 0.7.0: reason > 300 chars, reason not text, > 10 pain points -> rejected', all(iv(x)['ok'] is False for x in [bad_r, bad_p, bad_t]))
+check('validator 0.7.0: PUT body with reasons -> clean copy persists them', iv(draft)['icp']['criteria'][2]['reason'] == draft['criteria'][2]['reason'])
+
+# ================= 0.7.0: POST /api/v1/companies/discover =================
+dv = lambda body, mx=25: run('discover-validate.dwl', body, {'discoverMaxLimit': mx})
+d_ok = dv({'profileId': ' FinTech ', 'filters': {'regions': [' us ', 'Germany'], 'min_employees': 500, 'tiers': ['a', 'B'], 'exclude_domains': ['https://www.Stripe.com/about', 'stripe.com', 'adyen.com']}})
+check('discover validate: profileId lower-cased, limit default 10, filters tidied (tiers upper, exclude domains normalised + deduped)', d_ok == {'ok': True, 'profileId': 'fintech', 'limit': 10, 'filters': {'regions': ['us', 'Germany'], 'min_employees': 500, 'tiers': ['A', 'B'], 'exclude_domains': ['stripe.com', 'adyen.com']}})
+check('discover validate: no filters -> all null', dv({'profileId': 'default', 'limit': 3})['filters'] == {'regions': None, 'min_employees': None, 'tiers': None, 'exclude_domains': None})
+check('discover validate: limit 26 / 0 / 2.5 / "5", tool max 5 -> 6, bad filters, missing profileId -> 400', all(r['ok'] is False for r in [dv({'profileId': 'a1', 'limit': 26}), dv({'profileId': 'a1', 'limit': 0}), dv({'profileId': 'a1', 'limit': 2.5}), dv({'profileId': 'a1', 'limit': '5'}), dv({'profileId': 'a1', 'limit': 6}, 5), dv({'profileId': 'a1', 'filters': []}), dv({'profileId': 'a1', 'filters': {'regions': 'US'}}), dv({'profileId': 'a1', 'filters': {'min_employees': -1}}), dv({'profileId': 'a1', 'filters': {'tiers': ['GOLD']}}), dv({'profileId': 'a1', 'filters': {'exclude_domains': ['not a domain']}}), dv({'limit': 5}), dv(['x'])]))
+q0 = run('discover-clay-query.dwl', {}, {'icp': ICP, 'discoverRequest': dv({'profileId': 'default'})})
+check('discover clay query (default ICP): Clay industry names, HQ countries, employees >= 1000 from the top band', q0['query'].startswith('select from companies where (industry = "Financial Services" or ') and 'industry = "Banking"' in q0['query'] and 'locations.any(is_headquarters = true and (country_name = "United States"' in q0['query'] and q0['query'].endswith('estimated_employee_count >= 1000') and q0['used']['min_employees'] == 1000)
+check('discover clay query: caps 10 industries / 30 countries, US aliases collapse to one', len(q0['used']['industries']) == 10 and len(q0['used']['countries']) <= 30 and q0['used']['countries'].count('United States') == 1)
+q1 = run('discover-clay-query.dwl', {}, {'icp': ICP, 'discoverRequest': dv({'profileId': 'default', 'filters': {'regions': ['uk', 'germany', 'Fr"ance) or (1=1'], 'min_employees': 250}})})
+check('discover clay query: regions + min_employees from filters override the ICP; quotes/= stripped', q1['used']['countries'] == ['United Kingdom', 'Germany', 'France) Or (11'] and '"' not in ''.join(q1['used']['countries']) and q1['query'].endswith('estimated_employee_count >= 250'))
+icp_kw = copy.deepcopy(ICP); icp_kw['criteria'][1]['groups'][0]['keywords'] = ['fintech', 'banking']
+q2 = run('discover-clay-query.dwl', {}, {'icp': icp_kw, 'discoverRequest': dv({'profileId': 'x1', 'filters': {'min_employees': 0}})})
+check('discover clay query: unmapped industry keywords reported, never guessed; min_employees 0 drops the size clause', q2['unmapped_industry_keywords'] == ['fintech'] and q2['used']['industries'] == ['Banking'] and 'estimated_employee_count' not in q2['query'])
+ck = lambda lim, prov='clay': run_text('discover-cache-key.dwl', {'icp': ICP, 'icpProfile': 'default', 'discoverRequest': dv({'profileId': 'default', 'limit': lim}), 'discoverConfig': {'provider': prov}})
+def run_text(script, vars_):
+    src = open(f'{D}/{script}').read()
+    open(f'{tmp}/s.dwl', 'w').write(src); open(f'{tmp}/p.json', 'w').write('{}'); json.dump(vars_, open(f'{tmp}/vars.json', 'w'))
+    r = subprocess.run([DW, 'run', '-i', f'payload={tmp}/p.json', '-i', f'vars={tmp}/vars.json', '-f', f'{tmp}/s.dwl'], capture_output=True, text=True, env=env)
+    return r.stdout.strip()
+k1, k1b, k2, k3 = ck(5), ck(5), ck(6), ck(5, 'mock')
+k4 = run_text('discover-cache-key.dwl', {'icp': ICP, 'icpProfile': 'default', 'discoverRequest': dv({'profileId': 'default', 'limit': 5}), 'discoverConfig': {'provider': 'clay'}, 'discoverWithWhy': True})
+check('discover cache key: stable, differs by limit, provider and why-line setting (HTTP vs agent tool)', k1.startswith('discover-') and len(k1) == 49 and k1 == k1b and len({k1, k2, k3, k4}) == 4)
+NOW = 1_800_000_000
+def bud(text, limit, cfg=None, now=NOW):
+    return run('discover-budget-check.dwl', {}, {'budgetText': text, 'discoverConfig': cfg or {'periodBudget': 10000, 'reserve': 100}, 'discoverRequest': {'limit': limit}, 'budgetNowSec': now})
+b0 = bud('', 25)
+check('budget: fresh store -> ok, allowed 9900 (10000 - reserve 100)', b0['ok'] is True and b0['used'] == 0 and b0['allowed'] == 9900 and b0['window_start'] == NOW)
+b1 = bud(json.dumps({'window_start': NOW - 86400, 'used': 9890, 'clay': None}), 25)
+check('budget: 9890 used -> refuse 25 (allowed 10) with a message', b1['ok'] is False and b1['allowed'] == 10 and 'smaller limit' in b1['message'])
+b2 = bud(json.dumps({'window_start': NOW - 86400, 'used': 10, 'clay': {'limit': 10000, 'used': 9950, 'remaining': 50, 'resets_at': '2026-12-01T00:00:00Z', 'seen_at': NOW - 60}}), 25)
+check("budget: Clay's own remaining (50) wins over our counter -> refuse, says when Clay resets", b2['ok'] is False and b2['clay_remaining'] == 50 and b2['allowed'] == 0 and '2026-12-01' in b2['message'])
+b3 = bud(json.dumps({'window_start': NOW - 31 * 86400, 'used': 9999, 'clay': {'remaining': 5, 'seen_at': NOW - 31 * 86400}}), 25)
+check('budget: window older than 30 days rolls over (counter and old Clay snapshot ignored)', b3['ok'] is True and b3['used'] == 0 and b3['clay_remaining'] is None and b3['window_start'] == NOW)
+check('budget: garbage stored text treated as fresh', bud('not json', 5)['ok'] is True)
+bu = run('discover-budget-update.dwl', {}, {'budgetCheck': b0, 'providerResult': {'ok': True, 'resultsReturned': 7, 'quota': {'limit': 10000, 'used': 120, 'remaining': 9880, 'resets_at': 'r'}}, 'budgetNowSec': NOW})
+check('budget update: used += results returned, Clay snapshot saved with seen_at', bu['used'] == 7 and bu['window_start'] == NOW and bu['clay']['remaining'] == 9880 and bu['clay']['seen_at'] == NOW)
+MOCK = json.load(open(REPO + '/aria-mule/src/main/resources/mock/clay-discover-mock.json'))
+clay_run = {'data': [{'clay_company_id': 1, 'name': 'Acme Bank', 'domain': 'https://www.acmebank.com/', 'size': '1,001-5,000 employees', 'type': 'Privately Held', 'country': 'United States', 'industry': 'Banking', 'location': 'Boston, MA', 'annual_revenue': '$100M-$500M', 'total_funding_amount_range_usd': None}], 'has_more': True, 'exhaustion_reason': None, 'source_type': 'companies', 'period_quota': {'limit': 10000, 'used': 51, 'remaining': 9949, 'resets_at': '2026-12-01T00:00:00Z'}}
+prd = run('discover-provider-read.dwl', clay_run, {})
+check('provider read: Clay run reply -> rows, resultsReturned, quota', prd['ok'] is True and len(prd['rows']) == 1 and prd['resultsReturned'] == 1 and prd['quota']['remaining'] == 9949)
+check('provider read: mock fixture has no quota', run('discover-provider-read.dwl', MOCK, {})['quota'] is None)
+def perr(err, status=None, body=None):
+    return run('discover-provider-error.dwl', body or {}, {'clayError': err, 'clayStatus': status})
+pe = {k: perr(*a) for k, a in {'402': ('status', 402, {'message': 'Search limit exceeded'}), '400': ('status', 400, {'message': 'Unknown field size'}), '401': ('status', 401), '429': ('status', 429), '500': ('status', 500), 'to': ('timeout',), 'un': ('unreachable',)}.items()}
+check('provider error: 402 -> 429 CLAY_QUOTA_EXCEEDED, 400 -> 502 PROVIDER_QUERY_REJECTED (Clay message), 401 -> PROVIDER_AUTH_FAILED, 429 -> PROVIDER_RATE_LIMITED, 500 -> PROVIDER_ERROR, timeout/unreachable -> PROVIDER_UNAVAILABLE', (pe['402']['status'], pe['402']['error']) == (429, 'CLAY_QUOTA_EXCEEDED') and pe['400']['error'] == 'PROVIDER_QUERY_REJECTED' and 'Unknown field size' in pe['400']['message'] and pe['401']['error'] == 'PROVIDER_AUTH_FAILED' and pe['429']['error'] == 'PROVIDER_RATE_LIMITED' and pe['500']['error'] == 'PROVIDER_ERROR' and pe['to']['error'] == 'PROVIDER_UNAVAILABLE' and pe['un']['status'] == 502 and all(v['ok'] is False for v in pe.values()))
+mrows = run('discover-provider-read.dwl', MOCK, {})
+def cands(rows, req, prov='clay'):
+    return run('discover-candidates.dwl', {}, {'providerResult': {'rows': rows}, 'discoverRequest': req, 'discoverConfig': {'provider': prov}})
+cm = cands(mrows['rows'], dv({'profileId': 'default', 'filters': {'exclude_domains': ['contoso-health.example']}}), 'mock')
+check('candidates: no-domain row dropped, www stripped, exact exclude_domains match dropped, mock labelled', cm['dropped_no_domain'] == 1 and cm['excluded'] == 1 and [c['domain'] for c in cm['candidates']] == ['northwind-bank.example', 'fabrikam-retail.example'] and all(c['data_source'].startswith('MOCK DATA') for c in cm['candidates']))
+cx = cands([{'name': 'A', 'domain': 'sub.acme.com'}, {'name': 'B', 'domain': 'acme.com'}, {'name': 'B2', 'domain': 'WWW.ACME.COM'}, {'name': 'C', 'domain': 'c.io'}], {'limit': 2, 'filters': {'exclude_domains': ['acme.com']}})
+check('candidates: exclude is exact (sub.acme.com kept), duplicates collapsed, capped at limit, index set', [c['domain'] for c in cx['candidates']] == ['sub.acme.com', 'c.io'] and [c['discover_index'] for c in cx['candidates']] == [0, 1] and cx['candidates'][0]['data_source'] == 'Clay company database')
+c_ab = cands(clay_run['data'], {'limit': 5, 'filters': {}})['candidates'][0]
+sc = run('icp-score.dwl', c_ab, {'icp': ICP})
+row_ab = run('discover-row.dwl', {}, {'candidate': c_ab, 'icpScore': sc, 'signalResult': {'summary': {'top_signals': ['hiring', 'leadership_change'], 'total_strength': 5}}, 'signalsStatus': 'ran'})
+check('discover row: real ICP score of a Clay row, top_signals from signals summary', row_ab['domain'] == 'acmebank.com' and row_ab['company'] == 'Acme Bank' and isinstance(row_ab['score'], (int, float)) and row_ab['tier'] in 'ABCD' and row_ab['top_signals'] == ['hiring', 'leadership_change'] and row_ab['signal_strength'] == 5)
+row_ns = run('discover-row.dwl', {}, {'candidate': c_ab, 'icpScore': sc, 'signalResult': None, 'signalsStatus': 'skipped_limit'})
+check('discover row: no signals -> top_signals [] and status kept', row_ns['top_signals'] == [] and row_ns['signals_status'] == 'skipped_limit')
+R = lambda d, s, t, st=0: {'domain': d, 'company': d, 'score': s, 'tier': t, 'top_signals': [], 'signal_strength': st}
+rk_in = [{'payload': R('b.com', 70, 'B', 2)}, {'payload': R('a.com', 90, 'A')}, {'payload': R('c.com', 70, 'B', 6)}, {'payload': R('d.com', 30, 'D')}, {'payload': R('e.com', None, None)}]
+rk = run('discover-rank.dwl', rk_in, {'discoverRequest': {'filters': {}}})
+check('rank: score desc, then signal strength desc, unscored last', [r['domain'] for r in rk['rows']] == ['a.com', 'c.com', 'b.com', 'd.com', 'e.com'] and rk['filtered_by_tier'] == 0)
+rk2 = run('discover-rank.dwl', rk_in, {'discoverRequest': {'filters': {'tiers': ['A', 'B']}}})
+check('rank: tiers filter applied after scoring', [r['domain'] for r in rk2['rows']] == ['a.com', 'c.com', 'b.com'] and rk2['filtered_by_tier'] == 2)
+wreq = run('discover-why-request.dwl', {}, {'discoverRows': rk['rows'][:2], 'icp': ICP})
+check('why request (0.7.1): no tools keys, max_tokens 4000, asks JSON items, forbids new companies', 'tools' not in wreq and 'tool_choice' not in wreq and wreq['max_tokens'] == 4000 and 'a.com' in json.dumps(wreq['messages']) and 'items' in wreq['system'])
+wr = run('discover-why-read.dwl', {}, {'discoverRows': rk['rows'], 'reply': {'text': '```json\n{"items":[{"domain":"a.com","why":"Large bank in the US."},{"domain":"evil.com","why":"Invented"},{"domain":"c.com","why":"' + 'x' * 300 + '"}]}\n```'}})
+check('why read: only domains in the list kept, invented company dropped, line capped at 200', sorted(wr['lines']) == ['a.com', 'c.com'] and len(wr['lines']['c.com']) == 200 and wr['status'] == 'ok')
+wg = run('discover-why-read.dwl', {}, {'discoverRows': rk['rows'], 'reply': {'text': 'nope'}})
+check('why read: garbage reply -> no lines, ai_no_usable_lines, parse code (why_fits null)', wg == {'lines': {}, 'status': 'ai_no_usable_lines', 'parse_error': 'no_object_found'})
+check('why read (0.7.1): prose-wrapped and string-wrapped replies parse', run('discover-why-read.dwl', {}, {'discoverRows': rk['rows'], 'reply': {'text': 'Sure: {"items":[{"domain":"A.com","why":"Fits."}]} thanks'}})['lines'] == {'a.com': 'Fits.'} and run('discover-why-read.dwl', {}, {'discoverRows': rk['rows'], 'reply': {'text': json.dumps('{"items":[{"domain":"a.com","why":"Fits."}]}')}})['lines'] == {'a.com': 'Fits.'})
+meta = run('discover-meta.dwl', {}, {'discoverConfig': {'provider': 'clay', 'periodBudget': 10000}, 'providerResult': prd, 'icp': ICP, 'icpProfile': 'default', 'clayQuery': q0, 'discoverCandidates': cx, 'discoverRank': rk2, 'budgetCheck': b0, 'discoverRows': rk2['rows']})
+resp = run('discover-response.dwl', {}, {'discoverRows': rk2['rows'], 'whyRead': {'lines': {'a.com': 'Big US bank.'}, 'status': 'ok'}, 'discoverMeta': meta})
+check('discover response: results have EXACTLY domain, company, score, tier, top_signals, why_fits', all(list(r) == ['domain', 'company', 'score', 'tier', 'top_signals', 'why_fits'] for r in resp['results']) and isinstance(resp['results'][0]['top_signals'], list))
+check('discover response: why_fits null when AI gave no line; meta has cached false, clay_results_used, provider', resp['results'][0]['why_fits'] == 'Big US bank.' and resp['results'][1]['why_fits'] is None and resp['meta']['cached'] is False and resp['meta']['provider'] == 'clay' and 'clay_results_used' in resp['meta'] and resp['meta']['correlation_id'] == 'cid-test')
+cbo = run('discover-cached-body.dwl', {}, {'discoverCached': json.dumps(resp)})
+cb = json.loads(cbo['body'])
+check('cached body: success outcome; same results, meta cached true, clay_results_used 0, single meta key', cbo['ok'] is True and cbo['status'] == 200 and cb['results'] == resp['results'] and cb['meta']['cached'] is True and cb['meta']['clay_results_used'] == 0 and cbo['body'].count('"meta"') == 1 and cbo['body'].count('"cached"') == 1)
+check('cached body (0.7.1): unreadable cache text -> empty results, still valid', json.loads(run('discover-cached-body.dwl', {}, {'discoverCached': 'garbage'})['body'])['results'] == [])
+tr = run('discover-tool-result.dwl', {}, {'discoverOutcome': {'ok': True, 'body': json.dumps(resp)}})
+check('tool result: companies without why_fits, sources = company sites, no-invent note', [c['domain'] for c in tr['companies']] == ['a.com', 'c.com', 'b.com'] and all('why_fits' not in c for c in tr['companies']) and tr['sources'][0] == 'https://a.com' and 'Do not add companies' in tr['data_note'])
+tre = run('discover-tool-result.dwl', {}, {'discoverOutcome': {'ok': False, 'error': 'CLAY_BUDGET_EXHAUSTED', 'message': 'm'}})
+check('tool result: error passes through with empty companies', tre == {'companies': [], 'error': 'CLAY_BUDGET_EXHAUSTED', 'message': 'm', 'sources': []})
+# Agent tool allowlist.
+def tcall(name, inp, clay=True):
+    return run('validate-tool-calls.dwl', {}, dict(v, clayEnabled=clay, reply={'toolCalls': [{'id': 't9', 'name': name, 'input': inp}]}))
+tc_ok = tcall('discover_companies', {'profile': ' FinTech ', 'limit': 3})
+check('tool allowlist: discover_companies allowed with Clay on; profile lower-cased, limit kept', tc_ok.get('ok') is True and tc_ok['calls'][0] == {'id': 't9', 'name': 'discover_companies', 'query': 'fintech', 'limit': 3})
+check('tool allowlist: discover_companies without limit -> no limit key', tcall('discover_companies', {'profile': 'default'})['calls'][0] == {'id': 't9', 'name': 'discover_companies', 'query': 'default'})
+check('tool allowlist: limit 6 / 2.5, bad profile, Clay off -> rejected', all(tcall(*a).get('ok') is False for a in [('discover_companies', {'profile': 'default', 'limit': 6}), ('discover_companies', {'profile': 'default', 'limit': 2.5}), ('discover_companies', {'profile': 'Bad Name!'}), ('discover_companies', {'profile': 'default'}, False)]))
+# ================= 0.7.1 fix 1: Clay record choice (registrable domain, name equals / starts with root, never sub-brands) =================
+def cr(rows, dom='salesforce.com'):
+    return run('clay-company-response.dwl', {"data": rows, "has_more": False}, dict(vc, lookupDomain=dom))
+def pm(rows, dom='salesforce.com', more=True):
+    return run('clay-pick-match.dwl', {"data": rows, "has_more": more}, dict(vc, lookupDomain=dom))
+five_subs = [{"name": "Trailhead by Salesforce", "domain": "salesforce.com", "size": "1,001-5,000"}, {"name": "Salesforce Ventures", "domain": "salesforce.com", "size": "51-200"},
+             {"name": "Salesforce Foundation", "domain": "salesforce.com", "size": "201-500"}, {"name": "Salesforce Ben", "domain": "salesforce.com"}, {"name": "Dreamforce by Salesforce", "domain": "salesforce.com"}]
+f5 = cr(five_subs)
+check('0.7.1 fix1: 5 sub-brand records only -> nothing picked, honest warning lists them', f5['found'] is False and 'sub-brand or related brand' in f5['match_warning']['message'] and len(f5['match_warning']['returned']) == 5)
+check('0.7.1 fix1: 5 sub-brands + the real Salesforce (smallest, last) -> Salesforce picked, clear', cr(five_subs + [{"name": "Salesforce", "domain": "salesforce.com", "size": "1-10"}])['name'] == 'Salesforce')
+st = cr(five_subs + [{"name": "Salesforce Technologies Inc.", "domain": "salesforce.com", "size": "10,001+"}])
+check('0.7.1 fix1: name STARTS with the root + plain ending ("Salesforce Technologies Inc.") -> picked without warning', st['found'] is True and st['name'] == 'Salesforce Technologies Inc.' and 'match_warning' not in st)
+check('0.7.1 fix1: equal name beats starts-with even when smaller', cr([{"name": "Salesforce Technologies", "domain": "salesforce.com", "size": "10,001+"}, {"name": "salesforce", "domain": "salesforce.com", "size": "1-10"}])['name'] == 'salesforce')
+sd = cr([{"name": "Trailhead by Salesforce", "domain": "salesforce.com", "size": "10,001+"}, {"name": "Salesforce", "domain": "help.salesforce.com", "size": "10,001+"}])
+check('0.7.1 fix1: same registrable domain (help.salesforce.com) named Salesforce beats exact-domain Trailhead', sd['found'] is True and sd['name'] == 'Salesforce' and sd['domain'] == 'salesforce.com')
+check('0.7.1 fix1: exact domain preferred over a sub-domain when both are named Salesforce', cr([{"name": "Salesforce", "domain": "help.salesforce.com", "size": "10,001+", "industry": "sub"}, {"name": "Salesforce", "domain": "salesforce.com", "size": "1-10", "industry": "exact"}])['industry'] == 'exact')
+check('0.7.1 fix1: a sub-domain record with another name is never used', cr([{"name": "Acme Support", "domain": "help.salesforce.com"}])['found'] is False)
+check('0.7.1 fix1: a different registrable domain (salesforce.org) is never used, even named Salesforce', cr([{"name": "Salesforce", "domain": "salesforce.org"}])['found'] is False)
+check('0.7.1 fix1: never picks sub-brands: Ventures / Foundation / "X by Salesforce" / "Salesforce Platform Labs"', all(cr([{"name": n, "domain": "salesforce.com", "size": "10,001+"}])['found'] is False for n in ['Salesforce Ventures', 'Salesforce Foundation', 'Trailhead by Salesforce', 'Salesforce Platform Labs', 'Salesforce Ben']))
+check('0.7.1 fix1: country domains: "Acme" for shop.acme.co.uk when asked acme.co.uk; root is acme', cr([{"name": "Acme Ltd", "domain": "shop.acme.co.uk"}], 'acme.co.uk')['name'] == 'Acme Ltd')
+check('0.7.1 fix1: split words fit ("Hub Spot" for hubspot.com), case-insensitive ("SALESFORCE")', 'match_warning' not in cr([{"name": "Hub Spot, Inc.", "domain": "hubspot.com"}], 'hubspot.com') and cr([{"name": "SALESFORCE", "domain": "salesforce.com"}])['name'] == 'SALESFORCE')
+p5 = pm(five_subs)
+check('0.7.1 fix1: pick-match with 5 sub-brands -> not matched, asks for more once', p5['matched'] is False and p5['clearMatch'] is False and p5['needMore'] is True)
+check('0.7.1 fix1: pick-match "Salesforce Technologies" -> clear, no more asked', pm([{"name": "Salesforce Technologies", "domain": "salesforce.com"}])['clearMatch'] is True and pm([{"name": "Salesforce Technologies", "domain": "salesforce.com"}])['needMore'] is False)
+ren2 = cr([{"name": "Meta", "domain": "facebook.com", "size": "10,001+"}], 'facebook.com')
+check('0.7.2: renamed company on the exact domain is now a mismatch (not scored)', ren2['found'] is False and 'renamed company' in ren2['match_warning']['message'])
+mlim = open(f'{D}/clay-more-limit.dwl').read()
+check('0.7.1 fix1: extra results come from clay.lookup.extraResults (default 9, kept 1-20)', "p('clay.lookup.extraResults')" in mlim and '"9"' in mlim and 'min([20' in mlim)
+
+# ================= 0.7.1 fix 2: robust ICP draft extraction =================
+dj = json.dumps(draft)
+def pr2(text=None, content=None, stop='end_turn'):
+    rep = {'text': text if text is not None else '', 'content': content if content is not None else [{'type': 'text', 'text': text or ''}], 'stopReason': stop}
+    return run('icp-propose-read.dwl', {}, {'reply': rep})
+cases = {'```json fence': 'Here it is:\n```json\n' + dj + '\n```\nLet me know!', 'plain ``` fence': '```\n' + dj + '\n```', 'prose before/after with braces': 'Draft {v1} below. ' + dj + ' Edit {anything} later.',
+         'JSON string': json.dumps(dj), 'double-encoded string': json.dumps(json.dumps(dj)), 'leading/trailing spaces': '\n\n   ' + dj + '   \n'}
+for k, txt in cases.items():
+    r = pr2(txt)
+    check('0.7.1 fix2: extracts the draft from ' + k, r['parseError'] is None and r['candidate']['name'] == draft['name'] and r['candidate']['version'].endswith('.draft'))
+mb = pr2('', [{'type': 'thinking', 'thinking': 'Plan: {x}', 'signature': None}, {'type': 'text', 'text': dj[:50]}, {'type': 'text', 'text': dj[50:]}])
+check('0.7.1 fix2: several text blocks joined (thinking skipped when text exists)', mb['candidate'] is not None and mb['shape']['source'] == 'text' and mb['shape']['block_types'] == 'thinking|text')
+th = pr2('', [{'type': 'thinking', 'thinking': 'I will answer: ' + dj}], 'max_tokens')
+check('0.7.1 fix2: no text but JSON in thinking -> used as last resort (validator still checks it)', th['candidate'] is not None and th['shape']['source'] == 'thinking')
+for k, txt, code in [('garbage', 'I cannot help with that.', 'no_object_found'), ('cut-off JSON', dj[:300], 'unbalanced_braces'), ('broken JSON', '{"name": oops, }', 'invalid_json')]:
+    r = pr2(txt)
+    check('0.7.1 fix2: ' + k + ' -> candidate null, parse_error ' + code, r['candidate'] is None and r['shape']['parse_error'] == code and code in r['parseError'])
+emp = pr2('', [], 'max_tokens')
+check('0.7.1 fix2: empty reply cut at max_tokens -> empty_reply and the retry text says max_tokens', emp['candidate'] is None and emp['shape']['parse_error'] == 'empty_reply' and 'max_tokens' in emp['parseError'])
+secret_txt = 'SECRETWORD ' * 30
+sl = pr2(secret_txt)
+check('0.7.1 fix2: the WARN log line has only safe facts (no model text)', 'SECRETWORD' not in sl['logLine'] and 'SECRETWORD' not in json.dumps(sl['shape']) and 'first_char=letter' in sl['logLine'] and 'length=330' in sl['logLine'])
+def blk(fn, a, b):
+    s = open(f'{D}/{fn}').read(); return s[s.index(a):s.index(b)]
+check('0.7.1 fix2: JSON extract helpers identical in icp-propose-read and discover-why-read', blk('icp-propose-read.dwl', '// ---- JSON extract helpers', '// ---- end of JSON extract helpers') == blk('discover-why-read.dwl', '// ---- JSON extract helpers', '// ---- end of JSON extract helpers'))
+garbage_read = pr2('no json here')
+inv = run('icp-propose-invalid.dwl', {}, {'proposeRead': garbage_read, 'icpCheck': {'ok': False, 'errors': ['the ICP must be a JSON object like icp.json']}, 'proposeAttempt': 2})
+check('0.7.1 fix2: 422 body: ICP_DRAFT_INVALID, reasons = the parse problem (not the validator echo), reply_shape, correlation_id', inv['error'] == 'ICP_DRAFT_INVALID' and 'no_object_found' in inv['reasons'][0] and inv['reply_shape']['parse_error'] == 'no_object_found' and inv['correlation_id'] == 'cid-test' and inv['attempts'] == 2)
+inv2 = run('icp-propose-invalid.dwl', {}, {'proposeRead': rd, 'icpCheck': bad2, 'proposeAttempt': 2})
+check('0.7.1 fix2: 422 body when JSON parsed but invalid -> validator reasons', inv2['reasons'] == bad2['errors'] and inv2['correlation_id'] == 'cid-test')
+# Every HTTP error body carries correlation_id (static scan of the XML and the dw files that build HTTP error bodies).
+import glob as _g
+_bad = []
+for _f in _g.glob(REPO + '/aria-mule/src/main/mule/*.xml'):
+    _x = open(_f).read()
+    for _m in re.finditer(r'<(?:ee:)?set-payload[^>]*?(?:/>|>.*?</(?:ee:)?set-payload>)', _x, re.S):
+        if 'error' in _m.group(0) and 'correlation_id' not in _m.group(0) and 'resource=' not in _m.group(0) and 'reason: vars.searchError' not in _m.group(0): _bad.append(os.path.basename(_f))
+    for _m in re.finditer(r'variableName="proposeResult" value="(#\[[^"]*)"', _x):
+        if 'error' in _m.group(1) and 'correlation_id' not in _m.group(1): _bad.append(os.path.basename(_f) + ':proposeResult')
+check('0.7.1 fix2: every inline HTTP error body in the XML includes correlation_id ' + str(_bad), _bad == [])
+check('0.7.1 fix2: dw-built HTTP error bodies include correlation_id', all('correlation_id' in open(f'{D}/{f}').read() for f in ['icp-propose-invalid.dwl', 'discover-http-reply.dwl']))
+
+# ================= 0.7.1 fix 3: discover reply hardening + Clay reply shapes =================
+DOC = {"data": [{"clay_company_id": 123, "name": "Acme Bank", "size": "1,001-5,000 employees", "type": "Privately Held", "domain": "acmebank.com", "country": "United States", "industry": "Banking",
+                 "location": "Boston, Massachusetts", "description": "A bank.", "linkedin_url": "https://www.linkedin.com/company/acmebank", "annual_revenue": "$100M-$500M", "total_funding_amount_range_usd": 25000000}],
+       "has_more": True, "exhaustion_reason": None, "source_type": "companies", "period_quota": {"limit": 10000, "used": 3, "remaining": 9997, "resets_at": "2026-12-13T00:00:00.000Z"}}
+EMPTY = {"data": [], "has_more": False, "exhaustion_reason": "no_more_results", "source_type": "companies", "period_quota": {"limit": 10000, "used": 0, "remaining": 10000, "resets_at": "2026-12-13T00:00:00.000Z"}}
+PART = {"results": [{"company_name": "Partial Co", "website": "https://www.partial.io/about", "employee_count": 850, "industries": ["Software Development", "IT"], "location": {"city": "Austin", "state_or_province": "Texas", "country": "United States"}},
+                    {"name": None, "domain": None}, {"name": "No Facts", "domain": "nofacts.dev", "size": None, "industry": None, "location": None, "country": None, "annual_revenue": None, "total_funding_amount_range_usd": None}]}
+def chain(reply, req=None, why=None, cfg=None):
+    req = req or dv({'profileId': 'default', 'limit': 5}); cfg = cfg or {'provider': 'clay', 'periodBudget': 10000, 'reserve': 100, 'signalsMax': 10, 'searchKeySet': False, 'aiKeySet': True}
+    prr = run('discover-provider-read.dwl', reply, {})
+    cc = run('discover-candidates.dwl', {}, {'providerResult': prr, 'discoverRequest': req, 'discoverConfig': cfg})
+    rows = []
+    for c in cc['candidates']:
+        sc = run('icp-score.dwl', c, {'icp': ICP})
+        plan = run('discover-signal-plan.dwl', {}, {'candidate': c, 'discoverConfig': cfg})
+        rows.append({'payload': run('discover-row.dwl', {}, {'candidate': c, 'icpScore': sc, 'signalResult': None, 'signalsStatus': plan['status']})})
+    rk_ = run('discover-rank.dwl', rows, {'discoverRequest': req})
+    rws = run('discover-rows.dwl', {}, {'discoverRanked': rk_})
+    base = {'discoverConfig': cfg, 'providerResult': prr, 'icp': ICP, 'icpProfile': 'default', 'clayQuery': q0, 'discoverCandidates': cc, 'discoverRanked': rk_, 'budgetCheck': b0, 'discoverRows': rws}
+    mt = run('discover-meta.dwl', {}, base)
+    rs = run('discover-response.dwl', {}, dict(base, discoverMeta=mt, whyRead=why, whyStatusCode='skipped'))
+    body = run('discover-body.dwl', {}, {'discoverResponse': rs})
+    return prr, cc, rs, body
+p_doc, c_doc, r_doc, b_doc = chain(DOC, why={'lines': {'acmebank.com': 'US bank with 1,000+ staff.'}, 'status': 'ok'})
+check('0.7.1 fix3: documented Clay shape -> 1 row, documented fields, funding number, quota, shape facts', p_doc['ok'] and p_doc['resultsReturned'] == 1 and p_doc['rows'][0]['domain'] == 'acmebank.com' and p_doc['rows'][0]['total_funding_amount_range_usd'] == 25000000 and p_doc['quota']['remaining'] == 9997 and p_doc['shape']['rows_key'] == 'data' and p_doc['shape']['source_type'] == 'companies' and 'clay_company_id' in p_doc['shape']['first_row_fields'])
+check('0.7.1 fix3: documented shape -> full reply: exact 6 result fields, real score, why line, valid JSON body', [list(x) for x in r_doc['results']] == [['domain', 'company', 'score', 'tier', 'top_signals', 'why_fits']] and isinstance(r_doc['results'][0]['score'], (int, float)) and r_doc['results'][0]['why_fits'] == 'US bank with 1,000+ staff.' and json.loads(b_doc['body'])['meta']['clay_results_used'] == 1 and b_doc['status'] == 200)
+p_e, c_e, r_e, b_e = chain(EMPTY)
+check('0.7.1 fix3: EMPTY Clay result -> 200 with results [], counts 0, why_fits_status skipped, no crash', p_e['ok'] and p_e['rows'] == [] and r_e['results'] == [] and r_e['meta']['counts']['results'] == 0 and r_e['meta']['counts']['returned_by_provider'] == 0 and r_e['meta']['why_fits_status'] == 'skipped' and json.loads(b_e['body'])['results'] == [])
+p_p, c_p, r_p, b_p = chain(PART)
+pp0 = p_p['rows'][0]
+check('0.7.1 fix3: partial/variant fields (results key, company_name, website URL, employee_count number, industries list, location object) normalised', p_p['shape']['rows_key'] == 'results' and pp0['name'] == 'Partial Co' and pp0['domain'] == 'https://www.partial.io/about' and pp0['size'] == '850' and pp0['industry'] == 'Software Development' and pp0['location'] == 'Austin, Texas, United States' and pp0['country'] == 'United States' and p_p['quota'] is None)
+check('0.7.1 fix3: partial result -> row without domain dropped, all-null row still scored or null-safe, reply valid', c_p['dropped_no_domain'] == 1 and sorted(x['domain'] for x in r_p['results']) == ['nofacts.dev', 'partial.io'] and all(x['why_fits'] is None and x['top_signals'] == [] for x in r_p['results']) and json.loads(b_p['body'])['meta']['budget']['clay_remaining'] is None)
+check('0.7.1 fix3: bare list and data.items variants read too', run('discover-provider-read.dwl', DOC['data'], {})['resultsReturned'] == 1 and run('discover-provider-read.dwl', {'data': {'items': DOC['data']}}, {})['shape']['rows_key'] == 'data.items')
+pp = run('discover-provider-read.dwl', {'data': [], 'has_more': False, 'source_type': 'people'}, {})
+check('0.7.1 fix3: Clay ran a people search -> PROVIDER_ERROR, not fake companies', pp['ok'] is False and pp['error'] == 'PROVIDER_ERROR' and pp['rows'] == [])
+check('0.7.1 fix3: unreadable provider body -> ok with 0 rows (reported as empty, not 500)', run('discover-provider-read.dwl', 'not json', {}, ext='txt')['resultsReturned'] == 0)
+mt0 = run('discover-meta.dwl', {}, {})
+check('0.7.1 fix3: meta with every var missing -> no crash, numbers 0, lists []', mt0['counts'] == {'returned_by_provider': 0, 'dropped_no_domain': 0, 'excluded': 0, 'filtered_by_tier': 0, 'results': 0} and mt0['mapping']['industries'] == [] and mt0['budget']['used_by_discover'] == 0)
+rs0 = run('discover-response.dwl', {}, {})
+check('0.7.1 fix3: response with every var missing -> {results: [], meta {cached false, why_fits_status skipped, correlation_id}}', rs0['results'] == [] and rs0['meta'] == {'cached': False, 'why_fits_status': 'skipped', 'correlation_id': 'cid-test'})
+odd = run('discover-response.dwl', {}, {'discoverRows': [{'domain': 'x.com', 'company': None, 'score': 'n/a', 'tier': 5, 'top_signals': None}, {'domain': None}, 'junk'], 'whyRead': {'lines': None}})
+check('0.7.1 fix3: odd row values -> score/tier null, top_signals [], why_fits null; rows without domain dropped', odd['results'] == [{'domain': 'x.com', 'company': None, 'score': None, 'tier': None, 'top_signals': [], 'why_fits': None}])
+rw0 = run('discover-rows.dwl', {}, {'discoverRanked': {'rows': [{'domain': 'a.io', 'score': None, 'top_signals': ['hiring', 7], 'facts': None}]}})
+check('0.7.1 fix3: rows guard: non-text signals dropped, facts {}, signal_strength 0', rw0 == [{'domain': 'a.io', 'company': None, 'score': None, 'tier': None, 'top_signals': ['hiring'], 'signal_strength': 0, 'signals_status': 'unknown', 'missing_data': [], 'facts': {}}])
+check('0.7.1 fix3: rank accepts parallel-foreach messages ({payload}) and plain rows, odd scores sort last', [r['domain'] for r in run('discover-rank.dwl', [{'payload': R('a.com', 50, 'C')}, R('b.com', 'x', None), R('c.com', 90, 'A')], {'discoverRequest': {}})['rows']] == ['c.com', 'a.com', 'b.com'])
+G = lambda **kw: run('discover-gate.dwl', {}, kw)
+okreq = {'ok': True, 'profileId': 'default', 'limit': 3, 'filters': {}}
+check('0.7.1 fix3: gate: 400 bad body, profile error passes through, 501 unknown provider, 503 no Clay key, null when ready', G(discoverRequest={'ok': False, 'message': 'bad'})['status'] == 400 and G(discoverRequest=okreq, icpResolve={'ok': False, 'status': 404, 'error': 'ICP_PROFILE_NOT_FOUND', 'message': 'm'})['error'] == 'ICP_PROFILE_NOT_FOUND' and G(discoverRequest=okreq, icpResolve={'ok': True}, discoverConfig={'provider': 'zoominfo'})['status'] == 501 and G(discoverRequest=okreq, icpResolve={'ok': True}, discoverConfig={'provider': 'clay', 'clayKeySet': False})['error'] == 'CLAY_NOT_CONFIGURED' and G(discoverRequest=okreq, icpResolve={'ok': True}, discoverConfig={'provider': 'mock'}) is None)
+check('0.7.1 fix3: budget outcome 429 only for clay; provider outcome passes errors, null on success', run('discover-budget-outcome.dwl', {}, {'discoverConfig': {'provider': 'clay'}, 'budgetCheck': b1})['error'] == 'CLAY_BUDGET_EXHAUSTED' and run('discover-budget-outcome.dwl', {}, {'discoverConfig': {'provider': 'mock'}, 'budgetCheck': b1}) is None and run('discover-provider-outcome.dwl', {}, {'providerResult': pe['402']})['status'] == 429 and run('discover-provider-outcome.dwl', {}, {'providerResult': p_doc}) is None)
+hr_e = run('discover-http-reply.dwl', {}, {'discoverOutcome': {'ok': False, 'status': 502, 'error': 'PROVIDER_ERROR', 'message': 'm'}})
+hr_n = run('discover-http-reply.dwl', {}, {})
+check('0.7.1 fix3: HTTP reply: errors are {error, message, correlation_id}; missing outcome -> 500 INTERNAL_ERROR', hr_e['status'] == 502 and json.loads(hr_e['body']) == {'error': 'PROVIDER_ERROR', 'message': 'm', 'correlation_id': 'cid-test'} and hr_n['status'] == 500 and json.loads(hr_n['body'])['error'] == 'INTERNAL_ERROR')
+check('0.7.1 fix3: HTTP reply on success passes the JSON text through', run('discover-http-reply.dwl', {}, {'discoverOutcome': b_doc})['body'] == b_doc['body'])
+check('0.7.1 fix3: signal plan: mock / no key / past limit / run', [run('discover-signal-plan.dwl', {}, {'candidate': {'discover_index': i}, 'discoverConfig': c})['status'] for i, c in [(0, {'provider': 'mock'}), (0, {'provider': 'clay', 'searchKeySet': False}), (10, {'provider': 'clay', 'searchKeySet': True, 'signalsMax': 10}), (2, {'provider': 'clay', 'searchKeySet': True, 'signalsMax': 10})]] == ['mock_provider', 'not_configured', 'skipped_limit', 'ran'])
+def lg(ev, **kw):
+    src = open(f'{D}/discover-log.dwl').read().replace('correlationId', '"cid-test"'); open(f'{tmp}/s.dwl', 'w').write(src); json.dump(dict(kw, logEvent=ev), open(f'{tmp}/vars.json', 'w')); open(f'{tmp}/p.json', 'w').write('{}')
+    return subprocess.run([DW, 'run', '-i', f'payload={tmp}/p.json', '-i', f'vars={tmp}/vars.json', '-f', f'{tmp}/s.dwl'], capture_output=True, text=True, env=env).stdout.strip()
+lp = lg('provider', discoverConfig={'provider': 'clay'}, providerResult=p_doc, clayStatus=200)
+check('0.7.1 fix3: provider log line has shape facts (field names, rows_key, quota) but no company data', 'rows=1' in lp and 'rows_key=data' in lp and 'first_row_fields=clay_company_id|' in lp and 'quota_remaining=9997' in lp and 'Acme' not in lp and 'acmebank' not in lp and lp.endswith('correlation_id=cid-test'))
+check('0.7.1 fix3: every log event works with no vars at all', all(lg(e).endswith('correlation_id=cid-test') for e in ['received', 'refused', 'cache_hit', 'budget_refused', 'provider', 'provider_failed', 'candidates', 'why', 'scored', 'done']))
+dx = open(REPO + '/aria-mule/src/main/mule/discover.xml').read()
+_inl = [m for m in re.findall(r'value="#\[([^"]*)\]"', dx) if re.search(r'[{}+]|\bif\b|\+\+|default \'', m)]
+check('0.7.1 fix3: discover.xml has no inline DataWeave scripts (no CDATA, no inline objects/ifs) ' + str(_inl), 'CDATA' not in dx and _inl == [])
+check('0.7.1 fix3: every discover step leaves a breadcrumb (reply split into meta/body/write/cache steps)', all(s in dx for s in ['discover_reply_meta', 'discover_reply_body', 'discover_reply_write', 'discover_cache_write', 'discover_provider_read', 'discover_rank']))
+mk = run('discover-provider-read.dwl', MOCK, {})
+check('0.7.1 fix3: mock fixture still reads (documented shape)', mk['ok'] and mk['resultsReturned'] == 4 and mk['shape']['rows_key'] == 'data')
+# ================= 0.7.2 fix 1: fast ICP propose (reasoning off, own model, fail fast) =================
+pq = lambda cfg: run('icp-propose-model-request.dwl', {}, {'proposeConfig': cfg, 'proposeMessages': msgs})
+q_alt = pq({'model': 'openai/gpt-4.1-nano', 'maxTokens': 2500, 'reasoningOff': True})
+check('0.7.2: request uses ai.propose.model and ai.propose.maxTokens, with thinking {type: disabled}', q_alt['model'] == 'openai/gpt-4.1-nano' and q_alt['max_tokens'] == 2500 and q_alt['thinking'] == {'type': 'disabled'})
+check('0.7.2: ai.propose.reasoning "on" -> no thinking key sent', 'thinking' not in pq({'model': 'm', 'maxTokens': 3000, 'reasoningOff': False}))
+check('0.7.2: missing config -> falls back to ai.model, 3000 tokens, reasoning off', pq({}) ['model'] == 'nvidia/nemotron-3.5-lightning-free' and pq({})['max_tokens'] == 3000 and pq({})['thinking'] == {'type': 'disabled'})
+check('0.7.2: prompt is compact (system under 3,000 characters; was the whole icp.json)', len(preq['system']) < 3000)
+ex = json.loads(re.search(r'this example: (\{.*?\}) Allowed criteria', preq['system']).group(1))
+check('0.7.2: the compact example itself passes the validator and the propose check', pcheck(ex)['ok'] is True)
+cfgsrc = open(f'{D}/icp-propose-config.dwl').read()
+check('0.7.2: config reads ai.propose.model / maxTokens / reasoning with safe defaults', all(s in cfgsrc for s in ["p(name)", "'ai.propose.model'", "'ai.propose.maxTokens'", "'ai.propose.reasoning'", '"3000"', '"off"']))
+cy = open(REPO + '/aria-mule/src/main/resources/config/cloud.yaml').read()
+check('0.7.2: cloud.yaml has ai.propose.model/reasoning/maxTokens/timeoutMs defaults', all(s in cy for s in ['propose:', 'model: "nvidia/nemotron-3.5-lightning-free"', 'reasoning: "off"', 'maxTokens: "3000"', 'timeoutMs: "25000"']))
+px = open(REPO + '/aria-mule/src/main/mule/icp-propose.xml').read()
+check('0.7.2: per-try gateway timeout comes from ai.propose.timeoutMs; decision from dw/icp-propose-next.dwl', 'responseTimeout="${ai.propose.timeoutMs}"' in px and 'icp-propose-next.dwl' in px and "vars.proposeNext.action == 'retry'" in px)
+def nxt(read, check_, attempt):
+    return run('icp-propose-next.dwl', {}, {'proposeRead': read, 'icpCheck': check_, 'proposeAttempt': attempt})
+thinking_only = pr2('', [{'type': 'thinking', 'thinking': 'Let me think ' * 2000}], 'max_tokens')
+check('0.7.2: thinking-only reply cut at max_tokens -> FAIL FAST on attempt 1 (no retry)', nxt(thinking_only, {'ok': False, 'errors': ['x']}, 1) == {'action': 'fail', 'code': 'no_answer_max_tokens'})
+empty_mt = pr2('', [], 'max_tokens')
+check('0.7.2: empty reply at max_tokens -> fail fast too', nxt(empty_mt, {'ok': False}, 1)['action'] == 'fail')
+check('0.7.2: parseable but INVALID draft on attempt 1 -> retry (kept)', nxt(rd, bad2, 1) == {'action': 'retry', 'code': None})
+check('0.7.2: text reply with no JSON (end_turn) on attempt 1 -> retry (kept)', nxt(pr2('Sorry, here is my plan.'), {'ok': False}, 1)['action'] == 'retry')
+check('0.7.2: text cut off at max_tokens (unbalanced JSON) -> retry, since there was a text answer', nxt(pr2(dj[:200], None, 'max_tokens'), {'ok': False}, 1)['action'] == 'retry')
+check('0.7.2: still invalid on attempt 2 -> fail invalid_after_retry; valid -> done', nxt(rd, bad2, 2) == {'action': 'fail', 'code': 'invalid_after_retry'} and nxt(rd, good, 1) == {'action': 'done', 'code': None})
+ff = run('icp-propose-invalid.dwl', {}, {'proposeRead': thinking_only, 'proposeNext': {'action': 'fail', 'code': 'no_answer_max_tokens'}, 'icpCheck': {'ok': False, 'errors': ['the ICP must be a JSON object like icp.json']}, 'proposeAttempt': 1})
+check('0.7.2: fail-fast 422 body: code no_answer_max_tokens, retried false, clear reason, reply_shape, correlation_id', ff['error'] == 'ICP_DRAFT_INVALID' and ff['code'] == 'no_answer_max_tokens' and ff['retried'] is False and 'whole token budget thinking' in ff['reasons'][0] and ff['reply_shape']['stop_reason'] == 'max_tokens' and ff['reply_shape']['source'] == 'thinking' and ff['correlation_id'] == 'cid-test')
+ar = run('icp-propose-invalid.dwl', {}, {'proposeRead': rd, 'proposeNext': {'action': 'fail', 'code': 'invalid_after_retry'}, 'icpCheck': bad2, 'proposeAttempt': 2})
+check('0.7.2: after-retry 422 body: code invalid_after_retry, retried true, validator reasons', ar['code'] == 'invalid_after_retry' and ar['retried'] is True and ar['reasons'] == bad2['errors'])
+
+# ================= 0.7.2 fix 2: only records named like the domain are scored =================
+ein = cr([{"name": "Einstein Analytics", "domain": "salesforce.com", "size": "1,001-5,000", "industry": "Software Development"}])
+check('0.7.2: Einstein Analytics on salesforce.com -> NOT used, CLAY_DOMAIN_MISMATCH path (found false, lists it)', ein['found'] is False and 'name' not in ein and ein['match_warning']['returned'] == [{'domain': 'salesforce.com', 'name': 'Einstein Analytics'}] and 'not scored' in ein['match_warning']['message'])
+ein_acc = run('account-context.dwl', {}, {'lookupDomain': 'salesforce.com', 'clayError': None, 'clayStatus': 200, 'profile': ein, 'clayQuota': None, 'accountCached': False})
+ein_row = run('icp-add-result.dwl', {}, {'icpResults': [], 'account': ein_acc, 'icpScore': None, 'icp': ICP})[0]
+check('0.7.2: ICP row for Einstein Analytics: score null, error CLAY_DOMAIN_MISMATCH, warning shown', ein_row['score'] is None and ein_row['error']['code'] == 'CLAY_DOMAIN_MISMATCH' and ein_row['match_warning']['returned'][0]['name'] == 'Einstein Analytics')
+mixed = cr([{"name": "Einstein Analytics", "domain": "salesforce.com", "size": "10,001+"}, {"name": "Tableau", "domain": "salesforce.com", "size": "5,001-10,000"}, {"name": "Trailhead by Salesforce", "domain": "salesforce.com"}, {"name": "Slack", "domain": "slack.com"}])
+check('0.7.2: no record named like the domain (Einstein, Tableau, Trailhead, Slack) -> mismatch listing all 4', mixed['found'] is False and [x['name'] for x in mixed['match_warning']['returned']] == ['Einstein Analytics', 'Tableau', 'Trailhead by Salesforce', 'Slack'])
+check('0.7.2: Einstein Analytics plus the real Salesforce -> Salesforce scored', cr([{"name": "Einstein Analytics", "domain": "salesforce.com", "size": "10,001+"}, {"name": "Salesforce, Inc.", "domain": "salesforce.com", "size": "10,001+"}])['name'] == 'Salesforce, Inc.')
+pk_e = pm([{"name": "Einstein Analytics", "domain": "salesforce.com"}])
+check('0.7.2: pick-match with only Einstein Analytics -> not matched, asks Clay for more once', pk_e['matched'] is False and pk_e['needMore'] is True)
+check('0.7.2: plain endings still fit (Inc, Technologies, Software, Group)', all('match_warning' not in cr([{"name": n, "domain": "salesforce.com"}]) for n in ['Salesforce Inc', 'Salesforce Technologies', 'Salesforce Software', 'Salesforce Group']))
+print('RESULT:', 'ALL PASS' if not fails else f'{len(fails)} FAILED: {fails}')

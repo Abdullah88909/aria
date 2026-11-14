@@ -3,8 +3,8 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <!-- Use Maven project format version 4.0.0. -->
     <modelVersion>4.0.0</modelVersion>
-    <!-- Same publisher name as the main ARIA Mule project. -->
-    <groupId>com.aria</groupId>
+    <!-- Exchange needs the Anypoint organization ID as the groupId (org "Aleya"; an ID, not a secret). Was com.aria. -->
+    <groupId>7dbb34f3-b460-4a61-98c9-63133bedd5ab</groupId>
     <!-- A different name so this JAR is never confused with the full prototype. -->
     <artifactId>aria-mule</artifactId>
     <!-- 0.7.2 fixes: fast ICP propose (own model property, reasoning off via thinking {type: "disabled"}, compact prompt, 3000 tokens, 25 s per try, no retry when the model only thought) and strict Clay record choice (only records named like the domain are scored; others give CLAY_DOMAIN_MISMATCH). -->
@@ -24,6 +24,27 @@
         <app.runtime>4.9.0</app.runtime>
         <!-- Same Mule build plugin version as the main project (already downloaded). -->
         <mule.maven.plugin.version>4.10.3</mule.maven.plugin.version>
+        <!-- CloudHub 2.0 deploy settings (CI). Non-secret defaults; the workflow can override them with -D from repo variables. -->
+        <!-- Anypoint organization / business group that owns the app (same as groupId). -->
+        <anypoint.orgId>7dbb34f3-b460-4a61-98c9-63133bedd5ab</anypoint.orgId>
+        <!-- Runtime Manager environment name. -->
+        <deploy.environment>Sandbox</deploy.environment>
+        <!-- Shared space US East (Ohio): target name from the CloudHub 2.0 region table. -->
+        <deploy.target>Cloudhub-US-East-2</deploy.target>
+        <!-- App name shown in Runtime Manager (the live app). -->
+        <deploy.appName>aria-mule-ma</deploy.appName>
+        <!-- Mule runtime version on CloudHub 2.0 (current 4.13 Edge in November 2026). -->
+        <deploy.muleVersion>4.13.2</deploy.muleVersion>
+        <!-- Release channel: EDGE or LTS. -->
+        <deploy.releaseChannel>EDGE</deploy.releaseChannel>
+        <!-- Java 17, same as mule-artifact.json. -->
+        <deploy.javaVersion>17</deploy.javaVersion>
+        <!-- One replica (demo, not high availability). -->
+        <deploy.replicas>1</deploy.replicas>
+        <!-- Smallest replica size. -->
+        <deploy.vCores>0.1</deploy.vCores>
+        <!-- Rolling keeps the old version up until the new one starts (needs room for one extra replica). -->
+        <deploy.updateStrategy>rolling</deploy.updateStrategy>
     </properties>
     <!-- How to build the app. -->
     <build>
@@ -39,6 +60,77 @@
                 <version>${mule.maven.plugin.version}</version>
                 <!-- Let it add the mule-application packaging type. -->
                 <extensions>true</extensions>
+                <!-- Deploy settings, used only by `mvn deploy -DmuleDeploy` (CI). `package` ignores them. -->
+                <configuration>
+                    <!-- Deploy to CloudHub 2.0. -->
+                    <cloudhub2Deployment>
+                        <!-- US control plane. -->
+                        <uri>https://anypoint.mulesoft.com</uri>
+                        <!-- MC = managed by Runtime Manager (required for CloudHub 2.0). -->
+                        <provider>MC</provider>
+                        <!-- Runtime Manager environment. -->
+                        <environment>${deploy.environment}</environment>
+                        <!-- Shared space region. -->
+                        <target>${deploy.target}</target>
+                        <!-- Business group that owns the app. -->
+                        <businessGroupId>${anypoint.orgId}</businessGroupId>
+                        <!-- App name in Runtime Manager. -->
+                        <applicationName>${deploy.appName}</applicationName>
+                        <!-- Mule runtime version. -->
+                        <muleVersion>${deploy.muleVersion}</muleVersion>
+                        <!-- Release channel. -->
+                        <releaseChannel>${deploy.releaseChannel}</releaseChannel>
+                        <!-- Java version. -->
+                        <javaVersion>${deploy.javaVersion}</javaVersion>
+                        <!-- Number of replicas. -->
+                        <replicas>${deploy.replicas}</replicas>
+                        <!-- Size of each replica. -->
+                        <vCores>${deploy.vCores}</vCores>
+                        <!-- Connected App login: client ID from the CI environment (never in this file). -->
+                        <connectedAppClientId>${env.ANYPOINT_CLIENT_ID}</connectedAppClientId>
+                        <!-- Connected App secret from the CI environment (never in this file). -->
+                        <connectedAppClientSecret>${env.ANYPOINT_CLIENT_SECRET}</connectedAppClientSecret>
+                        <!-- The only supported grant type. -->
+                        <connectedAppGrantType>client_credentials</connectedAppGrantType>
+                        <!-- Wait for Runtime Manager to report the app as started (false = verify). -->
+                        <skipDeploymentVerification>false</skipDeploymentVerification>
+                        <!-- Give the deploy up to 15 minutes. -->
+                        <deploymentTimeout>900000</deploymentTimeout>
+                        <!-- Non-secret app properties. Sending ANY properties replaces the whole Runtime Manager set, so every property the app needs from Runtime Manager is sent here or in secureProperties. -->
+                        <properties>
+                            <!-- API Autodiscovery client ID (environment credentials). -->
+                            <anypoint.platform.client_id>${env.ARIA_ANYPOINT_PLATFORM_CLIENT_ID}</anypoint.platform.client_id>
+                        </properties>
+                        <!-- Protected app properties (hidden in Runtime Manager). Values come only from GitHub environment secrets. -->
+                        <secureProperties>
+                            <!-- API Autodiscovery client secret. -->
+                            <anypoint.platform.client_secret>${env.ARIA_ANYPOINT_PLATFORM_CLIENT_SECRET}</anypoint.platform.client_secret>
+                            <!-- Vercel AI Gateway key. -->
+                            <ai.gateway.apiKey>${env.ARIA_AI_GATEWAY_API_KEY}</ai.gateway.apiKey>
+                            <!-- Tavily key for web_search. -->
+                            <search.apiKey>${env.ARIA_SEARCH_API_KEY}</search.apiKey>
+                            <!-- Clay Public API key. -->
+                            <clay.apiKey>${env.ARIA_CLAY_API_KEY}</clay.apiKey>
+                        </secureProperties>
+                        <!-- Deployment options. -->
+                        <deploymentSettings>
+                            <!-- How a redeploy replaces the running app. -->
+                            <updateStrategy>${deploy.updateStrategy}</updateStrategy>
+                            <!-- Single replica, so no clustering. -->
+                            <clustered>false</clustered>
+                            <!-- Ingress settings. -->
+                            <http>
+                                <!-- Incoming traffic. -->
+                                <inbound>
+                                    <!-- No last-mile TLS (the app has no TLS certificate). -->
+                                    <lastMileSecurity>false</lastMileSecurity>
+                                    <!-- Do not forward the client TLS session. -->
+                                    <forwardSslSession>false</forwardSslSession>
+                                </inbound>
+                            </http>
+                        </deploymentSettings>
+                    </cloudhub2Deployment>
+                </configuration>
             </plugin>
         </plugins>
     </build>
@@ -67,6 +159,20 @@
             <classifier>mule-plugin</classifier>
         </dependency>
     </dependencies>
+    <!-- Where `mvn deploy` publishes the app JAR: Anypoint Exchange (Maven Facade v3) for this organization. CloudHub 2.0 deploys from there. -->
+    <distributionManagement>
+        <!-- Exchange repository; login comes from the matching <server> in settings.xml (written by CI). -->
+        <repository>
+            <!-- Must match the server id in settings.xml. -->
+            <id>anypoint-exchange-v3</id>
+            <!-- Readable name. -->
+            <name>Anypoint Exchange</name>
+            <!-- Exchange Maven Facade v3 for the Aleya organization. -->
+            <url>https://maven.anypoint.mulesoft.com/api/v3/organizations/${anypoint.orgId}/maven</url>
+            <!-- Normal Maven layout. -->
+            <layout>default</layout>
+        </repository>
+    </distributionManagement>
     <!-- Where Maven downloads libraries from. -->
     <repositories>
         <!-- MuleSoft's public release repository. -->
