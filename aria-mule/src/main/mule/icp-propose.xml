@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- icp-propose.xml (0.7.0): POST /api/v1/icp/propose. The AI drafts an ICP in icp.json format from a business description. -->
+<!-- icp-propose.xml (0.7.0; 0.7.3 adds the weight safety net): POST /api/v1/icp/propose. The AI drafts an ICP in icp.json format from a business description. -->
 <!-- Mule checks the draft with the same validator as saved profiles (dw/icp-validate.dwl) and asks the AI to fix it once if it is invalid. -->
 <!-- Nothing is saved here: saving stays on PUT /api/v1/icp/profiles/{name}. -->
 <mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
@@ -122,6 +122,16 @@
                   </choice>
                   <!-- The candidate the validator reads. -->
                   <set-variable variableName="icpCandidate" value="#[vars.proposeRead.candidate]" />
+                  <!-- 0.7.3 weight safety net: weights adding up to 80-120 are rescaled to exactly 100 (see dw/icp-propose-normalize.dwl). -->
+                  <ee:transform>
+                    <!-- Save as one variable. -->
+                    <ee:variables>
+                      <!-- vars.proposeNorm becomes {candidate, normalized, originalSum}. -->
+                      <ee:set-variable variableName="proposeNorm" resource="dw/icp-propose-normalize.dwl" />
+                    </ee:variables>
+                  </ee:transform>
+                  <!-- The validator now reads the (maybe rescaled) draft. -->
+                  <set-variable variableName="icpCandidate" value="#[vars.proposeNorm.candidate]" />
                   <!-- Same validator as saved profiles (see dw/icp-validate.dwl). -->
                   <ee:transform>
                     <!-- Save as one variable. -->

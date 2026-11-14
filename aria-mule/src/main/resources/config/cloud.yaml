@@ -6,9 +6,9 @@ api: # Group the API Manager settings.
   id: "21299482" # API Instance ID from API Manager (Sandbox, ARIA Experience API v1).
 ai: # Group the AI settings used by ask.xml.
   model: "nvidia/nemotron-3.5-lightning-free" # Free model on Vercel AI Gateway; override with the ai.model property.
-  propose: # POST /api/v1/icp/propose settings (0.7.2). None are secret.
-    model: "nvidia/nemotron-3.5-lightning-free" # Gateway model for ICP drafts. Free; the gateway catalog lists an on/off reasoning toggle for it.
-    reasoning: "off" # "off" sends thinking {type: "disabled"} so the model writes the JSON instead of thinking; "on" leaves thinking out.
+  propose: # POST /api/v1/icp/propose settings (0.7.2; model re-checked in 0.7.3). None are secret.
+    model: "nvidia/nemotron-3.5-lightning-free" # Gateway model for ICP drafts. Free, and the only free model this free-tier gateway account may use (0.7.3 test: beam-free and ampersand give 403).
+    reasoning: "off" # Nemotron supports reasoning effort "none", so off works. "off" sends thinking {type: "disabled"} so the model writes the JSON instead of thinking; "on" leaves thinking out.
     maxTokens: "3000" # Output token cap per try (500-16000).
     timeoutMs: "25000" # Gateway response timeout per try, in milliseconds.
   # ai.gateway.apiKey is NOT here on purpose. Set it as a protected property in Runtime Manager.

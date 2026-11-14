@@ -1,6 +1,7 @@
 %dw 2.0
-// Settings for POST /api/v1/icp/propose (0.7.2), from properties (defaults in config/cloud.yaml).
+// Settings for POST /api/v1/icp/propose (0.7.2, checked again in 0.7.3), from properties (defaults in config/cloud.yaml).
 // model: ai.propose.model (default nvidia/nemotron-3.5-lightning-free, the same free model as ai.model).
+// 0.7.3: a free-model test kept Nemotron: reflection/beam-free and humansand/ampersand-v0.1 answer 403 on a free-tier gateway account.
 // maxTokens: ai.propose.maxTokens (default 3000; enough for one ICP once reasoning is off).
 // reasoningOff: ai.propose.reasoning "off" (default) sends thinking {type: "disabled"}; "on" leaves thinking out.
 output application/java

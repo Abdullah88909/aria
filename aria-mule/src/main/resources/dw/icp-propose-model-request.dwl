@@ -1,5 +1,5 @@
 %dw 2.0
-// Build the Vercel AI Gateway body (Anthropic Messages format) that asks the AI to draft one ICP (0.7.2: fast and short).
+// Build the Vercel AI Gateway body (Anthropic Messages format) that asks the AI to draft one ICP (0.7.2: fast and short; 0.7.3: firmer weights and bands rules).
 // - model and max_tokens come from vars.proposeConfig (ai.propose.model, ai.propose.maxTokens; see dw/icp-propose-config.dwl).
 // - Reasoning is turned off with thinking {type: "disabled"} unless ai.propose.reasoning is "on".
 //   Docs: https://vercel.com/docs/ai-gateway/models-and-providers/reasoning (Messages on/off comes from thinking.type)
@@ -38,8 +38,10 @@ var example = {
     ++ " Same layout as this example: " ++ write(example, "application/json", {indent: false})
     // Allowed criteria.
     ++ " Allowed criteria (id: type, field): employees: employee_bands, size; industry: keyword_groups, industry; revenue: money_bands, annual_revenue; funding: money_bands, total_funding_usd; region: value_list, country; tech_stack: keyword_groups, technologies; company_type: value_list, type. Use 3 to 7, each id once."
-    // Numbers.
-    ++ " Weights are whole numbers adding up to exactly 100. Points are whole numbers from 0 to the criterion's weight. Every band list has a band with min 0. Keywords and values are lower-case, up to 60 characters."
+    // Which list each criterion type uses (0.7.3: the free model put "groups" on money_bands).
+    ++ " employee_bands and money_bands criteria use \"bands\": [{min, points}] and never groups. keyword_groups criteria use \"groups\" with \"keywords\". value_list criteria use \"groups\" with \"values\". Set band numbers from the description; do not copy the example's numbers."
+    // Numbers (0.7.3: the weights rule is stated more firmly).
+    ++ " Weights are whole numbers adding up to exactly 100: add them up before you answer; 90 or 110 is wrong. Points are whole numbers from 0 to the criterion's weight. Every band list has a band with min 0. Keywords and values are lower-case, up to 60 characters."
     // Reasons, pain points, level, name.
     ++ " Every criterion has a reason (one sentence, max 300 characters). pain_points: 3 to 6 short texts. Level broad = generous points for partial fits, balanced = normal, strict = points only for close fits. name: max 60 characters; version: \"draft\". Use only facts from the description; never name real companies.",
   // The conversation so far (the request, plus a fix-it turn on retry); must be a list.

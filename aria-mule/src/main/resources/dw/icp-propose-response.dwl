@@ -15,6 +15,10 @@ var icp = vars.icpCheck.icp
   save_with: "PUT /api/v1/icp/profiles/{name} with body {\"icp\": <draft>}",
   // 1 = first draft was valid, 2 = valid after one fix.
   attempts: vars.proposeAttempt,
+  // 0.7.3: true when the AI's weights (80-120) were rescaled to add up to exactly 100.
+  weights_normalized: vars.proposeNorm.normalized default false,
+  // The AI's original weight total, shown only when the weights were rescaled.
+  (original_weight_sum: vars.proposeNorm.originalSum) if (vars.proposeNorm.normalized default false),
   // Model name the gateway reported.
   model: vars.reply.model default null,
   // Token totals for all calls.

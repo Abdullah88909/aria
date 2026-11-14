@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Offline DataWeave chain test for ARIA 0.7.2 (no network, no secrets, no keys).
+# Offline DataWeave chain test for ARIA 0.7.3 (no network, no secrets, no keys).
 # Run from the repo: python3 tests/aria-dwtest.py            (repo root found from this file)
 # Or:                python3 tests/aria-dwtest.py <repo root or old workspace folder>
 # The DataWeave CLI comes from ARIA_DW_BIN, else `dw` on PATH, else the Mac workspace toolchain.
@@ -822,4 +822,35 @@ check('0.7.2: Einstein Analytics plus the real Salesforce -> Salesforce scored',
 pk_e = pm([{"name": "Einstein Analytics", "domain": "salesforce.com"}])
 check('0.7.2: pick-match with only Einstein Analytics -> not matched, asks Clay for more once', pk_e['matched'] is False and pk_e['needMore'] is True)
 check('0.7.2: plain endings still fit (Inc, Technologies, Software, Group)', all('match_warning' not in cr([{"name": n, "domain": "salesforce.com"}]) for n in ['Salesforce Inc', 'Salesforce Technologies', 'Salesforce Software', 'Salesforce Group']))
+# ================= 0.7.3: ICP propose weight safety net (80-120 rescaled to exactly 100) =================
+def wdraft(weights):
+    # The compact example from the prompt, with new weights.
+    d = copy.deepcopy(ex)
+    for c, w in zip(d['criteria'], weights):
+        # Scale each band/group's points to the new weight (0 for a negative weight).
+        for b in (c.get('bands') or []) + (c.get('groups') or []): b['points'] = max(0, round(b['points'] * w / c['weight']))
+        c['weight'] = w
+    return d
+def wtop(d):
+    # Top points per criterion: first band/group's points (the example lists the best first).
+    return [((c.get('bands') or c.get('groups'))[0]['points']) for c in d['criteria']]
+def norm(d): return run('icp-propose-normalize.dwl', {}, {'icpCandidate': d})
+n90 = norm(wdraft([36, 32, 22]))
+check('0.7.3: weights adding up to 90 -> rescaled to 40/36/24 (sum 100), normalized true, original 90', n90['normalized'] is True and n90['originalSum'] == 90 and [c['weight'] for c in n90['candidate']['criteria']] == [40, 36, 24])
+check('0.7.3: rescaled 90 draft passes the validator and the propose check; points stay within the new weights', pcheck(n90['candidate'])['ok'] is True and all(p <= c['weight'] for c, p in zip(n90['candidate']['criteria'], wtop(n90['candidate']))))
+n110 = norm(wdraft([44, 38, 28]))
+check('0.7.3: weights adding up to 110 -> rescaled to 40/35/25 (sum 100), normalized true, original 110', n110['normalized'] is True and n110['originalSum'] == 110 and [c['weight'] for c in n110['candidate']['criteria']] == [40, 35, 25] and pcheck(n110['candidate'])['ok'] is True)
+n100 = norm(copy.deepcopy(ex))
+check('0.7.3: weights adding up to 100 -> unchanged, normalized false', n100['normalized'] is False and n100['candidate'] == ex)
+n70 = norm(wdraft([30, 20, 20]))
+check('0.7.3: weights adding up to 70 -> not rescaled, still rejected by the validator', n70['normalized'] is False and n70['originalSum'] == 70 and pcheck(n70['candidate'])['ok'] is False and any('add up to 100' in e for e in pcheck(n70['candidate'])['errors']))
+nneg = norm(wdraft([-10, 50, 50]))
+check('0.7.3: a negative weight -> not rescaled, rejected by the validator', nneg['normalized'] is False and nneg['originalSum'] is None and pcheck(nneg['candidate'])['ok'] is False)
+check('0.7.3: weights 28/28/29 (sum 85) -> whole numbers adding up to exactly 100', sum(c['weight'] for c in norm(wdraft([28, 28, 29]))['candidate']['criteria']) == 100)
+check('0.7.3: edges 80 and 120 are rescaled; 79 and 121 are not', norm(wdraft([40, 20, 20]))['normalized'] is True and norm(wdraft([40, 40, 40]))['normalized'] is True and norm(wdraft([39, 20, 20]))['normalized'] is False and norm(wdraft([41, 40, 40]))['normalized'] is False)
+nresp = run('icp-propose-response.dwl', {}, {'icpCheck': pcheck(n90['candidate']), 'proposeRequest': pr0['proposeRequest'], 'proposeAttempt': 1, 'reply': {'model': 'm1'}, 'usage': {}, 'proposeNorm': n90})
+check('0.7.3: response says weights_normalized true and original_weight_sum 90', nresp['weights_normalized'] is True and nresp['original_weight_sum'] == 90)
+check('0.7.3: response without rescale says weights_normalized false and no original_weight_sum', presp['weights_normalized'] is False and 'original_weight_sum' not in presp)
+check('0.7.3: icp-propose.xml runs the normalizer before the validator', px.index('resource="dw/icp-propose-normalize.dwl"') < px.index('resource="dw/icp-validate.dwl"') and 'value="#[vars.proposeNorm.candidate]"' in px)
+check('0.7.3: prompt states the weights rule firmly and bands vs groups per type', '90 or 110 is wrong' in preq['system'] and 'money_bands criteria use \"bands\"' in preq['system'] and 'never groups' in preq['system'])
 print('RESULT:', 'ALL PASS' if not fails else f'{len(fails)} FAILED: {fails}')
