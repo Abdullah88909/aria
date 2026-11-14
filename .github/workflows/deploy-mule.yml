@@ -202,11 +202,21 @@ jobs:
           mvn -B -q -ntp org.codehaus.mojo:versions-maven-plugin:2.18.0:set -DnewVersion="${base}-ci.${GITHUB_RUN_NUMBER}" -DgenerateBackupPoms=false
           # Show the version (not secret).
           echo "Deploying version ${base}-ci.${GITHUB_RUN_NUMBER}"
-      # Package, publish to Exchange, then deploy to CloudHub 2.0 and wait until it is started.
-      - name: Publish to Exchange and deploy
+      # Step A: build and upload the JAR to Exchange (no -DmuleDeploy, so the plugin publishes instead of deploying).
+      - name: Publish to Exchange
         # Inside the app folder.
         working-directory: aria-mule
-        # Only non-secret -D flags; secrets come from env through pom.xml.
+        # Uses the <pom version>-ci.<run number> set above; the Exchange login comes from settings.xml.
+        run: |
+          # Stop on any error (no tracing).
+          set -euo pipefail
+          # Build and publish.
+          mvn -B -ntp deploy
+      # Step B: redeploy the app in CloudHub 2.0 from that Exchange version and wait until it is started.
+      - name: Deploy to CloudHub 2.0
+        # Inside the app folder.
+        working-directory: aria-mule
+        # Same pom version as step A (still <pom version>-ci.<run number>); with -DmuleDeploy the plugin only deploys and does not upload again (run 1 showed no upload).
         run: |
           # Stop on any error (no tracing).
           set -euo pipefail
@@ -216,5 +226,5 @@ jobs:
           if [ -n "${DEPLOY_APP_NAME:-}" ]; then extra+=("-Ddeploy.appName=${DEPLOY_APP_NAME}"); fi
           # Mule version override.
           if [ -n "${DEPLOY_MULE_VERSION:-}" ]; then extra+=("-Ddeploy.muleVersion=${DEPLOY_MULE_VERSION}"); fi
-          # Build, publish and deploy.
+          # Deploy (secrets reach pom.xml only through env).
           mvn -B -ntp deploy -DmuleDeploy "${extra[@]}"
