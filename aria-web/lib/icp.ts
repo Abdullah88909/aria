@@ -449,7 +449,12 @@ export function proposalToIcp(p: Proposal, version = makeVersion()): Icp {
   const typeList = types.length ? types : COMPANY_TYPE_VALUES;
 
   const size = orderedRange(p.minEmployees, p.maxEmployees);
-  const rev = orderedRange(p.minRevenueUsd, p.maxRevenueUsd);
+  const revRaw = orderedRange(p.minRevenueUsd, p.maxRevenueUsd);
+  // Keep revenue consistent with size: a profile for small companies (a size ceiling) with "revenue $1M and up" would give
+  // a $10B giant full revenue points. So when size has a ceiling and revenue has none, cap revenue at what that many people
+  // could plausibly bring in (a generous $500k per employee, rounded up to the next ladder step).
+  const impliedRevMax = size.max != null && revRaw.max == null ? (REVENUE_CUTS.find((c) => c >= size.max! * 500_000 && c > revRaw.min) ?? null) : null;
+  const rev = { min: revRaw.min, max: revRaw.max ?? impliedRevMax };
   const fund = orderedRange(p.minFundingUsd ?? 0, p.maxFundingUsd);
 
   const criteria: Criterion[] = [
