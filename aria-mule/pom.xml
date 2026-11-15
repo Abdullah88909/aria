@@ -127,6 +127,8 @@
                             <updateStrategy>${deploy.updateStrategy}</updateStrategy>
                             <!-- Single replica, so no clustering. -->
                             <clustered>false</clustered>
+                            <!-- 0.9.3: Object Store v2, so saved profiles, the watchlist and alerts survive deploys (without it CloudHub 2.0 keeps "persistent" stores on the replica's disk, which every deploy replaces). -->
+                            <persistentObjectStore>true</persistentObjectStore>
                             <!-- Ingress settings. -->
                             <http>
                                 <!-- Incoming traffic. -->
