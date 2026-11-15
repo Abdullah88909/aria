@@ -11,6 +11,11 @@ ai: # Group the AI settings used by ask.xml.
     reasoning: "off" # Nemotron supports reasoning effort "none", so off works. "off" sends thinking {type: "disabled"} so the model writes the JSON instead of thinking; "on" leaves thinking out.
     maxTokens: "3000" # Output token cap per try (500-16000).
     timeoutMs: "25000" # Gateway response timeout per try, in milliseconds.
+  outreach: # 0.8.0 Engage settings (model routing: this task can use a different model than chat or ICP drafting). None are secret.
+    model: "nvidia/nemotron-3.5-lightning-free" # Free model for outreach drafts.
+    reasoning: "off" # Write the JSON directly instead of thinking first.
+    maxTokens: "1500" # Output token cap per try.
+    timeoutMs: "30000" # Gateway response timeout per try, in milliseconds.
   # ai.gateway.apiKey is NOT here on purpose. Set it as a protected property in Runtime Manager.
 # search.apiKey (the Tavily key for web_search) is NOT here on purpose either. Set it as a protected property in Runtime Manager.
 discover: # Company discovery settings (0.7.0, discover.xml). None of these are secret.
@@ -24,3 +29,9 @@ clay: # Clay budget settings for discover (the key itself is NOT here).
   lookup: # Single-company lookups (company_research, icp_score, buying_signals).
     extraResults: "9" # 0.7.1: when Clay's first record is not a clear match (for example a sub-brand), ask for this many more (1-20; each uses Clay quota).
 # clay.apiKey (Clay Public API key for company_research) is NOT here on purpose. Set it as a protected property in Runtime Manager; without it the tool is simply switched off.
+mcp: # 0.8.0 MCP server (mcp.xml). None of these are secret.
+  serverVersion: "0.8.0" # The version agents see in the MCP initialize reply.
+sf: # 0.8.0 Salesforce (crm.xml). "not-configured" = Salesforce sync is off. Real values are set in Runtime Manager / CI, never here.
+  clientId: "not-configured" # Connected App consumer key. Must never be blank: the connector refuses to start with a blank id.
+  tokenUrl: "https://login.salesforce.com/services/oauth2/token" # Replace with https://<your-domain>.my.salesforce.com/services/oauth2/token
+  clientSecret: "not-configured" # Placeholder only; the real secret is a PROTECTED property in Runtime Manager.

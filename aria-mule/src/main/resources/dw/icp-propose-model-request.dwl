@@ -43,6 +43,8 @@ var example = {
     // Numbers (0.7.3: the weights rule is stated more firmly).
     ++ " Weights are whole numbers adding up to exactly 100: add them up before you answer; 90 or 110 is wrong. Points are whole numbers from 0 to the criterion's weight. Every band list has a band with min 0. Keywords and values are lower-case, up to 60 characters."
     // Reasons, pain points, level, name.
+    // 0.7.6: always an industry criterion, graded bands in the right direction, so scores spread between companies.
+    ++ " Always include the industry criterion. Include revenue or funding unless the description says money does not matter. Give employee_bands and money_bands 3 or 4 bands, with the MOST points on the size the seller fits best (for most B2B sellers bigger companies get more points; only give small companies more points when the description says it sells to small businesses). Never give one band full points for everyone (min 0 with all the points)."
     ++ " Every criterion has a reason (one sentence, max 300 characters). pain_points: 3 to 6 short texts. Level broad = generous points for partial fits, balanced = normal, strict = points only for close fits. name: max 60 characters; version: \"draft\". Use only facts from the description; never name real companies.",
   // The conversation so far (the request, plus a fix-it turn on retry); must be a list.
   messages: if (vars.proposeMessages is Array) vars.proposeMessages else []

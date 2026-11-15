@@ -37,12 +37,28 @@ var industryKeywords = ((topGroup(criterion("industry")).keywords) default []) m
 var industries = ((flatten(industryKeywords map ((k) -> industryMap[k] default []))) distinctBy ((x) -> x)) filter ((x, i) -> i < 10)
 // Keywords with no known Clay industry name.
 var unmapped = industryKeywords filter ((k) -> industryMap[k] == null)
-// Country values: the request's regions, else the best-fit region group of the ICP.
-var rawCountries = if (f.regions is Array) f.regions else ((topGroup(criterion("region")).values) default [])
+// 0.7.6: region keys the web app sends (for example "north_america") -> the country names inside that region.
+var regionKeys = {
+  // US and Canada.
+  "north_america": ["united states", "canada"],
+  // UK and Ireland.
+  "uk_ireland": ["united kingdom", "ireland"],
+  // European Union members.
+  "eu": ["austria", "belgium", "bulgaria", "croatia", "cyprus", "czechia", "denmark", "estonia", "finland", "france", "germany", "greece", "hungary", "italy", "latvia", "lithuania", "luxembourg", "malta", "netherlands", "poland", "portugal", "romania", "slovakia", "slovenia", "spain", "sweden"],
+  // Asia-Pacific.
+  "apac": ["australia", "new zealand", "japan", "singapore", "india", "south korea", "hong kong", "china", "taiwan", "indonesia", "malaysia", "philippines", "thailand", "vietnam"],
+  // Latin America.
+  "latam": ["brazil", "mexico", "argentina", "chile", "colombia", "peru"],
+  // Middle East and Africa.
+  "mea": ["united arab emirates", "saudi arabia", "israel", "south africa", "egypt", "nigeria", "kenya", "qatar", "turkey"]
+}
+// Country values: the request's regions (region keys expanded to countries), else the best-fit region group of the ICP.
+var rawCountries = if (f.regions is Array) flatten(f.regions map ((r) -> regionKeys[lower(trim(r as String))] default [r])) else ((topGroup(criterion("region")).values) default [])
 // Clay country names (mapped, title-cased, safe, max 30).
 var countries = ((rawCountries map ((v) -> do { var k = lower(trim(v as String)) --- safe(countryMap[k] default titleCase(k)) })) filter ((x) -> not isEmpty(x)) distinctBy ((x) -> x)) filter ((x, i) -> i < 30)
-// Best-fit employee band minimum from the ICP (the band with the most points).
-var icpMinEmployees = (((criterion("employees").bands default []) orderBy ((b) -> -((b.points default 0) as Number)))[0].min) default 0
+// 0.7.6: the smallest employee band that still earns points, so part-fit companies are found too and scores can differ.
+// (Before, the query used the full-points band, so every company found got full size points: a flat score.)
+var icpMinEmployees = (((((criterion("employees").bands default []) filter ((b) -> (b is Object) and (b.min is Number) and ((b.points default 0) as Number) > 0)) orderBy ((b) -> b.min as Number))[0].min) default 0)
 // Smallest employee count: the request's min_employees, else the ICP's.
 var minEmployees = (f.min_employees default icpMinEmployees) as Number
 // The query parts.

@@ -16,11 +16,16 @@
     <!-- Accept any path; the choice below decides what is allowed. -->
     <http:listener config-ref="ARIA_Cloud_HTTP" path="/*">
       <!-- Normal reply: the status a flow chose, or 200. -->
-      <http:response statusCode="#[vars.httpStatus default 200]" />
+      <http:response statusCode="#[vars.httpStatus default 200]">
+        <!-- Extra reply headers a flow chose, else none. -->
+        <http:headers>#[vars.httpHeaders default {}]</http:headers>
+      </http:response>
       <!-- Failure reply: the status and safe JSON body a flow prepared. -->
       <http:error-response statusCode="#[vars.httpStatus default 500]">
         <!-- Send the prepared payload, never Mule's raw error text. -->
         <http:body>#[payload]</http:body>
+        <!-- Extra reply headers a flow chose, else none. -->
+        <http:headers>#[vars.httpHeaders default {}]</http:headers>
       </http:error-response>
     </http:listener>
     <!-- Pick a flow by HTTP method and path. -->
@@ -64,6 +69,21 @@
       <when expression="#[attributes.method == 'POST' and attributes.requestPath == '/api/v1/companies/discover']">
         <!-- Run the discover flow (discover.xml). -->
         <flow-ref name="aria-discover-http" />
+      </when>
+      <!-- POST /api/v1/outreach/draft (0.8.0 Engage): a grounded cold email for one company, checked by the DataWeave guardrail (outreach.xml). -->
+      <when expression="#[attributes.method == 'POST' and attributes.requestPath == '/api/v1/outreach/draft']">
+        <!-- Run the outreach flow (outreach.xml). -->
+        <flow-ref name="aria-outreach-draft-http" />
+      </when>
+      <!-- GET /api/v1/crm/status (0.8.0 Sync): is Salesforce connected? (crm.xml). -->
+      <when expression="#[attributes.method == 'GET' and attributes.requestPath == '/api/v1/crm/status']">
+        <!-- Run the status flow (crm.xml). -->
+        <flow-ref name="aria-crm-status-http" />
+      </when>
+      <!-- POST /api/v1/crm/sync (0.8.0 Sync): write one account's verdict and the approved email to Salesforce (crm.xml). -->
+      <when expression="#[attributes.method == 'POST' and attributes.requestPath == '/api/v1/crm/sync']">
+        <!-- Run the sync flow (crm.xml). -->
+        <flow-ref name="aria-crm-sync-http" />
       </when>
       <!-- Anything else does not exist. -->
       <otherwise>

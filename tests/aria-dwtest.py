@@ -337,7 +337,8 @@ S = {x['signal']: x for x in sg['signals']}
 check('B: six signals in fixed order with all fields', [x['signal'] for x in sg['signals']] == ['funding', 'hiring_surge', 'tech_gaps', 'website_traffic', 'news_mentions', 'headcount_growth'] and all(sorted(x) == ['as_of', 'evidence', 'rule', 'signal', 'source_url', 'status', 'strength'] for x in sg['signals'] if x['signal'] != 'tech_gaps') and sorted([x for x in sg['signals'] if x['signal'] == 'tech_gaps'][0]) == ['as_of', 'evidence', 'rule', 'signal', 'source_url', 'status', 'strength', 'vendors'])
 check('B: Stripe funding: recent tender offer -> detected 3 with date + url', S['funding']['status'] == 'detected' and S['funding']['strength'] == 3 and S['funding']['as_of'] == time.strftime('%Y-%m-%d', time.gmtime(NOW - 50 * 86400)) and 'cnbc.com/2026' in S['funding']['source_url'])
 check('B: Stripe hiring: 2 Stripe pages (Adyen ignored) -> detected 2', S['hiring_surge']['status'] == 'detected' and S['hiring_surge']['strength'] == 2 and S['hiring_surge']['source_url'] == 'https://stripe.com/jobs/search')
-check('B: Stripe tech: Salesforce (own docs) + NetSuite (Stripe job post) -> 2, each vendor with its URL', S['tech_gaps']['status'] == 'detected' and S['tech_gaps']['strength'] == 2 and S['tech_gaps']['vendors'] == [{'vendor': 'Salesforce', 'url': 'https://docs.stripe.com/connectors/salesforce-platform', 'via': 'own site'}, {'vendor': 'NetSuite', 'url': 'https://boards.greenhouse.io/stripe/jobs/6123456', 'via': 'job posting'}])
+# 0.7.6: Stripe's own /connectors/ page lists tools it connects to, so Salesforce now comes from the Stripe job post instead.
+check('B: Stripe tech: Salesforce + NetSuite (Stripe job post; own connectors page ignored) -> 2, each vendor with its URL', S['tech_gaps']['status'] == 'detected' and S['tech_gaps']['strength'] == 2 and S['tech_gaps']['vendors'] == [{'vendor': 'Salesforce', 'url': 'https://boards.greenhouse.io/stripe/jobs/6123456', 'via': 'job posting'}, {'vendor': 'NetSuite', 'url': 'https://boards.greenhouse.io/stripe/jobs/6123456', 'via': 'job posting'}])
 check('3: ramisun-style consultant page, vendor partner page and unrelated page rejected', 'ServiceNow' not in S['tech_gaps']['evidence'] and 'Oracle' not in S['tech_gaps']['evidence'] and 'Workday' not in S['tech_gaps']['evidence'])
 check('B: Stripe news: 3 dated in 90 days (200-day-old and undated ignored) -> 2', S['news_mentions']['status'] == 'detected' and S['news_mentions']['strength'] == 2 and S['news_mentions']['evidence'].startswith('3 article') and S['news_mentions']['source_url'] == 'https://techcrunch.com/2026/10/30/stripe-stablecoin')
 check('B: website_traffic always not_available with a reason', S['website_traffic']['status'] == 'not_available' and S['website_traffic']['strength'] == 0 and 'traffic' in S['website_traffic']['evidence'])
@@ -566,7 +567,7 @@ check('discover validate: profileId lower-cased, limit default 10, filters tidie
 check('discover validate: no filters -> all null', dv({'profileId': 'default', 'limit': 3})['filters'] == {'regions': None, 'min_employees': None, 'tiers': None, 'exclude_domains': None})
 check('discover validate: limit 26 / 0 / 2.5 / "5", tool max 5 -> 6, bad filters, missing profileId -> 400', all(r['ok'] is False for r in [dv({'profileId': 'a1', 'limit': 26}), dv({'profileId': 'a1', 'limit': 0}), dv({'profileId': 'a1', 'limit': 2.5}), dv({'profileId': 'a1', 'limit': '5'}), dv({'profileId': 'a1', 'limit': 6}, 5), dv({'profileId': 'a1', 'filters': []}), dv({'profileId': 'a1', 'filters': {'regions': 'US'}}), dv({'profileId': 'a1', 'filters': {'min_employees': -1}}), dv({'profileId': 'a1', 'filters': {'tiers': ['GOLD']}}), dv({'profileId': 'a1', 'filters': {'exclude_domains': ['not a domain']}}), dv({'limit': 5}), dv(['x'])]))
 q0 = run('discover-clay-query.dwl', {}, {'icp': ICP, 'discoverRequest': dv({'profileId': 'default'})})
-check('discover clay query (default ICP): Clay industry names, HQ countries, employees >= 1000 from the top band', q0['query'].startswith('select from companies where (industry = "Financial Services" or ') and 'industry = "Banking"' in q0['query'] and 'locations.any(is_headquarters = true and (country_name = "United States"' in q0['query'] and q0['query'].endswith('estimated_employee_count >= 1000') and q0['used']['min_employees'] == 1000)
+check('discover clay query (default ICP): Clay industry names, HQ countries, employees >= 200 from the smallest band with points (0.7.6)', q0['query'].startswith('select from companies where (industry = "Financial Services" or ') and 'industry = "Banking"' in q0['query'] and 'locations.any(is_headquarters = true and (country_name = "United States"' in q0['query'] and q0['query'].endswith('estimated_employee_count >= 200') and q0['used']['min_employees'] == 200)
 check('discover clay query: caps 10 industries / 30 countries, US aliases collapse to one', len(q0['used']['industries']) == 10 and len(q0['used']['countries']) <= 30 and q0['used']['countries'].count('United States') == 1)
 q1 = run('discover-clay-query.dwl', {}, {'icp': ICP, 'discoverRequest': dv({'profileId': 'default', 'filters': {'regions': ['uk', 'germany', 'Fr"ance) or (1=1'], 'min_employees': 250}})})
 check('discover clay query: regions + min_employees from filters override the ICP; quotes/= stripped', q1['used']['countries'] == ['United Kingdom', 'Germany', 'France) Or (11'] and '"' not in ''.join(q1['used']['countries']) and q1['query'].endswith('estimated_employee_count >= 250'))
@@ -860,4 +861,72 @@ check('0.7.3: response says weights_normalized true and original_weight_sum 90',
 check('0.7.3: response without rescale says weights_normalized false and no original_weight_sum', presp['weights_normalized'] is False and 'original_weight_sum' not in presp)
 check('0.7.3: icp-propose.xml runs the normalizer before the validator', px.index('resource="dw/icp-propose-normalize.dwl"') < px.index('resource="dw/icp-validate.dwl"') and 'value="#[vars.proposeNorm.candidate]"' in px)
 check('0.7.3: prompt states the weights rule firmly and bands vs groups per type', '90 or 110 is wrong' in preq['system'] and 'money_bands criteria use \"bands\"' in preq['system'] and 'never groups' in preq['system'])
+# ================= 0.7.6: scoring spread and honesty =================
+# Region keys from the web app ("north_america", "eu") become real Clay country names, not "Northamerica".
+q76 = run('discover-clay-query.dwl', {}, {'icp': ICP, 'discoverRequest': dv({'profileId': 'default', 'filters': {'regions': ['north_america', 'uk_ireland', 'Germany']}})})
+check('0.7.6: region keys expand to countries; plain country names still work', q76['used']['countries'] == ['United States', 'Canada', 'United Kingdom', 'Ireland', 'Germany'] and 'Northamerica' not in q76['query'])
+# A criterion with weight 0 is "not weighted", not missing data; data_coverage reports how much of the weight had data.
+icp0 = copy.deepcopy(ICP); icp0['criteria'][2]['weight'] = 0; icp0['criteria'][1]['weight'] = 45
+s0 = run('icp-score.dwl', {'found': True, 'size': '10,001+', 'industry': 'Banking', 'country': 'United States'}, {'icp': icp0})
+check('0.7.6: weight-0 revenue not listed as missing; tech missing -> data_coverage 90', 'revenue' not in s0['missing_data'] and s0['missing_data'] == ['tech_stack'] and s0['data_coverage'] == 90)
+check('0.7.6: sparse profile -> data_coverage 0', run('icp-score.dwl', {'found': True}, {'icp': ICP})['data_coverage'] == 0)
+# Own partner / integration / marketplace pages never count as tech the company uses (Snowflake partners page false positive).
+t_pp = tech_sig([{"title": "Snowflake Partner Network | Snowflake", "url": "https://www.snowflake.com/en/partners/", "content": "Partners include Salesforce, SAP, Oracle and Workday ...", "score": 0.9}, {"title": "Integrations", "url": "https://snowflake.com/integrations?x=1", "content": "ServiceNow connector", "score": 0.5}], acx(lookupDomain='snowflake.com', profile=dict(rT2, name='Snowflake')), 'snowflake.com')
+check('0.7.6: own partners and integrations pages -> tech_gaps not detected', t_pp['status'] == 'not_detected' and t_pp['vendors'] == [])
+# AI drafts must have an industry criterion.
+ni = copy.deepcopy(rd['candidate']); ni['criteria'] = [c for c in ni['criteria'] if c['id'] != 'industry']; tot = sum(c['weight'] for c in ni['criteria']); ni['criteria'][0]['weight'] += 100 - tot
+for b in ni['criteria'][0].get('bands', []): b['points'] = min(b['points'], ni['criteria'][0]['weight'])
+bad_ni = pcheck(ni)
+check('0.7.6: AI draft without an industry criterion -> not ok, asks for it', bad_ni['ok'] is False and any('industry criterion' in e for e in bad_ni['errors']))
+check('0.7.6: prompt asks for an industry criterion and graded bands', 'Always include the industry criterion' in preq['system'] and '3 or 4 bands' in preq['system'])
+
+# ================= 0.8.0: Engage (grounded outreach) and MCP =================
+BRIEF = {"domain": "stripe.com", "company": "Stripe", "verdict": {"label": "Great fit, reach out now", "fit": "strong", "timing": "hot"},
+  "fit": {"score": 86, "tier": "A", "breakdown": [{"criterion": "employees", "label": "Employees", "value": "5,001-10,000", "points": 25, "max": 25},
+                                                  {"criterion": "revenue", "label": "Revenue", "value": None, "points": 0, "max": 15},
+                                                  {"criterion": "industry", "label": "Industry", "value": "Financial Services", "points": 20, "max": 20}]},
+  "signals": [{"signal": "funding", "status": "detected", "strength": 3, "evidence": "Stripe raises $694M in tender offer (TechCrunch)", "source_url": "https://techcrunch.com/x", "as_of": "2026-10-02"},
+              {"signal": "hiring_surge", "status": "detected", "strength": 2, "evidence": "2 hiring pages mention RevOps roles", "source_url": "https://stripe.com/jobs", "as_of": None},
+              {"signal": "website_traffic", "status": "not_available", "strength": 0}]}
+OICP = {"name": "Mid-market fintech", "pain_points": ["Manual lead research eats SDR time", "CRM data goes stale"]}
+ev = run('outreach-evidence.dwl', {}, {'brief': BRIEF, 'icp': OICP})
+check('0.8.0 outreach evidence: S1,S2 signals, F1,F2 facts (revenue had no points), P1,P2 pains', [e['id'] for e in ev] == ['S1', 'S2', 'F1', 'F2', 'P1', 'P2'] and ev[0]['source_url'] == 'https://techcrunch.com/x' and ev[2]['text'] == 'Employees: 5,001-10,000')
+ORQ = {'domain': 'stripe.com', 'seller': 'We sell ARIA, an account-intelligence tool. 15-minute demo.', 'tone': 'concise', 'persona': None}
+def ock(draft): return run('outreach-check.dwl', {}, {'reply': {'text': draft if isinstance(draft, str) else json.dumps(draft)}, 'outreachEvidence': ev, 'outreachRequest': ORQ})
+good_body = "Hi {{first_name}},\n\nCongrats on the $694M tender offer. Growing teams like yours often find that manual lead research eats SDR time and CRM data goes stale fast. ARIA scores every account against your ideal customer profile, checks dated buying signals with sources, and drafts outreach your reps approve before anything is sent. Would a 15-minute call next week be useful to see it on a few of your target accounts? Happy to keep it short and specific to your RevOps hiring plans.\n\n{{sender_name}}"
+good = {"subject": "Stripe's tender offer and RevOps hiring", "body": good_body, "claims": [{"text": "Stripe raised $694M in a tender offer", "evidence": ["S1"]}, {"text": "Stripe is hiring RevOps roles", "evidence": ["S2"]}], "roles_to_target": [{"role": "VP of Revenue Operations", "why": "Owns CRM data quality", "evidence": ["P2", "S2"]}]}
+g = ock("Here you go:\n```json\n" + json.dumps(good) + "\n```")
+check('0.8.0 outreach check: grounded draft in a code fence passes all checks', g['ok'] is True and all(g['checks'].values()) and g['roles_to_target'][0]['role'] == 'VP of Revenue Operations')
+bad = dict(good, body=good_body.replace('$694M tender offer', '$900M Series H'))
+b1 = ock(bad)
+check('0.8.0 outreach check: invented number 900 is caught', b1['ok'] is False and b1['checks']['no_invented_numbers'] is False and any('900' in e for e in b1['errors']))
+b2 = ock(dict(good, claims=[{"text": "Stripe is moving to Salesforce", "evidence": ["S9"]}]))
+check('0.8.0 outreach check: a claim citing an unknown evidence id is caught', b2['ok'] is False and b2['checks']['every_claim_cited'] is False)
+b3 = ock(dict(good, body=good_body.replace('{{first_name}}', '[First Name]')))
+check('0.8.0 outreach check: [First Name] placeholder is caught', b3['ok'] is False and b3['checks']['no_unfilled_placeholders'] is False)
+check('0.8.0 outreach check: non-JSON answer is caught', ock('Sure! Here is an email...')['ok'] is False)
+check('0.8.0 outreach check: too-short body is caught', ock(dict(good, body='Hi {{first_name}}, quick chat?'))['checks']['length_ok'] is False)
+ov = run('outreach-validate.dwl', {'domain': 'https://www.Stripe.com/pricing', 'tone': 'Warm'}, {})
+check('0.8.0 outreach validate: tidies domain, tone lower-cased', ov['ok'] is True and ov['domain'] == 'stripe.com' and ov['tone'] == 'warm')
+check('0.8.0 outreach validate: bad tone / bad domain rejected', run('outreach-validate.dwl', {'domain': 'stripe.com', 'tone': 'salesy'}, {})['ok'] is False and run('outreach-validate.dwl', {'domain': 'nope'}, {})['ok'] is False)
+oreq = run('outreach-model-request.dwl', {}, {'outreachRequest': dict(ORQ), 'brief': BRIEF, 'outreachEvidence': ev, 'icp': OICP, 'outreachConfig': {'model': 'm', 'maxTokens': 1500, 'reasoningOff': True}})
+check('0.8.0 outreach request: evidence ids in prompt, URLs kept out, thinking disabled', '"S1"' in oreq['messages'][0]['content'] and 'techcrunch' not in oreq['messages'][0]['content'] and oreq['thinking'] == {'type': 'disabled'})
+# account brief verdict rules match aria-web lib/verdict.ts.
+def brief(score, tier, sigs, clay_error=None):
+    return run('account-brief.dwl', {}, {'briefFit': {'domain': 'x.com', 'score': score, 'tier': tier}, 'briefTiming': {'signals': sigs, **({'clay_error': clay_error} if clay_error else {})}})['verdict']
+HOT = [{'signal': 'funding', 'status': 'detected', 'strength': 3}]
+WEAK = [{'signal': 'news_mentions', 'status': 'detected', 'strength': 1}, {'signal': 'funding', 'status': 'not_detected', 'strength': 0}]
+UNK = [{'signal': 'headcount_growth', 'status': 'not_available', 'strength': 0}, {'signal': 'funding', 'status': 'not_detected', 'strength': 0}]
+check('0.8.0 brief verdict: A + hot -> Great fit, reach out now', brief(86, 'A', HOT)['label'] == 'Great fit, reach out now')
+check('0.8.0 brief verdict: A + one weak signal -> Great fit, wait', brief(86, 'A', WEAK)['label'] == 'Great fit, wait')
+check('0.8.0 brief verdict: A + nothing detected but unknowns -> timing unknown', brief(86, 'A', UNK)['label'] == 'Great fit, timing unknown')
+check('0.8.0 brief verdict: B + hot -> Low priority; D + hot -> Weak fit, hot signals; no score -> Cannot score', brief(70, 'B', HOT)['label'] == 'Low priority' and brief(20, 'D', HOT)['label'] == 'Weak fit, hot signals' and brief(None, None, HOT)['label'] == "Can't score")
+# MCP: calls are shaped for the shared gatekeeper.
+mc = run('mcp-tool-call.dwl', {'profileId': 'fintech', 'limit': 3}, {'mcpTool': 'discover_companies'})
+check('0.8.0 mcp tool call: discover profileId becomes profile; account_brief checked as icp_score', mc['toolCalls'][0]['input']['profile'] == 'fintech' and run('mcp-tool-call.dwl', {'domain': 'stripe.com'}, {'mcpTool': 'account_brief'})['toolCalls'][0]['name'] == 'icp_score')
+vmc = run('validate-tool-calls.dwl', {}, {'reply': run('mcp-tool-call.dwl', {'domain': 'HTTPS://www.Stripe.com/x'}, {'mcpTool': 'account_brief'}), 'clayEnabled': True})
+check('0.8.0 mcp tool call passes the same gatekeeper: domain tidied', vmc['ok'] is True and vmc['calls'][0]['query'] == 'stripe.com')
+cr_ = run('mcp-caller-creds.dwl', {'sessionId': 's1', 'additionalProperties': {'Client_ID': ['abc'], 'client_secret': ['xyz']}}, {})
+check('0.8.0 mcp caller creds: headers read case-insensitively, present true', cr_ == {'sessionId': 's1', 'clientId': 'abc', 'clientSecret': 'xyz', 'present': True})
+check('0.8.0 mcp caller creds: no headers -> present false', run('mcp-caller-creds.dwl', {'sessionId': 's1', 'additionalProperties': {}}, {})['present'] is False)
 print('RESULT:', 'ALL PASS' if not fails else f'{len(fails)} FAILED: {fails}')

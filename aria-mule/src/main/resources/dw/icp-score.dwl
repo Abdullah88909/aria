@@ -54,8 +54,10 @@ fun scoreOne(c) = do {
   // Common start of every breakdown row.
   var base = {criterion: c.id default "unknown", label: c.label default c.id, max: weight}
   ---
+  // 0.7.6: a criterion with weight 0 cannot give points, so it is shown as "not weighted", never as missing data.
+  if (weight <= 0) base ++ {value: raw, points: 0, reason: "Not weighted in this profile (0 points possible).", missing: false}
   // Money criterion with no main value but a fallback value: score the fallback with its own bands.
-  if ((c."type" == "money_bands") and (not present(raw)) and present(fallbackRaw) and (money(fallbackRaw) != null)) do {
+  else if ((c."type" == "money_bands") and (not present(raw)) and present(fallbackRaw) and (money(fallbackRaw) != null)) do {
     // The band reached by the fallback amount.
     var b = bandFor(money(fallbackRaw), c.fallbackBands)
     ---
@@ -112,6 +114,8 @@ var rows = criteria map ((c) -> scoreOne(c))
 var totalWeight = sum(criteria map ((c) -> if (c.weight is Number) c.weight else 0))
 // Points earned.
 var earned = sum(rows map ((r) -> r.points))
+// 0.7.6: weight of the criteria that had usable data (missing ones count as unknown, not as a real 0).
+var knownWeight = sum(criteria map ((c, i) -> if ((c.weight is Number) and not rows[i].missing) c.weight else 0))
 // Score out of 100 as a whole number (exact when the weights add up to 100).
 var score = if (totalWeight > 0) round(earned * 100 / totalWeight) else 0
 // Tier cut-offs from the settings, highest first; default A 80, B 60, C 40, D 0.
@@ -124,6 +128,8 @@ var tiers = (if (icp.tiers is Array) icp.tiers else [{tier: "A", min: 80}, {tier
   tier: ((tiers filter ((t) -> score >= (t.min default 0)))[0].tier) default "D",
   // One row per criterion, without the internal "missing" flag.
   breakdown: rows map ((r) -> r - "missing"),
+  // 0.7.6: how much of the score had real data, 0-100 (100 = nothing unknown); low coverage means the score is a floor, not a verdict.
+  data_coverage: if (totalWeight > 0) round(knownWeight * 100 / totalWeight) else 0,
   // Criteria with no usable data (scored 0, never guessed).
   missing_data: (rows filter ((r) -> r.missing)) map ((r) -> r.criterion),
   // Which ICP version produced this score.

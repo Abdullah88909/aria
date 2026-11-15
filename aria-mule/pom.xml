@@ -14,7 +14,7 @@
     <!-- 0.7.1 fixes: Clay record choice (registrable domain; name equals or starts with the domain root; never sub-brands; up to 10 lookup results when unclear), robust ICP draft JSON extraction (fences, prose, JSON strings, thinking fallback, max_tokens 8000, safe WARN shape log), and a hardened discover reply (all logic in dw files, null-safe, tolerant Clay reply reader, step breadcrumbs, safe error detail log). -->
     <!-- 0.7.0 adds POST /api/v1/icp/propose (AI-drafted ICP, validated, not saved), POST /api/v1/companies/discover and the discover_companies tool (Clay company search, ICP score + signals, ranked, 1-hour cache, Clay budget guard), and finishes the 0.6.1 fixes (no sub-brand matches, no funding from IPO/market headlines, tech_gaps only from pages about the company). -->
     <!-- 0.6.0 adds module 2, Buying Signals (POST /api/v1/signals, buying_signals tool), custom ICP profiles per business (inline icp, saved profiles), and an exact domain match in the shared Clay lookup. 0.5.0 added the ICP Scorer; 0.3.x added company_research; 0.2.x added web_search and the agent loop. -->
-    <version>0.7.5</version>
+    <version>0.8.0</version>
     <!-- Build a deployable Mule application JAR. -->
     <packaging>mule-application</packaging>
     <!-- Readable name shown by tools. -->
@@ -24,7 +24,7 @@
         <!-- Read files as UTF-8. -->
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <!-- Same Mule baseline as the main project. -->
-        <app.runtime>4.9.0</app.runtime>
+        <app.runtime>4.9.6</app.runtime>
         <!-- Same Mule build plugin version as the main project (already downloaded). -->
         <mule.maven.plugin.version>4.10.3</mule.maven.plugin.version>
         <!-- CloudHub 2.0 deploy settings (CI). Non-secret defaults; the workflow can override them with -D from repo variables. -->
@@ -103,6 +103,10 @@
                         <properties>
                             <!-- API Autodiscovery client ID (environment credentials). -->
                             <anypoint.platform.client_id>${env.ARIA_ANYPOINT_PLATFORM_CLIENT_ID}</anypoint.platform.client_id>
+                            <!-- 0.8.0 Salesforce Connected App consumer key (optional; empty = Salesforce sync off). -->
+                            <sf.clientId>${env.ARIA_SF_CLIENT_ID}</sf.clientId>
+                            <!-- 0.8.0 Salesforce token URL, e.g. https://yourdomain.my.salesforce.com/services/oauth2/token (optional). -->
+                            <sf.tokenUrl>${env.ARIA_SF_TOKEN_URL}</sf.tokenUrl>
                         </properties>
                         <!-- Protected app properties (hidden in Runtime Manager). Values come only from GitHub environment secrets. -->
                         <secureProperties>
@@ -114,6 +118,8 @@
                             <search.apiKey>${env.ARIA_SEARCH_API_KEY}</search.apiKey>
                             <!-- Clay Public API key. -->
                             <clay.apiKey>${env.ARIA_CLAY_API_KEY}</clay.apiKey>
+                            <!-- 0.8.0 Salesforce Connected App consumer secret (optional). -->
+                            <sf.clientSecret>${env.ARIA_SF_CLIENT_SECRET}</sf.clientSecret>
                         </secureProperties>
                         <!-- Deployment options. -->
                         <deploymentSettings>
@@ -158,6 +164,28 @@
             <artifactId>mule-objectstore-connector</artifactId>
             <!-- Version already in the local Maven cache. -->
             <version>1.2.2</version>
+            <!-- Packaged as a Mule plugin. -->
+            <classifier>mule-plugin</classifier>
+        </dependency>
+        <!-- 0.8.0: MuleSoft's MCP Connector serves ARIA's tools to outside AI agents (mcp.xml). Needs Mule 4.9.6+ and Java 17. -->
+        <dependency>
+            <!-- Publisher of the MCP connector. -->
+            <groupId>com.mulesoft.connectors</groupId>
+            <!-- Name of the MCP connector. -->
+            <artifactId>mule-mcp-connector</artifactId>
+            <!-- Version already in the local Maven cache. -->
+            <version>1.6.0</version>
+            <!-- Packaged as a Mule plugin. -->
+            <classifier>mule-plugin</classifier>
+        </dependency>
+        <!-- 0.8.0: MuleSoft's Salesforce Connector writes ARIA verdicts and approved emails into Salesforce (crm.xml). -->
+        <dependency>
+            <!-- Publisher of the Salesforce connector. -->
+            <groupId>com.mulesoft.connectors</groupId>
+            <!-- Name of the Salesforce connector. -->
+            <artifactId>mule-salesforce-connector</artifactId>
+            <!-- Version already in the local Maven cache. -->
+            <version>11.4.0</version>
             <!-- Packaged as a Mule plugin. -->
             <classifier>mule-plugin</classifier>
         </dependency>

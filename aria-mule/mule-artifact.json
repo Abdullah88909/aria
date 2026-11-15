@@ -1,5 +1,5 @@
 {
-  "minMuleVersion": "4.9.0",
+  "minMuleVersion": "4.9.6",
   "javaSpecificationVersions": [
     "17"
   ],
@@ -7,6 +7,7 @@
     "ai.gateway.apiKey",
     "anypoint.platform.client_secret",
     "search.apiKey",
-    "clay.apiKey"
+    "clay.apiKey",
+    "sf.clientSecret"
   ]
 }

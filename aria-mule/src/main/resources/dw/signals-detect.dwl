@@ -103,7 +103,7 @@ var hiring = if (not (s.hiring.ok default false)) notAvailable("hiring_surge", f
   else {signal: "hiring_surge", status: "detected", strength: min([3, min([3, sizeOf(hiringHits)]) + (if (surge) 1 else 0)]), evidence: cut((sizeOf(hiringHits) as String) ++ " hiring page(s), e.g. " ++ ((hiringHits[0].title default "") as String)), source_url: hiringHits[0].url, as_of: dayOf(hiringHits[0]), rule: hiringRule}
 
 // 3) tech_gaps: enterprise software this company uses, only from pages about the company itself, plus Clay technologies.
-var techRule = "Enterprise SaaS (Salesforce, SAP, Oracle, Workday, ServiceNow, NetSuite, Microsoft Dynamics, HubSpot, Zendesk, Marketo) named on pages about the company itself: its own site, a job board page with its name in the title, or a vendor's customer story with its name in the title; plus Clay technologies if any. Other sites (for example integration consultants) are ignored. 1 vendor = 1, 2 = 2, 3+ = 3. The company's own name is never counted."
+var techRule = "Enterprise SaaS (Salesforce, SAP, Oracle, Workday, ServiceNow, NetSuite, Microsoft Dynamics, HubSpot, Zendesk, Marketo) named on pages about the company itself: its own site, a job board page with its name in the title, or a vendor's customer story with its name in the title; plus Clay technologies if any. Other sites (for example integration consultants) and the company's own partner, integration, connector and marketplace pages are ignored. 1 vendor = 1, 2 = 2, 3+ = 3. The company's own name is never counted."
 // Vendors and the pattern that finds each.
 var vendors = [{name: "Salesforce", re: /\bsalesforce\b/}, {name: "SAP", re: /\bsap\b/}, {name: "Oracle", re: /\boracle\b/}, {name: "Workday", re: /\bworkday\b/}, {name: "ServiceNow", re: /\bservicenow\b/}, {name: "NetSuite", re: /\bnetsuite\b/}, {name: "Microsoft Dynamics", re: /microsoft dynamics|dynamics 365/}, {name: "HubSpot", re: /\bhubspot\b/}, {name: "Zendesk", re: /\bzendesk\b/}, {name: "Marketo", re: /\bmarketo\b/}]
 // Vendors that are this company itself (salesforce.com never counts Salesforce).
@@ -120,6 +120,8 @@ fun pageKind(r) = do {
   var path = lower((r.url default "") as String)
   ---
   if (isEmpty(h)) null
+  // 0.7.6: the company's own partner, integration, connector or marketplace pages list tools it CONNECTS to, not tools it uses, so they never count.
+  else if (((h == domain) or (h endsWith ("." ++ domain))) and ((path contains /\/(partners?|partner-network|technology-partners|integrations?|connectors?|marketplace|apps|app-directory|ecosystem)(\/|\?|#|$|-)/) or (h matches /^(partners?|marketplace|apps|integrations?)\..*/))) null
   // The company's own site or a sub-site (for example docs.stripe.com).
   else if ((h == domain) or (h endsWith ("." ++ domain))) "own site"
   // A job board page with the company's name in the title.

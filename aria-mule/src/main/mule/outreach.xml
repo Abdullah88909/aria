@@ -1,0 +1,235 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- outreach.xml (0.8.0) Engage: POST /api/v1/outreach/draft. A grounded cold email for one company. -->
+<!-- Mule builds the account brief (fit + timing) and a numbered evidence list; the AI writes the email; DataWeave rejects any draft -->
+<!-- that cites no evidence, invents a number or leaves a fake placeholder (one retry with the reasons, then an honest 422). -->
+<!-- Nothing is sent: a person reviews, edits and approves (and can then log it to Salesforce). -->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+  <!-- aria-outreach-draft-http: the REST entry point (main.xml routes POST /api/v1/outreach/draft here). -->
+  <flow name="aria-outreach-draft-http">
+    <!-- Breadcrumb for error logs. -->
+    <set-variable variableName="step" value="outreach_validate" />
+    <!-- Log the start only (no domain, no seller text). -->
+    <logger level="INFO" message='#[output text/plain --- "ARIA outreach draft received, correlation_id=" ++ correlationId]' />
+    <!-- Check the body (see dw/outreach-validate.dwl). -->
+    <ee:transform>
+      <!-- One variable. -->
+      <ee:variables>
+        <!-- vars.outreachRequest = {ok, domain, profile, persona, seller, tone} or {ok: false, message}. -->
+        <ee:set-variable variableName="outreachRequest" resource="dw/outreach-validate.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Bad body: 400 before any credit is used. -->
+    <choice>
+      <!-- Invalid. -->
+      <when expression="#[not vars.outreachRequest.ok]">
+        <!-- 400 Bad Request. -->
+        <set-variable variableName="httpStatus" value="#[400]" />
+        <!-- Say why. -->
+        <set-payload value="#[output application/json --- {error: 'INVALID_REQUEST', message: vars.outreachRequest.message, correlation_id: correlationId}]" />
+      </when>
+      <!-- Valid: run the shared logic. -->
+      <otherwise>
+        <!-- Brief + evidence + AI draft + guardrail. -->
+        <flow-ref name="aria-outreach-run" />
+      </otherwise>
+    </choice>
+  </flow>
+
+  <!-- aria-outreach-run: the shared logic (REST and the MCP draft_outreach tool). Input: vars.outreachRequest. Output: payload + vars.httpStatus. -->
+  <flow name="aria-outreach-run">
+    <!-- Stop early when a needed key is missing. -->
+    <choice>
+      <!-- No AI key. -->
+      <when expression="#[isEmpty(trim(p('ai.gateway.apiKey') default ''))]">
+        <!-- 503. -->
+        <set-variable variableName="httpStatus" value="#[503]" />
+        <!-- Say so. -->
+        <set-payload value="#[output application/json --- {error: 'AI_NOT_CONFIGURED', message: 'The AI gateway key is not set on this server.', correlation_id: correlationId}]" />
+      </when>
+      <!-- No company-data key: the brief cannot be built. -->
+      <when expression="#[isEmpty(trim(p('clay.apiKey') default ''))]">
+        <!-- 503. -->
+        <set-variable variableName="httpStatus" value="#[503]" />
+        <!-- Say so. -->
+        <set-payload value="#[output application/json --- {error: 'CLAY_NOT_CONFIGURED', message: 'Company data (Clay) is not configured, so ARIA cannot verify facts for an email.', correlation_id: correlationId}]" />
+      </when>
+      <!-- Keys present. -->
+      <otherwise>
+        <!-- Breadcrumb. -->
+        <set-variable variableName="step" value="outreach_brief" />
+        <!-- The same call shape the tool flows read: {query: domain, profile}. -->
+        <set-variable variableName="toolCall" value="#[{name: 'icp_score', query: vars.outreachRequest.domain, profile: vars.outreachRequest.profile}]" />
+        <!-- Fit: look up (cached) and score (icp.xml). Sets vars.icp too. -->
+        <flow-ref name="aria-tool-icp-score" />
+        <!-- Keep it. -->
+        <set-variable variableName="briefFit" value="#[payload]" />
+        <!-- Decide whether we can write honestly. -->
+        <choice>
+          <!-- The saved profile name is unknown or invalid. -->
+          <when expression="#[not (vars.icpResolve.ok default true)]">
+            <!-- 404 for a missing profile, else 400. -->
+            <set-variable variableName="httpStatus" value="#[if (vars.icpResolve.error == 'ICP_PROFILE_NOT_FOUND') 404 else 400]" />
+            <!-- Say which. -->
+            <set-payload value="#[output application/json --- {error: vars.icpResolve.error default 'INVALID_ICP', message: vars.icpResolve.message default 'The ICP profile could not be used.', correlation_id: correlationId}]" />
+          </when>
+          <!-- The company could not be verified: never write an email about an unverified company. -->
+          <when expression="#[not (vars.briefFit.found default false)]">
+            <!-- 422 Unprocessable. -->
+            <set-variable variableName="httpStatus" value="#[422]" />
+            <!-- Honest reason. -->
+            <set-payload value="#[output application/json --- {error: 'ACCOUNT_NOT_VERIFIED', message: vars.briefFit.message default 'The company could not be verified, so no email was drafted.', correlation_id: correlationId}]" />
+          </when>
+          <!-- Verified: timing, evidence, AI draft. -->
+          <otherwise>
+            <!-- Timing: buying signals (signals.xml; reuses the cached Clay lookup). -->
+            <flow-ref name="aria-tool-buying-signals" />
+            <!-- Keep it. -->
+            <set-variable variableName="briefTiming" value="#[payload]" />
+            <!-- Brief, evidence and settings. -->
+            <ee:transform>
+              <!-- Three variables. -->
+              <ee:variables>
+                <!-- vars.brief (see dw/account-brief.dwl). -->
+                <ee:set-variable variableName="brief" resource="dw/account-brief.dwl" />
+              </ee:variables>
+            </ee:transform>
+            <ee:transform>
+              <!-- Evidence from the brief, settings from properties. -->
+              <ee:variables>
+                <!-- vars.outreachEvidence = [{id, kind, text, source_url?, as_of?}] (see dw/outreach-evidence.dwl). -->
+                <ee:set-variable variableName="outreachEvidence" resource="dw/outreach-evidence.dwl" />
+                <!-- vars.outreachConfig (see dw/outreach-config.dwl). -->
+                <ee:set-variable variableName="outreachConfig" resource="dw/outreach-config.dwl" />
+              </ee:variables>
+            </ee:transform>
+            <!-- Running token total. -->
+            <set-variable variableName="usage" value="#[{input_tokens: 0, output_tokens: 0}]" />
+            <!-- Not done yet. -->
+            <set-variable variableName="outreachDone" value="#[false]" />
+            <!-- No guardrail result yet (the prompt adds the reasons on the retry). -->
+            <set-variable variableName="outreachCheck" value="#[null]" />
+            <!-- No provider failure yet. -->
+            <set-variable variableName="outreachProviderStatus" value="#[null]" />
+            <!-- At most two tries. -->
+            <foreach collection="#[(1 to 2) as Array]" counterVariableName="outreachAttempt">
+              <!-- Only while not done. -->
+              <choice>
+                <!-- Still working. -->
+                <when expression="#[not vars.outreachDone]">
+                  <!-- Breadcrumb. -->
+                  <set-variable variableName="step" value="outreach_model_call" />
+                  <!-- Build the request (see dw/outreach-model-request.dwl). -->
+                  <ee:transform>
+                    <!-- Replace the payload. -->
+                    <ee:message>
+                      <!-- Anthropic Messages body. -->
+                      <ee:set-payload resource="dw/outreach-model-request.dwl" />
+                    </ee:message>
+                  </ee:transform>
+                  <!-- Call Vercel AI Gateway (ask.xml holds the config); the key comes from the protected property. -->
+                  <http:request method="POST" config-ref="ARIA_Vercel_Gateway" path="/v1/messages" responseTimeout="${ai.outreach.timeoutMs}">
+                    <!-- Key and API version headers. -->
+                    <http:headers>#[{'x-api-key': p('ai.gateway.apiKey'), 'anthropic-version': '2023-06-01'}]</http:headers>
+                    <!-- Read every status ourselves. -->
+                    <http:response-validator>
+                      <!-- All statuses. -->
+                      <http:success-status-code-validator values="100..599" />
+                    </http:response-validator>
+                  </http:request>
+                  <!-- The status. -->
+                  <set-variable variableName="modelStatus" value="#[attributes.statusCode]" />
+                  <!-- Read the reply once (see dw/read-model-reply.dwl). -->
+                  <ee:transform>
+                    <!-- One variable. -->
+                    <ee:variables>
+                      <!-- vars.reply. -->
+                      <ee:set-variable variableName="reply" resource="dw/read-model-reply.dwl" />
+                    </ee:variables>
+                  </ee:transform>
+                  <!-- Add the tokens. -->
+                  <ee:transform>
+                    <!-- One variable. -->
+                    <ee:variables>
+                      <!-- vars.usage. -->
+                      <ee:set-variable variableName="usage" resource="dw/add-usage.dwl" />
+                    </ee:variables>
+                  </ee:transform>
+                  <!-- Log the status only. -->
+                  <logger level="INFO" message='#[output text/plain --- "ARIA outreach model reply, attempt=" ++ (vars.outreachAttempt as String) ++ ", status=" ++ (vars.modelStatus as String) ++ ", correlation_id=" ++ correlationId]' />
+                  <!-- Provider OK? -->
+                  <choice>
+                    <!-- Yes: run the guardrail. -->
+                    <when expression="#[vars.modelStatus == 200]">
+                      <!-- Check the draft (see dw/outreach-check.dwl). -->
+                      <ee:transform>
+                        <!-- One variable. -->
+                        <ee:variables>
+                          <!-- vars.outreachCheck = {ok, errors, checks, draft, claims, roles_to_target}. -->
+                          <ee:set-variable variableName="outreachCheck" resource="dw/outreach-check.dwl" />
+                        </ee:variables>
+                      </ee:transform>
+                      <!-- Log pass/fail only. -->
+                      <logger level="INFO" message='#[output text/plain --- "ARIA outreach guardrail, attempt=" ++ (vars.outreachAttempt as String) ++ ", ok=" ++ (vars.outreachCheck.ok as String) ++ ", correlation_id=" ++ correlationId]' />
+                      <!-- Done when it passed (otherwise the second try gets the reasons). -->
+                      <set-variable variableName="outreachDone" value="#[vars.outreachCheck.ok]" />
+                    </when>
+                    <!-- Provider failed: stop. -->
+                    <otherwise>
+                      <!-- Remember the status. -->
+                      <set-variable variableName="outreachProviderStatus" value="#[vars.modelStatus]" />
+                      <!-- Stop the loop. -->
+                      <set-variable variableName="outreachDone" value="#[true]" />
+                    </otherwise>
+                  </choice>
+                </when>
+              </choice>
+            </foreach>
+            <!-- Build the reply. -->
+            <choice>
+              <!-- The AI provider failed. -->
+              <when expression="#[vars.outreachProviderStatus != null]">
+                <!-- 502. -->
+                <set-variable variableName="httpStatus" value="#[502]" />
+                <!-- Safe body. -->
+                <set-payload value="#[output application/json --- {error: 'AI_PROVIDER_ERROR', provider_status: vars.outreachProviderStatus, correlation_id: correlationId}]" />
+              </when>
+              <!-- Draft passed or failed the guardrail: same shape (see dw/outreach-response.dwl). -->
+              <otherwise>
+                <!-- 200 when it passed, 422 when it still failed after the retry. -->
+                <set-variable variableName="httpStatus" value="#[if (vars.outreachCheck.ok default false) 200 else 422]" />
+                <!-- The response. -->
+                <ee:transform>
+                  <!-- Replace the payload. -->
+                  <ee:message>
+                    <!-- {domain, verdict, ok, draft, citations, roles_to_target, guardrail, evidence, ...}. -->
+                    <ee:set-payload resource="dw/outreach-response.dwl" />
+                  </ee:message>
+                </ee:transform>
+              </otherwise>
+            </choice>
+          </otherwise>
+        </choice>
+      </otherwise>
+    </choice>
+    <!-- Anything unexpected. -->
+    <error-handler>
+      <!-- Company-data lookup failed. -->
+      <on-error-continue type="ARIA:CLAY_FAILED">
+        <!-- 502. -->
+        <set-variable variableName="httpStatus" value="#[502]" />
+        <!-- Safe body. -->
+        <set-payload value="#[output application/json --- {error: 'CLAY_FAILED', message: 'The company-data lookup failed.', correlation_id: correlationId}]" />
+      </on-error-continue>
+      <!-- Anything else. -->
+      <on-error-continue type="ANY">
+        <!-- Log type and step only. -->
+        <logger level="ERROR" message='#[output text/plain --- "ARIA outreach error, step=" ++ ((vars.step default "unknown") as String) ++ ", error=" ++ error.errorType.namespace ++ ":" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+        <!-- 500. -->
+        <set-variable variableName="httpStatus" value="#[500]" />
+        <!-- Safe body. -->
+        <set-payload value="#[output application/json --- {error: 'INTERNAL_ERROR', step: vars.step default null, correlation_id: correlationId}]" />
+      </on-error-continue>
+    </error-handler>
+  </flow>
+</mule>

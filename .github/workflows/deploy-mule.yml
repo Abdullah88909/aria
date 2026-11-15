@@ -125,6 +125,12 @@ jobs:
       ARIA_SEARCH_API_KEY: ${{ secrets.ARIA_SEARCH_API_KEY }}
       # App property clay.apiKey.
       ARIA_CLAY_API_KEY: ${{ secrets.ARIA_CLAY_API_KEY }}
+      # 0.8.0 OPTIONAL Salesforce Connected App. Missing secret -> 'not-configured' placeholder (never blank: a blank id stops the app starting). Not part of the safety gate.
+      ARIA_SF_CLIENT_ID: ${{ secrets.ARIA_SF_CLIENT_ID || 'not-configured' }}
+      # Optional Salesforce consumer secret.
+      ARIA_SF_CLIENT_SECRET: ${{ secrets.ARIA_SF_CLIENT_SECRET || 'not-configured' }}
+      # Optional Salesforce token URL (not secret, kept with the others for one place to manage).
+      ARIA_SF_TOKEN_URL: ${{ secrets.ARIA_SF_TOKEN_URL || 'https://login.salesforce.com/services/oauth2/token' }}
       # Optional overrides from repo variables (empty = pom.xml defaults).
       DEPLOY_APP_NAME: ${{ vars.ANYPOINT_APP_NAME }}
       # Optional Mule runtime override.

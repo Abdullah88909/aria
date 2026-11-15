@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- crm.xml (0.8.0) Sync: ARIA writes its verdicts into Salesforce with MuleSoft's Salesforce Connector. -->
+<!-- Login: OAuth 2.0 Client Credentials (a Salesforce Connected App). No Salesforce password is stored anywhere; the key and secret -->
+<!-- are protected properties in Runtime Manager. Standard fields only (Account.Rating, Account.Description, Task), so the org needs no setup. -->
+<!-- Governance: only people (the web app, after a click) can write to the CRM. AI agents on MCP can read and draft, not write. -->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd">
+
+  <!-- The Salesforce connection: Connected App client credentials (sf.* properties; the secret is protected). -->
+  <salesforce:sfdc-config name="ARIA_Salesforce">
+    <!-- OAuth 2.0 Client Credentials flow against the org's My Domain token URL. -->
+    <salesforce:oauth-client-credentials-connection>
+      <!-- The Connected App's key, secret and the org's token URL (all from properties). -->
+      <salesforce:oauth-client-credentials clientId="${sf.clientId}" clientSecret="${sf.clientSecret}" tokenUrl="${sf.tokenUrl}" />
+    </salesforce:oauth-client-credentials-connection>
+  </salesforce:sfdc-config>
+
+  <!-- aria-crm-status-http: GET /api/v1/crm/status. Is Salesforce configured, and can ARIA reach it? -->
+  <flow name="aria-crm-status-http">
+    <!-- Configured = client id and secret are real values, not the "not-configured" placeholders (the secret's value is only compared, never logged). -->
+    <set-variable variableName="sfEnabled" value="#[(not (['', 'not-configured'] contains trim(p('sf.clientId') default ''))) and (not (['', 'not-configured'] contains trim(p('sf.clientSecret') default '')))]" />
+    <!-- Decide. -->
+    <choice>
+      <!-- Not configured: say how to switch it on. -->
+      <when expression="#[not vars.sfEnabled]">
+        <!-- 200: this is a normal state, not an error. -->
+        <set-payload value="#[output application/json --- {configured: false, connected: false, message: 'Salesforce is not connected yet. Set sf.clientId, sf.clientSecret and sf.tokenUrl (Runtime Manager or the ARIA_SF_* GitHub secrets).', correlation_id: correlationId}]" />
+      </when>
+      <!-- Configured: try one tiny query. -->
+      <otherwise>
+        <!-- try: a failed login becomes connected=false, not a 500. -->
+        <try>
+          <!-- The org's name: proves login and API access. -->
+          <salesforce:query config-ref="ARIA_Salesforce" target="sfOrg">
+            <!-- One row. -->
+            <salesforce:salesforce-query>SELECT Name FROM Organization LIMIT 1</salesforce:salesforce-query>
+          </salesforce:query>
+          <!-- Connected. -->
+          <set-payload value="#[output application/json --- {configured: true, connected: true, org_name: (vars.sfOrg[0].Name default null), correlation_id: correlationId}]" />
+          <!-- Login or API problem. -->
+          <error-handler>
+            <!-- Any error. -->
+            <on-error-continue type="ANY">
+              <!-- Log the type only. -->
+              <logger level="WARN" message='#[output text/plain --- "ARIA crm status failed, error=" ++ error.errorType.namespace ++ ":" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+              <!-- Honest answer. -->
+              <set-payload value="#[output application/json --- {configured: true, connected: false, error: error.errorType.identifier, message: 'Salesforce login or API call failed. Check the Connected App and the token URL.', correlation_id: correlationId}]" />
+            </on-error-continue>
+          </error-handler>
+        </try>
+      </otherwise>
+    </choice>
+  </flow>
+
+  <!-- aria-crm-sync-http: POST /api/v1/crm/sync. Write one account's verdict (and the approved email) into Salesforce. -->
+  <flow name="aria-crm-sync-http">
+    <!-- Breadcrumb. -->
+    <set-variable variableName="step" value="crm_validate" />
+    <!-- Log the start only. -->
+    <logger level="INFO" message='#[output text/plain --- "ARIA crm sync received, correlation_id=" ++ correlationId]' />
+    <!-- Check the body (see dw/crm-sync-validate.dwl). -->
+    <ee:transform>
+      <!-- One variable. -->
+      <ee:variables>
+        <!-- vars.crmRequest. -->
+        <ee:set-variable variableName="crmRequest" resource="dw/crm-sync-validate.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Decide. -->
+    <choice>
+      <!-- Bad body. -->
+      <when expression="#[not vars.crmRequest.ok]">
+        <!-- 400. -->
+        <set-variable variableName="httpStatus" value="#[400]" />
+        <!-- Why. -->
+        <set-payload value="#[output application/json --- {error: 'INVALID_REQUEST', message: vars.crmRequest.message, correlation_id: correlationId}]" />
+      </when>
+      <!-- Salesforce not configured. -->
+      <when expression="#[(['', 'not-configured'] contains trim(p('sf.clientId') default '')) or (['', 'not-configured'] contains trim(p('sf.clientSecret') default ''))]">
+        <!-- 503. -->
+        <set-variable variableName="httpStatus" value="#[503]" />
+        <!-- Say so. -->
+        <set-payload value="#[output application/json --- {error: 'SALESFORCE_NOT_CONFIGURED', message: 'Connect Salesforce first (sf.clientId, sf.clientSecret, sf.tokenUrl).', correlation_id: correlationId}]" />
+      </when>
+      <!-- Company data needed for the brief. -->
+      <when expression="#[isEmpty(trim(p('clay.apiKey') default ''))]">
+        <!-- 503. -->
+        <set-variable variableName="httpStatus" value="#[503]" />
+        <!-- Say so. -->
+        <set-payload value="#[output application/json --- {error: 'CLAY_NOT_CONFIGURED', correlation_id: correlationId}]" />
+      </when>
+      <!-- Go. -->
+      <otherwise>
+        <!-- Breadcrumb. -->
+        <set-variable variableName="step" value="crm_brief" />
+        <!-- Same call shape as the tools. -->
+        <set-variable variableName="toolCall" value="#[{name: 'icp_score', query: vars.crmRequest.domain, profile: vars.crmRequest.profile}]" />
+        <!-- Fit (icp.xml). -->
+        <flow-ref name="aria-tool-icp-score" />
+        <!-- Keep it. -->
+        <set-variable variableName="briefFit" value="#[payload]" />
+        <!-- Only verified companies go into the CRM. -->
+        <choice>
+          <!-- Profile problem. -->
+          <when expression="#[not (vars.icpResolve.ok default true)]">
+            <!-- 404/400. -->
+            <set-variable variableName="httpStatus" value="#[if (vars.icpResolve.error == 'ICP_PROFILE_NOT_FOUND') 404 else 400]" />
+            <!-- Why. -->
+            <set-payload value="#[output application/json --- {error: vars.icpResolve.error default 'INVALID_ICP', message: vars.icpResolve.message default null, correlation_id: correlationId}]" />
+          </when>
+          <!-- Not verified. -->
+          <when expression="#[not (vars.briefFit.found default false)]">
+            <!-- 422. -->
+            <set-variable variableName="httpStatus" value="#[422]" />
+            <!-- Why. -->
+            <set-payload value="#[output application/json --- {error: 'ACCOUNT_NOT_VERIFIED', message: 'The company could not be verified, so nothing was written to Salesforce.', correlation_id: correlationId}]" />
+          </when>
+          <!-- Verified. -->
+          <otherwise>
+            <!-- Timing (signals.xml). -->
+            <flow-ref name="aria-tool-buying-signals" />
+            <!-- Keep it. -->
+            <set-variable variableName="briefTiming" value="#[payload]" />
+            <!-- The brief (see dw/account-brief.dwl). -->
+            <ee:transform>
+              <!-- One variable. -->
+              <ee:variables>
+                <!-- vars.brief. -->
+                <ee:set-variable variableName="brief" resource="dw/account-brief.dwl" />
+              </ee:variables>
+            </ee:transform>
+            <!-- Breadcrumb. -->
+            <set-variable variableName="step" value="crm_match" />
+            <!-- Existing Accounts whose Website contains the domain (we keep exact matches in DataWeave). -->
+            <salesforce:query config-ref="ARIA_Salesforce" target="crmMatches">
+              <!-- Bound parameter: no string-built SOQL. -->
+              <salesforce:salesforce-query>SELECT Id, Name, Website FROM Account WHERE Website LIKE :pattern ORDER BY LastModifiedDate DESC LIMIT 10</salesforce:salesforce-query>
+              <!-- %domain%. -->
+              <salesforce:parameters>#[output application/java --- {pattern: '%' ++ vars.crmRequest.domain ++ '%'}]</salesforce:parameters>
+            </salesforce:query>
+            <!-- What to write (see dw/crm-records.dwl). -->
+            <ee:transform>
+              <!-- One variable. -->
+              <ee:variables>
+                <!-- vars.crmPlan = {accountAction, account, existingId, task, rating, duplicates}. -->
+                <ee:set-variable variableName="crmPlan" resource="dw/crm-records.dwl" />
+              </ee:variables>
+            </ee:transform>
+            <!-- Breadcrumb. -->
+            <set-variable variableName="step" value="crm_account" />
+            <!-- Save the Account. -->
+            <choice>
+              <!-- It exists: update the Rating. -->
+              <when expression="#[vars.crmPlan.accountAction == 'update']">
+                <!-- Update one Account. -->
+                <salesforce:update config-ref="ARIA_Salesforce" type="Account">
+                  <!-- [{Id, Rating}]. -->
+                  <salesforce:records>#[[vars.crmPlan.account]]</salesforce:records>
+                </salesforce:update>
+              </when>
+              <!-- New: create it. -->
+              <otherwise>
+                <!-- Create one Account. -->
+                <salesforce:create config-ref="ARIA_Salesforce" type="Account">
+                  <!-- [{Name, Website, Rating, Description}]. -->
+                  <salesforce:records>#[[vars.crmPlan.account]]</salesforce:records>
+                </salesforce:create>
+              </otherwise>
+            </choice>
+            <!-- Read the result (see dw/crm-save-result.dwl). -->
+            <ee:transform>
+              <!-- One variable. -->
+              <ee:variables>
+                <!-- vars.accountSave = {ok, id, error}. -->
+                <ee:set-variable variableName="accountSave" resource="dw/crm-save-result.dwl" />
+              </ee:variables>
+            </ee:transform>
+            <!-- Stop if the Account was not saved. -->
+            <choice>
+              <!-- Failed. -->
+              <when expression="#[not vars.accountSave.ok]">
+                <!-- 502. -->
+                <set-variable variableName="httpStatus" value="#[502]" />
+                <!-- Salesforce's own reason. -->
+                <set-payload value="#[output application/json --- {error: 'SALESFORCE_SAVE_FAILED', object: 'Account', message: vars.accountSave.error, correlation_id: correlationId}]" />
+              </when>
+              <!-- Saved: add the Task. -->
+              <otherwise>
+                <!-- Breadcrumb. -->
+                <set-variable variableName="step" value="crm_task" />
+                <!-- One Task on the Account. -->
+                <salesforce:create config-ref="ARIA_Salesforce" type="Task">
+                  <!-- The planned Task plus WhatId (the Account). -->
+                  <salesforce:records>#[[vars.crmPlan.task ++ {WhatId: vars.accountSave.id}]]</salesforce:records>
+                </salesforce:create>
+                <!-- Read the result. -->
+                <ee:transform>
+                  <!-- One variable. -->
+                  <ee:variables>
+                    <!-- vars.taskSave. -->
+                    <ee:set-variable variableName="taskSave" resource="dw/crm-save-result.dwl" />
+                  </ee:variables>
+                </ee:transform>
+                <!-- Log ids only (no company data). -->
+                <logger level="INFO" message='#[output text/plain --- "ARIA crm sync done, account_action=" ++ vars.crmPlan.accountAction ++ ", task_ok=" ++ (vars.taskSave.ok as String) ++ ", correlation_id=" ++ correlationId]' />
+                <!-- The reply with links to open the records in Salesforce. -->
+                <set-variable variableName="httpStatus" value="#[if (vars.taskSave.ok) 200 else 207]" />
+                <!-- {account, task, verdict, rating}. -->
+                <set-payload value="#[output application/json --- {
+                  account: {id: vars.accountSave.id, action: vars.crmPlan.accountAction, rating: vars.crmPlan.rating, url: (p('sf.tokenUrl') replace /\/services\/oauth2\/token.*$/ with '') ++ '/' ++ vars.accountSave.id, duplicates_found: vars.crmPlan.duplicates},
+                  task: {id: vars.taskSave.id, ok: vars.taskSave.ok, error: vars.taskSave.error, url: if (vars.taskSave.id != null) ((p('sf.tokenUrl') replace /\/services\/oauth2\/token.*$/ with '') ++ '/' ++ vars.taskSave.id) else null},
+                  verdict: vars.brief.verdict,
+                  correlation_id: correlationId}]" />
+              </otherwise>
+            </choice>
+          </otherwise>
+        </choice>
+      </otherwise>
+    </choice>
+    <!-- Anything unexpected (login failure, API limit...). -->
+    <error-handler>
+      <!-- Company data failed. -->
+      <on-error-continue type="ARIA:CLAY_FAILED">
+        <!-- 502. -->
+        <set-variable variableName="httpStatus" value="#[502]" />
+        <!-- Safe body. -->
+        <set-payload value="#[output application/json --- {error: 'CLAY_FAILED', correlation_id: correlationId}]" />
+      </on-error-continue>
+      <!-- Anything else. -->
+      <on-error-continue type="ANY">
+        <!-- Log type and step only. -->
+        <logger level="ERROR" message='#[output text/plain --- "ARIA crm sync error, step=" ++ ((vars.step default "unknown") as String) ++ ", error=" ++ error.errorType.namespace ++ ":" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+        <!-- 502: the CRM side failed. -->
+        <set-variable variableName="httpStatus" value="#[502]" />
+        <!-- Safe body. -->
+        <set-payload value="#[output application/json --- {error: 'SALESFORCE_ERROR', step: vars.step default null, error_type: error.errorType.namespace ++ ':' ++ error.errorType.identifier, correlation_id: correlationId}]" />
+      </on-error-continue>
+    </error-handler>
+  </flow>
+</mule>

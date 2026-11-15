@@ -1,0 +1,407 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- mcp.xml (0.8.0): ARIA as a governed MCP server, so any AI agent (Claude, Agentforce, Copilot...) can use ARIA's tools. -->
+<!-- Security: API Manager decides who may connect. On every new MCP session the connector runs aria-mcp-session-gate, which asks -->
+<!-- Client ID Enforcement (through our own governed /health on loopback) whether the caller's client_id/client_secret are valid. -->
+<!-- Every tool call must then come from that approved session with the same client_id (aria-mcp-session-check). -->
+<!-- Every tool call is checked by the same gatekeeper as ARIA's own agent (dw/validate-tool-calls.dwl) and runs the same flows. -->
+<!-- Flask analogy: a login check when a session starts (the API-key check delegated to the gateway), plus a per-request check that the session belongs to the caller. -->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:mcp="http://www.mulesoft.org/schema/mule/mcp" xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/mcp http://www.mulesoft.org/schema/mule/mcp/current/mule-mcp.xsd http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+
+  <!-- In-memory list of approved MCP sessions: session id -> the client_id API Manager approved. Entries expire after 8 hours. -->
+  <os:object-store name="ARIA_MCP_Sessions" persistent="false" entryTtl="8" entryTtlUnit="HOURS" maxEntries="500" />
+
+  <!-- HTTP client for asking API Manager "are these credentials valid?" through our own governed front door on loopback. -->
+  <http:request-config name="ARIA_Gateway_Loopback">
+    <!-- The same listener the public uses, so Client ID Enforcement checks this call exactly like a public one. -->
+    <http:request-connection host="127.0.0.1" port="${http.port}" />
+  </http:request-config>
+
+  <!-- MuleSoft's MCP Connector, server side: speaks the MCP protocol (initialize, tools/list, tools/call) for us. -->
+  <mcp:server-config name="ARIA_MCP_Server" serverName="aria" serverVersion="${mcp.serverVersion}">
+    <!-- Streamable HTTP at /mcp on the app's one public listener; tool replies are plain JSON. -->
+    <mcp:streamable-http-server-connection listenerConfig="ARIA_Cloud_HTTP" mcpEndpointPath="/mcp" responseContentType="JSON" />
+  </mcp:server-config>
+
+  <!-- aria-mcp-session-gate: runs on EVERY new MCP session (the handshake). No valid API Manager credentials = no session. -->
+  <flow name="aria-mcp-session-gate">
+    <!-- The connector runs this flow before it accepts a session. When the flow ends, a status in vars.mcpReject = rejected; none = accepted. -->
+    <mcp:on-new-session-listener config-ref="ARIA_MCP_Server">
+      <!-- Reject with our status and reason when the gate set one. -->
+      <mcp:rejection rejectWithStatusCode="#[vars.mcpReject.status default null]" rejectWithMessage="#[vars.mcpReject.message default null]" />
+    </mcp:on-new-session-listener>
+    <!-- Read the caller's client_id / client_secret from the handshake headers (see dw/mcp-caller-creds.dwl). -->
+    <ee:transform>
+      <!-- One variable. -->
+      <ee:variables>
+        <!-- vars.mcpCaller = {sessionId, clientId, clientSecret, present}. -->
+        <ee:set-variable variableName="mcpCaller" resource="dw/mcp-caller-creds.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Decide. -->
+    <choice>
+      <!-- No credentials at all: reject without asking anyone. -->
+      <when expression="#[not vars.mcpCaller.present]">
+        <!-- Log the refusal only. -->
+        <logger level="WARN" message='#[output text/plain --- "ARIA mcp session refused: no client credentials, correlation_id=" ++ correlationId]' />
+        <!-- 401 with a short reason. -->
+        <set-variable variableName="mcpReject" value="#[{status: 401, message: 'client_id and client_secret headers are required (API Manager client app).'}]" />
+      </when>
+      <!-- Credentials present: ask API Manager (Client ID Enforcement on our front door) whether they are valid. -->
+      <otherwise>
+        <!-- Loopback GET /health with the caller's credentials; the policy answers 401 for bad ones. -->
+        <http:request config-ref="ARIA_Gateway_Loopback" method="GET" path="/health" responseTimeout="10000" target="gatewayCheck" targetValue="#[attributes.statusCode]">
+          <!-- The caller's credentials, exactly as sent. -->
+          <http:headers>#[{client_id: vars.mcpCaller.clientId, client_secret: vars.mcpCaller.clientSecret}]</http:headers>
+          <!-- Any status is an answer (200 approved, 401/403 refused). -->
+          <http:response-validator>
+            <!-- All statuses. -->
+            <http:success-status-code-validator values="100..599" />
+          </http:response-validator>
+        </http:request>
+        <!-- Approved only on 200. -->
+        <choice>
+          <!-- API Manager approved this client. -->
+          <when expression="#[vars.gatewayCheck == 200]">
+            <!-- Remember: this session belongs to this client_id. -->
+            <os:store key="#[vars.mcpCaller.sessionId]" objectStore="ARIA_MCP_Sessions">
+              <!-- Only the client id (never the secret). -->
+              <os:value>#[vars.mcpCaller.clientId]</os:value>
+            </os:store>
+            <!-- Log the decision only (no ids or secrets). -->
+            <logger level="INFO" message='#[output text/plain --- "ARIA mcp session approved by API Manager, correlation_id=" ++ correlationId]' />
+          </when>
+          <!-- Refused. -->
+          <otherwise>
+            <!-- Log the policy status only. -->
+            <logger level="WARN" message='#[output text/plain --- "ARIA mcp session refused, gateway_status=" ++ (vars.gatewayCheck as String) ++ ", correlation_id=" ++ correlationId]' />
+            <!-- 401 back to the agent. -->
+            <set-variable variableName="mcpReject" value="#[{status: 401, message: 'Invalid client credentials (refused by API Manager).'}]" />
+          </otherwise>
+        </choice>
+      </otherwise>
+    </choice>
+    <!-- If the check itself fails (timeout etc.), fail closed: reject with 503, never accept. -->
+    <error-handler>
+      <!-- Any error. -->
+      <on-error-continue type="ANY">
+        <!-- Log the error type only. -->
+        <logger level="ERROR" message='#[output text/plain --- "ARIA mcp session gate error, error=" ++ error.errorType.namespace ++ ":" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+        <!-- 503: try again later. -->
+        <set-variable variableName="mcpReject" value="#[{status: 503, message: 'Could not verify credentials right now.'}]" />
+      </on-error-continue>
+    </error-handler>
+  </flow>
+
+  <!-- aria-mcp-session-check: is this tool call part of an approved session, from the same client? Input: the tool call's attributes. -->
+  <sub-flow name="aria-mcp-session-check">
+    <!-- The session id and client_id on THIS call (see dw/mcp-caller-creds.dwl). -->
+    <ee:transform>
+      <!-- One variable. -->
+      <ee:variables>
+        <!-- vars.mcpCaller. -->
+        <ee:set-variable variableName="mcpCaller" resource="dw/mcp-caller-creds.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Which client API Manager approved for this session (empty if none). -->
+    <os:retrieve key="#[vars.mcpCaller.sessionId default 'none']" objectStore="ARIA_MCP_Sessions" target="approvedClient">
+      <!-- Not approved = empty text. -->
+      <os:default-value>#['']</os:default-value>
+    </os:retrieve>
+    <!-- Refuse anything else. -->
+    <choice>
+      <!-- No approved session, or a different client_id than the one approved. -->
+      <when expression="#[isEmpty(vars.approvedClient default '') or (vars.approvedClient != vars.mcpCaller.clientId)]">
+        <!-- Log the refusal only. -->
+        <logger level="WARN" message='#[output text/plain --- "ARIA mcp tool call refused: session not approved for this client, correlation_id=" ++ correlationId]' />
+        <!-- The agent reads this. -->
+        <raise-error type="ARIA:MCP_UNAUTHORIZED" description="This MCP session is not approved for these client credentials. Reconnect with valid client_id and client_secret headers." />
+      </when>
+    </choice>
+  </sub-flow>
+
+  <!-- aria-mcp-check: the gatekeeper for one MCP tool call. Input: vars.mcpTool + payload (the arguments). Output: vars.toolCall. -->
+  <sub-flow name="aria-mcp-check">
+    <!-- Defense in depth: every tool call must come from an API Manager-approved session AND carry that same client_id. -->
+    <flow-ref name="aria-mcp-session-check" />
+    <!-- Clay-backed tools only exist when the Clay key is set (same rule as the agent loop in ask.xml). -->
+    <set-variable variableName="clayEnabled" value="#[not isEmpty(trim(p('clay.apiKey') default ''))]" />
+    <!-- Shape the MCP call like a model tool call (see dw/mcp-tool-call.dwl). -->
+    <ee:transform>
+      <!-- One variable. -->
+      <ee:variables>
+        <!-- vars.reply.toolCalls = [the one call]. -->
+        <ee:set-variable variableName="reply" resource="dw/mcp-tool-call.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- The same gatekeeper the AI agent uses: allowlist, domain tidy-up and checks, profile name and limit rules. -->
+    <ee:transform>
+      <!-- One variable. -->
+      <ee:variables>
+        <!-- vars.toolCheck = {ok, calls} or {ok: false, error, message}. -->
+        <ee:set-variable variableName="toolCheck" resource="dw/validate-tool-calls.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Reject bad input before anything runs (no Clay or Tavily credit used). -->
+    <choice>
+      <!-- The tool is not available (no Clay key). -->
+      <when expression="#[(not vars.toolCheck.ok) and (vars.toolCheck.error == 'TOOL_NOT_ALLOWED')]">
+        <!-- Log only the code. -->
+        <logger level="WARN" message='#[output text/plain --- "ARIA mcp tool not available, tool=" ++ (vars.mcpTool default "") ++ ", correlation_id=" ++ correlationId]' />
+        <!-- The agent reads this description. -->
+        <raise-error type="ARIA:TOOL_NOT_AVAILABLE" description="This tool needs company data (Clay) that is not configured on this ARIA server." />
+      </when>
+      <!-- Bad input. -->
+      <when expression="#[not vars.toolCheck.ok]">
+        <!-- Log only the code. -->
+        <logger level="WARN" message='#[output text/plain --- "ARIA mcp tool input rejected, tool=" ++ (vars.mcpTool default "") ++ ", correlation_id=" ++ correlationId]' />
+        <!-- The agent reads this description. -->
+        <raise-error type="ARIA:MCP_INPUT_INVALID" description="Invalid input. domain must be a web domain like example.com; profile must be 2-40 lower-case letters, digits or hyphens; limit must be a whole number 1-5." />
+      </when>
+    </choice>
+    <!-- Approved: the one cleaned call {id, name, query, profile?, limit?} that the tool flows read. -->
+    <set-variable variableName="toolCall" value="#[vars.toolCheck.calls[0]]" />
+    <!-- Log the tool name only. -->
+    <logger level="INFO" message='#[output text/plain --- "ARIA mcp tool approved, tool=" ++ (vars.mcpTool default "") ++ ", correlation_id=" ++ correlationId]' />
+  </sub-flow>
+
+  <!-- MCP tool: account_brief. The flagship: Fit + Timing + verdict for one company in one call. -->
+  <flow name="aria-mcp-tool-account-brief">
+    <!-- The MCP tool definition the agent sees in tools/list. -->
+    <mcp:tool-listener config-ref="ARIA_MCP_Server" name="account_brief">
+      <!-- What the tool does, written for an AI agent. -->
+      <mcp:description>Should we reach out to this company now? Scores one company's fit against a saved Ideal Customer Profile (deterministic DataWeave, 0-100, tier A-D, with a per-criterion breakdown) and checks buying-signal timing (funding, hiring, news; dated evidence with source URLs). Returns one verdict such as "Great fit, reach out now". Unknown data is reported as unknown, never guessed.</mcp:description>
+      <!-- Input: a web domain and an optional saved profile name. -->
+      <mcp:parameters-schema><![CDATA[{
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "domain": {"type": "string", "description": "Company web domain, e.g. stripe.com"},
+          "profile": {"type": "string", "description": "Optional saved ICP profile name (see list_icp_profiles). Omit to use the server default."}
+        },
+        "required": ["domain"]
+      }]]></mcp:parameters-schema>
+      <!-- Success: the brief as JSON text. -->
+      <mcp:responses>
+        <!-- One JSON text block. -->
+        <mcp:text-tool-response-content text="#[write(payload, 'application/json')]" />
+      </mcp:responses>
+      <!-- Failure: safe JSON (ARIA errors explain themselves; others only give a type and trace ID). -->
+      <mcp:on-error-responses>
+        <!-- One JSON text block. -->
+        <mcp:text-tool-response-content text="#[write({error: error.errorType.identifier default 'INTERNAL_ERROR', message: if ((error.errorType.namespace default '') == 'ARIA') (error.description default '') else 'Unexpected error. Use the correlation_id to trace it in Runtime Manager logs.', correlation_id: correlationId}, 'application/json')]" />
+      </mcp:on-error-responses>
+    </mcp:tool-listener>
+    <!-- Which tool this is (for the gatekeeper and logs). -->
+    <set-variable variableName="mcpTool" value="account_brief" />
+    <!-- Check the input; sets vars.toolCall. -->
+    <flow-ref name="aria-mcp-check" />
+    <!-- Fit: look up (cached Clay) and score with DataWeave (icp.xml). -->
+    <flow-ref name="aria-tool-icp-score" />
+    <!-- Keep the fit result. -->
+    <set-variable variableName="briefFit" value="#[payload]" />
+    <!-- Timing: buying signals (reuses the cached Clay lookup + 4 web searches, signals.xml). -->
+    <flow-ref name="aria-tool-buying-signals" />
+    <!-- Keep the timing result. -->
+    <set-variable variableName="briefTiming" value="#[payload]" />
+    <!-- Combine into one verdict with the same rules as the web app (see dw/account-brief.dwl). -->
+    <ee:transform>
+      <!-- Replace the payload. -->
+      <ee:message>
+        <!-- {domain, company, verdict, fit, timing, signals, sources, data_note}. -->
+        <ee:set-payload resource="dw/account-brief.dwl" />
+      </ee:message>
+    </ee:transform>
+    <!-- Log the verdict only (no company data). -->
+    <logger level="INFO" message='#[output text/plain --- "ARIA mcp account_brief done, verdict=" ++ (payload.verdict.label default "") ++ ", correlation_id=" ++ correlationId]' />
+  </flow>
+
+  <!-- MCP tool: icp_score. Fit only. -->
+  <flow name="aria-mcp-tool-icp-score">
+    <!-- The MCP tool definition. -->
+    <mcp:tool-listener config-ref="ARIA_MCP_Server" name="icp_score">
+      <!-- What it does. -->
+      <mcp:description>Score how well one company fits a saved Ideal Customer Profile. Deterministic DataWeave math (no AI): score 0-100, tier A-D, a breakdown per criterion (employees, industry, revenue, funding, region...) and the criteria with missing data.</mcp:description>
+      <!-- Input. -->
+      <mcp:parameters-schema><![CDATA[{
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "domain": {"type": "string", "description": "Company web domain, e.g. snowflake.com"},
+          "profile": {"type": "string", "description": "Optional saved ICP profile name (see list_icp_profiles)."}
+        },
+        "required": ["domain"]
+      }]]></mcp:parameters-schema>
+      <!-- Success. -->
+      <mcp:responses>
+        <!-- JSON text. -->
+        <mcp:text-tool-response-content text="#[write(payload, 'application/json')]" />
+      </mcp:responses>
+      <!-- Failure. -->
+      <mcp:on-error-responses>
+        <!-- Safe JSON. -->
+        <mcp:text-tool-response-content text="#[write({error: error.errorType.identifier default 'INTERNAL_ERROR', message: if ((error.errorType.namespace default '') == 'ARIA') (error.description default '') else 'Unexpected error. Use the correlation_id to trace it in Runtime Manager logs.', correlation_id: correlationId}, 'application/json')]" />
+      </mcp:on-error-responses>
+    </mcp:tool-listener>
+    <!-- Which tool. -->
+    <set-variable variableName="mcpTool" value="icp_score" />
+    <!-- Check the input. -->
+    <flow-ref name="aria-mcp-check" />
+    <!-- Same flow the AI agent uses (icp.xml). -->
+    <flow-ref name="aria-tool-icp-score" />
+  </flow>
+
+  <!-- MCP tool: buying_signals. Timing only. -->
+  <flow name="aria-mcp-tool-buying-signals">
+    <!-- The MCP tool definition. -->
+    <mcp:tool-listener config-ref="ARIA_MCP_Server" name="buying_signals">
+      <!-- What it does. -->
+      <mcp:description>Check whether one company is ready to buy now. Six signals (funding, hiring_surge, news_mentions, tech_gaps, website_traffic, headcount_growth) from fixed rules over dated web results and company data, each with status, strength 0-3, evidence and a source URL. not_available means unknown, not negative.</mcp:description>
+      <!-- Input. -->
+      <mcp:parameters-schema><![CDATA[{
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "domain": {"type": "string", "description": "Company web domain, e.g. stripe.com"}
+        },
+        "required": ["domain"]
+      }]]></mcp:parameters-schema>
+      <!-- Success. -->
+      <mcp:responses>
+        <!-- JSON text. -->
+        <mcp:text-tool-response-content text="#[write(payload, 'application/json')]" />
+      </mcp:responses>
+      <!-- Failure. -->
+      <mcp:on-error-responses>
+        <!-- Safe JSON. -->
+        <mcp:text-tool-response-content text="#[write({error: error.errorType.identifier default 'INTERNAL_ERROR', message: if ((error.errorType.namespace default '') == 'ARIA') (error.description default '') else 'Unexpected error. Use the correlation_id to trace it in Runtime Manager logs.', correlation_id: correlationId}, 'application/json')]" />
+      </mcp:on-error-responses>
+    </mcp:tool-listener>
+    <!-- Which tool. -->
+    <set-variable variableName="mcpTool" value="buying_signals" />
+    <!-- Check the input. -->
+    <flow-ref name="aria-mcp-check" />
+    <!-- Same flow the AI agent uses (signals.xml). -->
+    <flow-ref name="aria-tool-buying-signals" />
+  </flow>
+
+  <!-- MCP tool: discover_companies. Find and rank new companies for a saved profile. -->
+  <flow name="aria-mcp-tool-discover">
+    <!-- The MCP tool definition. -->
+    <mcp:tool-listener config-ref="ARIA_MCP_Server" name="discover_companies">
+      <!-- What it does. -->
+      <mcp:description>Find real companies (from the company-data provider, never invented) that match a saved Ideal Customer Profile, score each one with the same deterministic scorer, and return up to 5 ranked by score and buying-signal strength.</mcp:description>
+      <!-- Input. -->
+      <mcp:parameters-schema><![CDATA[{
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "profile": {"type": "string", "description": "Saved ICP profile name (see list_icp_profiles)."},
+          "limit": {"type": "integer", "minimum": 1, "maximum": 5, "description": "How many companies, 1-5 (default 5)."}
+        },
+        "required": ["profile"]
+      }]]></mcp:parameters-schema>
+      <!-- Success. -->
+      <mcp:responses>
+        <!-- JSON text. -->
+        <mcp:text-tool-response-content text="#[write(payload, 'application/json')]" />
+      </mcp:responses>
+      <!-- Failure. -->
+      <mcp:on-error-responses>
+        <!-- Safe JSON. -->
+        <mcp:text-tool-response-content text="#[write({error: error.errorType.identifier default 'INTERNAL_ERROR', message: if ((error.errorType.namespace default '') == 'ARIA') (error.description default '') else 'Unexpected error. Use the correlation_id to trace it in Runtime Manager logs.', correlation_id: correlationId}, 'application/json')]" />
+      </mcp:on-error-responses>
+    </mcp:tool-listener>
+    <!-- Which tool. -->
+    <set-variable variableName="mcpTool" value="discover_companies" />
+    <!-- Check the input (limit 1-5 keeps Clay use small). -->
+    <flow-ref name="aria-mcp-check" />
+    <!-- Same flow the AI agent uses (discover.xml; budget guard and cache included). -->
+    <flow-ref name="aria-tool-discover-companies" />
+  </flow>
+
+  <!-- MCP tool: draft_outreach. A grounded cold email, with the same DataWeave guardrail as the web app. -->
+  <flow name="aria-mcp-tool-draft-outreach">
+    <!-- The MCP tool definition. -->
+    <mcp:tool-listener config-ref="ARIA_MCP_Server" name="draft_outreach">
+      <!-- What it does. -->
+      <mcp:description>Draft one cold email to a company, grounded in verified evidence: dated buying signals with sources, company facts, and the ICP's buyer pain points. Every claim in the email cites its evidence, and drafts with invented numbers or uncited claims are rejected by a deterministic guardrail. Also suggests 2-3 roles to contact. Nothing is sent.</mcp:description>
+      <!-- Input. -->
+      <mcp:parameters-schema><![CDATA[{
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "domain": {"type": "string", "description": "Company web domain, e.g. stripe.com"},
+          "profile": {"type": "string", "description": "Optional saved ICP profile name (see list_icp_profiles)."},
+          "persona": {"type": "string", "description": "Optional job role to write to, e.g. VP of Sales."},
+          "seller": {"type": "string", "description": "Optional: what the seller sells, in one or two sentences."},
+          "tone": {"type": "string", "enum": ["concise", "warm", "direct"]}
+        },
+        "required": ["domain"]
+      }]]></mcp:parameters-schema>
+      <!-- Success. -->
+      <mcp:responses>
+        <!-- JSON text. -->
+        <mcp:text-tool-response-content text="#[write(payload, 'application/json')]" />
+      </mcp:responses>
+      <!-- Failure. -->
+      <mcp:on-error-responses>
+        <!-- Safe JSON. -->
+        <mcp:text-tool-response-content text="#[write({error: error.errorType.identifier default 'INTERNAL_ERROR', message: if ((error.errorType.namespace default '') == 'ARIA') (error.description default '') else 'Unexpected error. Use the correlation_id to trace it in Runtime Manager logs.', correlation_id: correlationId}, 'application/json')]" />
+      </mcp:on-error-responses>
+    </mcp:tool-listener>
+    <!-- Which tool. -->
+    <set-variable variableName="mcpTool" value="draft_outreach" />
+    <!-- Approved session + checked domain and profile. -->
+    <flow-ref name="aria-mcp-check" />
+    <!-- The outreach request (see dw/mcp-outreach-request.dwl). -->
+    <ee:transform>
+      <!-- One variable. -->
+      <ee:variables>
+        <!-- vars.outreachRequest. -->
+        <ee:set-variable variableName="outreachRequest" resource="dw/mcp-outreach-request.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Same logic as POST /api/v1/outreach/draft (outreach.xml). -->
+    <flow-ref name="aria-outreach-run" />
+  </flow>
+
+  <!-- MCP tool: list_icp_profiles. Which saved profiles exist. -->
+  <flow name="aria-mcp-tool-list-profiles">
+    <!-- The MCP tool definition. -->
+    <mcp:tool-listener config-ref="ARIA_MCP_Server" name="list_icp_profiles">
+      <!-- What it does. -->
+      <mcp:description>List the saved Ideal Customer Profiles (name, version, saved_at). Use a name as the profile argument of account_brief, icp_score or discover_companies.</mcp:description>
+      <!-- No input. -->
+      <mcp:parameters-schema><![CDATA[{
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {},
+        "required": []
+      }]]></mcp:parameters-schema>
+      <!-- Success. -->
+      <mcp:responses>
+        <!-- JSON text. -->
+        <mcp:text-tool-response-content text="#[write(payload, 'application/json')]" />
+      </mcp:responses>
+      <!-- Failure. -->
+      <mcp:on-error-responses>
+        <!-- Safe JSON. -->
+        <mcp:text-tool-response-content text="#[write({error: error.errorType.identifier default 'INTERNAL_ERROR', message: if ((error.errorType.namespace default '') == 'ARIA') (error.description default '') else 'Unexpected error. Use the correlation_id to trace it in Runtime Manager logs.', correlation_id: correlationId}, 'application/json')]" />
+      </mcp:on-error-responses>
+    </mcp:tool-listener>
+    <!-- Approved session and same client only. -->
+    <flow-ref name="aria-mcp-session-check" />
+    <!-- Log the tool name only. -->
+    <logger level="INFO" message='#[output text/plain --- "ARIA mcp tool approved, tool=list_icp_profiles, correlation_id=" ++ correlationId]' />
+    <!-- Same flow as GET /api/v1/icp/profiles (icp.xml). -->
+    <flow-ref name="aria-icp-profiles-list-http" />
+    <!-- Keep only the user's own profiles (see dw/mcp-profiles.dwl). -->
+    <ee:transform>
+      <!-- Replace the payload. -->
+      <ee:message>
+        <!-- {profiles, count, note}. -->
+        <ee:set-payload resource="dw/mcp-profiles.dwl" />
+      </ee:message>
+    </ee:transform>
+  </flow>
+</mule>
