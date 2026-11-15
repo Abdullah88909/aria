@@ -975,4 +975,27 @@ check('0.8.1 ai merge: AI failed -> rules unchanged, every signal method rules',
 t_docs = tech_sig([{"title": "NetSuite app overview", "url": "https://docs.stripe.com/use-stripe-apps/netsuite/overview", "content": "Sync Stripe with NetSuite", "score": 0.9}, {"title": "Stripe for Salesforce", "url": "https://stripe.com/salesforce-connector", "content": "Salesforce", "score": 0.5}], acx(lookupDomain='stripe.com', profile=dict(rT2, name='Stripe')), 'stripe.com')
 check('0.8.1: own docs site and app/connector pages -> tech_gaps not detected', t_docs['status'] == 'not_detected' and t_docs['vendors'] == [])
 check('0.8.1 outreach: tech_gaps is never used as email evidence; prompt forbids describing the data', all(e['id'][0] != 'S' or 'tech_gaps' not in e['text'] for e in run('outreach-evidence.dwl', {}, {'brief': dict(BRIEF, signals=BRIEF['signals'] + [{'signal': 'tech_gaps', 'status': 'detected', 'strength': 1, 'evidence': 'Mentions: SAP'}]), 'icp': OICP})) and 'never mention signals' in oreq['system'])
+
+# ================= 0.9.0: Monitor (watchlist snapshots and alerts) =================
+WB = {'company': 'Acme', 'verdict': {'label': 'Good fit, reach out now', 'fit': 'mid', 'timing': 'hot'}, 'fit': {'score': 70, 'tier': 'B'},
+      'signals': [{'signal': 'funding', 'status': 'detected', 'strength': 3, 'evidence': 'Acme secures $50M', 'source_url': 'https://n.example/a', 'as_of': '2026-11-01'},
+                  {'signal': 'hiring_surge', 'status': 'detected', 'strength': 1, 'evidence': '1 hiring page'}, {'signal': 'news_mentions', 'status': 'not_detected', 'strength': 0}]}
+snap = run('watch-snapshot.dwl', {}, {'brief': WB})
+check('0.9.0 watch snapshot: verdict, score and the three timing strengths', snap['verdict'] == 'Good fit, reach out now' and snap['strengths'] == {'funding': 3, 'hiring_surge': 1, 'news_mentions': 0} and snap['funding_as_of'] == '2026-11-01')
+def wdiff(last, snapshot=None, brief=None): return run('watch-diff.dwl', {}, {'watchEntry': {'domain': 'acme.com', 'last': last}, 'snapshot': snapshot or snap, 'brief': brief or WB})
+d0 = wdiff(None)
+check('0.9.0 watch diff: first check of a ready account -> one ready_now alert with a source', len(d0) == 1 and d0[0]['kind'] == 'ready_now' and d0[0]['source_url'] == 'https://n.example/a' and d0[0]['domain'] == 'acme.com')
+check('0.9.0 watch diff: nothing changed -> no alerts', wdiff(snap) == [])
+old_s = dict(snap, verdict='Good fit, wait', timing='weak', strengths={'funding': 1, 'hiring_surge': 1, 'news_mentions': 0}, funding_as_of=None)
+d1 = wdiff(old_s)
+check('0.9.0 watch diff: verdict changed to ready + funding got stronger -> ready_now and signal_up', sorted(a['kind'] for a in d1) == ['ready_now', 'signal_up'] and any('Was: Good fit, wait' == a['detail'] for a in d1))
+d2 = wdiff(dict(snap, funding_as_of='2026-06-01'))
+check('0.9.0 watch diff: same strength but a newer funding date -> new_funding', [a['kind'] for a in d2] == ['new_funding'])
+cold = dict(snap, verdict='Low priority', fit='weak', timing='weak')
+check('0.9.0 watch diff: first check of a cold account -> no alert', wdiff(None, cold) == [])
+feed = run('watch-feed-update.dwl', {}, {'runAlerts': [{'id': 'n1'}], 'storedFeed': json.dumps([{'id': 'o%d' % i} for i in range(60)])})
+feed = json.loads(feed) if isinstance(feed, str) else feed
+check('0.9.0 watch feed: new alerts first, capped at 50', feed[0]['id'] == 'n1' and len(feed) == 50)
+wv = run('watch-add-validate.dwl', {'domain': 'HTTPS://www.Acme.com/about', 'profile': 'Fintech'}, {})
+check('0.9.0 watch add: tidies domain and profile; bad domain rejected', wv == {'ok': True, 'domain': 'acme.com', 'profile': 'fintech'} and run('watch-add-validate.dwl', {'domain': 'x'}, {})['ok'] is False)
 print('RESULT:', 'ALL PASS' if not fails else f'{len(fails)} FAILED: {fails}')

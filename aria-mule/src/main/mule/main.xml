@@ -85,6 +85,31 @@
         <!-- Run the sync flow (crm.xml). -->
         <flow-ref name="aria-crm-sync-http" />
       </when>
+      <!-- GET /api/v1/watchlist (0.9.0 Monitor): the watched accounts and their last snapshot (monitor.xml). -->
+      <when expression="#[attributes.method == 'GET' and attributes.requestPath == '/api/v1/watchlist']">
+        <!-- Run the list flow. -->
+        <flow-ref name="aria-watch-list-http" />
+      </when>
+      <!-- POST /api/v1/watchlist: watch one account. -->
+      <when expression="#[attributes.method == 'POST' and attributes.requestPath == '/api/v1/watchlist']">
+        <!-- Run the add flow. -->
+        <flow-ref name="aria-watch-add-http" />
+      </when>
+      <!-- POST /api/v1/watchlist/check: run the monitor now (same logic as the daily schedule). -->
+      <when expression="#[attributes.method == 'POST' and attributes.requestPath == '/api/v1/watchlist/check']">
+        <!-- Run the check flow. -->
+        <flow-ref name="aria-watch-check-http" />
+      </when>
+      <!-- DELETE /api/v1/watchlist/{domain}: stop watching one account. -->
+      <when expression="#[attributes.method == 'DELETE' and ((attributes.requestPath default '') startsWith '/api/v1/watchlist/')]">
+        <!-- Run the remove flow. -->
+        <flow-ref name="aria-watch-remove-http" />
+      </when>
+      <!-- GET /api/v1/alerts: what changed in watched accounts (newest 50). -->
+      <when expression="#[attributes.method == 'GET' and attributes.requestPath == '/api/v1/alerts']">
+        <!-- Run the alerts flow. -->
+        <flow-ref name="aria-alerts-http" />
+      </when>
       <!-- Anything else does not exist. -->
       <otherwise>
         <!-- Answer 404 Not Found. -->

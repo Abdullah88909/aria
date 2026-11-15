@@ -10,6 +10,9 @@
   <!-- In-memory list of approved MCP sessions: session id -> the client_id API Manager approved. Entries expire after 8 hours. -->
   <os:object-store name="ARIA_MCP_Sessions" persistent="false" entryTtl="8" entryTtlUnit="HOURS" maxEntries="500" />
 
+  <!-- 0.9.0: per-client tool-call counters, one per minute (key = client id + minute). Entries expire after 2 minutes. -->
+  <os:object-store name="ARIA_MCP_Rate" persistent="false" entryTtl="2" entryTtlUnit="MINUTES" maxEntries="2000" />
+
   <!-- HTTP client for asking API Manager "are these credentials valid?" through our own governed front door on loopback. -->
   <http:request-config name="ARIA_Gateway_Loopback">
     <!-- The same listener the public uses, so Client ID Enforcement checks this call exactly like a public one. -->
@@ -117,6 +120,28 @@
         <raise-error type="ARIA:MCP_UNAUTHORIZED" description="This MCP session is not approved for these client credentials. Reconnect with valid client_id and client_secret headers." />
       </when>
     </choice>
+    <!-- 0.9.0 rate limit: count this client's tool calls in the current minute (a runaway agent cannot burn the data budgets). -->
+    <set-variable variableName="rateKey" value="#[vars.approvedClient ++ ':' ++ (now() as String {format: 'yyyyMMddHHmm'})]" />
+    <!-- Calls so far this minute (0 if none). -->
+    <os:retrieve key="#[vars.rateKey]" objectStore="ARIA_MCP_Rate" target="rateCount">
+      <!-- None yet. -->
+      <os:default-value>#[0]</os:default-value>
+    </os:retrieve>
+    <!-- Over the limit? -->
+    <choice>
+      <!-- Yes: refuse before anything runs. -->
+      <when expression="#[(vars.rateCount as Number) >= ((p('mcp.maxCallsPerMinute') default '30') as Number)]">
+        <!-- Log the refusal only. -->
+        <logger level="WARN" message='#[output text/plain --- "ARIA mcp rate limit reached for a client, correlation_id=" ++ correlationId]' />
+        <!-- The agent reads this. -->
+        <raise-error type="ARIA:RATE_LIMITED" description="Too many tool calls this minute for this client app. Wait a minute and try again." />
+      </when>
+    </choice>
+    <!-- Count this call. -->
+    <os:store key="#[vars.rateKey]" objectStore="ARIA_MCP_Rate">
+      <!-- One more. -->
+      <os:value>#[(vars.rateCount as Number) + 1]</os:value>
+    </os:store>
   </sub-flow>
 
   <!-- aria-mcp-check: the gatekeeper for one MCP tool call. Input: vars.mcpTool + payload (the arguments). Output: vars.toolCall. -->
@@ -363,6 +388,38 @@
     </ee:transform>
     <!-- Same logic as POST /api/v1/outreach/draft (outreach.xml). -->
     <flow-ref name="aria-outreach-run" />
+  </flow>
+
+  <!-- MCP tool: get_alerts (0.9.0). What changed in the watched accounts. Read-only. -->
+  <flow name="aria-mcp-tool-get-alerts">
+    <!-- The MCP tool definition. -->
+    <mcp:tool-listener config-ref="ARIA_MCP_Server" name="get_alerts">
+      <!-- What it does. -->
+      <mcp:description>What changed in the watched accounts? Returns the newest alerts from ARIA's daily monitor (for example "Stripe is ready now" or "Funding signal got stronger"), each with the evidence and a source link. Alerts are decided by fixed rules that compare each account with its last snapshot.</mcp:description>
+      <!-- No input. -->
+      <mcp:parameters-schema><![CDATA[{
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {},
+        "required": []
+      }]]></mcp:parameters-schema>
+      <!-- Success. -->
+      <mcp:responses>
+        <!-- JSON text. -->
+        <mcp:text-tool-response-content text="#[write(payload, 'application/json')]" />
+      </mcp:responses>
+      <!-- Failure. -->
+      <mcp:on-error-responses>
+        <!-- Safe JSON. -->
+        <mcp:text-tool-response-content text="#[write({error: error.errorType.identifier default 'INTERNAL_ERROR', message: if ((error.errorType.namespace default '') == 'ARIA') (error.description default '') else 'Unexpected error. Use the correlation_id to trace it in Runtime Manager logs.', correlation_id: correlationId}, 'application/json')]" />
+      </mcp:on-error-responses>
+    </mcp:tool-listener>
+    <!-- Approved session, same client, inside the rate limit. -->
+    <flow-ref name="aria-mcp-session-check" />
+    <!-- Read the feed (monitor.xml). -->
+    <flow-ref name="aria-alerts-read" />
+    <!-- The newest 20. -->
+    <set-payload value="#[output application/java --- {alerts: (vars.alertFeed default []) filter ((a, i) -> 20 > i), count: sizeOf(vars.alertFeed default []), note: 'Alerts come from the daily monitor over the watchlist. Add accounts to the watchlist in the ARIA web app.'}]" />
   </flow>
 
   <!-- MCP tool: list_icp_profiles. Which saved profiles exist. -->

@@ -1,0 +1,372 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- monitor.xml (0.9.0) Monitor: a watchlist that Mule re-checks by itself, and a feed of what changed. -->
+<!-- A Mule Scheduler (like a cron job) runs once a day. For each watched account it rebuilds the brief (fit + timing), -->
+<!-- compares it with the last snapshot using fixed DataWeave rules (dw/watch-diff.dwl), and records alerts such as -->
+<!-- "Stripe is ready now" or "Funding signal got stronger". No AI decides what is an alert. -->
+<!-- Budget: at most monitor.maxPerRun accounts per run (default 5), oldest check first, so search and company-data use stays small. -->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+
+  <!-- The watchlist: key = domain, value = JSON text {domain, profile, added_at, last}. Survives restarts. -->
+  <os:object-store name="ARIA_Watchlist" persistent="true" />
+  <!-- Monitor state: key "feed" = JSON text list of the newest 50 alerts. Survives restarts. -->
+  <os:object-store name="ARIA_Monitor_State" persistent="true" />
+
+  <!-- aria-watch-load: read every watchlist entry into vars.watchRows (a list). -->
+  <sub-flow name="aria-watch-load">
+    <!-- All watched domains. -->
+    <os:retrieve-all-keys objectStore="ARIA_Watchlist" target="watchKeys" />
+    <!-- Start empty. -->
+    <set-variable variableName="watchRows" value="#[[]]" />
+    <!-- Read each entry by key (retrieve-all values are unreadable in DataWeave, same as saved profiles). -->
+    <foreach collection="#[vars.watchKeys default []]">
+      <!-- The key as plain text. -->
+      <set-variable variableName="watchKey" value="#[output application/java --- payload as String]" />
+      <!-- The stored JSON text. -->
+      <os:retrieve key="#[vars.watchKey]" objectStore="ARIA_Watchlist" target="storedWatch">
+        <!-- Empty text if it vanished in between. -->
+        <os:default-value>#['']</os:default-value>
+      </os:retrieve>
+      <!-- Back into an object, then onto the list. -->
+      <ee:transform>
+        <!-- One variable. -->
+        <ee:variables>
+          <!-- vars.watchEntry (see dw/watch-read.dwl). -->
+          <ee:set-variable variableName="watchEntry" resource="dw/watch-read.dwl" />
+        </ee:variables>
+      </ee:transform>
+      <ee:transform>
+        <!-- One variable. -->
+        <ee:variables>
+          <!-- vars.watchRows (see dw/watch-list-add-row.dwl). -->
+          <ee:set-variable variableName="watchRows" resource="dw/watch-list-add-row.dwl" />
+        </ee:variables>
+      </ee:transform>
+    </foreach>
+  </sub-flow>
+
+  <!-- aria-watch-list-http: GET /api/v1/watchlist. The watched accounts with their last snapshot. -->
+  <flow name="aria-watch-list-http">
+    <!-- Load them. -->
+    <flow-ref name="aria-watch-load" />
+    <!-- Newest first. -->
+    <set-payload value="#[output application/json --- {watchlist: ((vars.watchRows default []) orderBy ((e) -> e.added_at default ''))[-1 to 0] default [], count: sizeOf(vars.watchRows default []), max: 25, max_per_run: p('monitor.maxPerRun') default '5', schedule: p('monitor.cron') default null, scheduler_enabled: lower(p('monitor.enabled') default 'true') == 'true', correlation_id: correlationId}]" />
+    <!-- Object Store problems. -->
+    <error-handler>
+      <!-- Safe 500. -->
+      <on-error-continue type="ANY">
+        <!-- Log the type only. -->
+        <logger level="ERROR" message='#[output text/plain --- "ARIA watchlist list error, error=" ++ error.errorType.namespace ++ ":" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+        <!-- 500. -->
+        <set-variable variableName="httpStatus" value="#[500]" />
+        <!-- Safe body. -->
+        <set-payload value="#[output application/json --- {error: 'INTERNAL_ERROR', correlation_id: correlationId}]" />
+      </on-error-continue>
+    </error-handler>
+  </flow>
+
+  <!-- aria-watch-add-http: POST /api/v1/watchlist {domain, profile?}. Add (or keep) one watched account. -->
+  <flow name="aria-watch-add-http">
+    <!-- Check the body (see dw/watch-add-validate.dwl). -->
+    <ee:transform>
+      <!-- One variable. -->
+      <ee:variables>
+        <!-- vars.watchRequest. -->
+        <ee:set-variable variableName="watchRequest" resource="dw/watch-add-validate.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Decide. -->
+    <choice>
+      <!-- Bad body. -->
+      <when expression="#[not vars.watchRequest.ok]">
+        <!-- 400. -->
+        <set-variable variableName="httpStatus" value="#[400]" />
+        <!-- Why. -->
+        <set-payload value="#[output application/json --- {error: 'INVALID_REQUEST', message: vars.watchRequest.message, correlation_id: correlationId}]" />
+      </when>
+      <!-- Good body. -->
+      <otherwise>
+        <!-- Already watched? -->
+        <os:contains key="#[vars.watchRequest.domain]" objectStore="ARIA_Watchlist" target="watchExists" />
+        <!-- How many are watched (for the limit). -->
+        <os:retrieve-all-keys objectStore="ARIA_Watchlist" target="watchKeys" />
+        <!-- Decide. -->
+        <choice>
+          <!-- Already there: nothing to do (keeps its history). -->
+          <when expression="#[vars.watchExists]">
+            <!-- 200. -->
+            <set-payload value="#[output application/json --- {domain: vars.watchRequest.domain, watching: true, added: false, correlation_id: correlationId}]" />
+          </when>
+          <!-- Full. -->
+          <when expression="#[sizeOf(vars.watchKeys default []) >= 25]">
+            <!-- 409. -->
+            <set-variable variableName="httpStatus" value="#[409]" />
+            <!-- Why. -->
+            <set-payload value="#[output application/json --- {error: 'WATCHLIST_FULL', message: 'The watchlist holds at most 25 accounts. Remove one first.', correlation_id: correlationId}]" />
+          </when>
+          <!-- Add it. -->
+          <otherwise>
+            <!-- Store the new entry: no snapshot yet. -->
+            <os:store key="#[vars.watchRequest.domain]" objectStore="ARIA_Watchlist">
+              <!-- JSON text. -->
+              <os:value>#[write({domain: vars.watchRequest.domain, profile: vars.watchRequest.profile, added_at: now() as String {format: "yyyy-MM-dd'T'HH:mm:ssXXX"}, last: null}, 'application/json', {indent: false})]</os:value>
+            </os:store>
+            <!-- 201 Created. -->
+            <set-variable variableName="httpStatus" value="#[201]" />
+            <!-- Confirm. -->
+            <set-payload value="#[output application/json --- {domain: vars.watchRequest.domain, watching: true, added: true, correlation_id: correlationId}]" />
+          </otherwise>
+        </choice>
+      </otherwise>
+    </choice>
+    <!-- Object Store problems. -->
+    <error-handler>
+      <!-- Safe 500. -->
+      <on-error-continue type="ANY">
+        <!-- Log the type only. -->
+        <logger level="ERROR" message='#[output text/plain --- "ARIA watchlist add error, error=" ++ error.errorType.namespace ++ ":" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+        <!-- 500. -->
+        <set-variable variableName="httpStatus" value="#[500]" />
+        <!-- Safe body. -->
+        <set-payload value="#[output application/json --- {error: 'INTERNAL_ERROR', correlation_id: correlationId}]" />
+      </on-error-continue>
+    </error-handler>
+  </flow>
+
+  <!-- aria-watch-remove-http: DELETE /api/v1/watchlist/{domain}. -->
+  <flow name="aria-watch-remove-http">
+    <!-- The domain from the path, tidied; anything that is not a domain simply will not exist. -->
+    <set-variable variableName="watchDomain" value="#[lower(trim((attributes.requestPath default '') replace '/api/v1/watchlist/' with ''))]" />
+    <!-- Is it watched? -->
+    <os:contains key="#[vars.watchDomain]" objectStore="ARIA_Watchlist" target="watchExists" />
+    <!-- Decide. -->
+    <choice>
+      <!-- Yes: remove it. -->
+      <when expression="#[vars.watchExists]">
+        <!-- Remove. -->
+        <os:remove key="#[vars.watchDomain]" objectStore="ARIA_Watchlist" />
+        <!-- Confirm. -->
+        <set-payload value="#[output application/json --- {domain: vars.watchDomain, watching: false, correlation_id: correlationId}]" />
+      </when>
+      <!-- No. -->
+      <otherwise>
+        <!-- 404. -->
+        <set-variable variableName="httpStatus" value="#[404]" />
+        <!-- Say so. -->
+        <set-payload value="#[output application/json --- {error: 'NOT_WATCHED', correlation_id: correlationId}]" />
+      </otherwise>
+    </choice>
+    <!-- Object Store problems. -->
+    <error-handler>
+      <!-- Safe 500. -->
+      <on-error-continue type="ANY">
+        <!-- 500. -->
+        <set-variable variableName="httpStatus" value="#[500]" />
+        <!-- Safe body. -->
+        <set-payload value="#[output application/json --- {error: 'INTERNAL_ERROR', correlation_id: correlationId}]" />
+      </on-error-continue>
+    </error-handler>
+  </flow>
+
+  <!-- aria-alerts-http: GET /api/v1/alerts. The newest 50 alerts. -->
+  <flow name="aria-alerts-http">
+    <!-- Read the feed. -->
+    <flow-ref name="aria-alerts-read" />
+    <!-- Reply. -->
+    <set-payload value="#[output application/json --- {alerts: vars.alertFeed default [], count: sizeOf(vars.alertFeed default []), correlation_id: correlationId}]" />
+    <!-- Object Store problems. -->
+    <error-handler>
+      <!-- Safe 500. -->
+      <on-error-continue type="ANY">
+        <!-- 500. -->
+        <set-variable variableName="httpStatus" value="#[500]" />
+        <!-- Safe body. -->
+        <set-payload value="#[output application/json --- {error: 'INTERNAL_ERROR', correlation_id: correlationId}]" />
+      </on-error-continue>
+    </error-handler>
+  </flow>
+
+  <!-- aria-alerts-read: the feed as a list in vars.alertFeed (also used by the MCP get_alerts tool). -->
+  <sub-flow name="aria-alerts-read">
+    <!-- The stored JSON text. -->
+    <os:retrieve key="feed" objectStore="ARIA_Monitor_State" target="storedFeed">
+      <!-- Empty list when there is none yet. -->
+      <os:default-value>#['[]']</os:default-value>
+    </os:retrieve>
+    <!-- Back into a list; anything unreadable becomes []. -->
+    <ee:transform>
+      <!-- One variable. -->
+      <ee:variables>
+        <!-- vars.alertFeed. -->
+        <ee:set-variable variableName="alertFeed"><![CDATA[%dw 2.0
+// The alert feed as a list.
+output application/java
+// Bring in "try".
+import try from dw::Runtime
+// Parse the stored text.
+var parsed = try(() -> read((vars.storedFeed default "[]") as String, "application/json")).result default []
+---
+if (parsed is Array) parsed else []]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+  </sub-flow>
+
+  <!-- aria-watch-check-http: POST /api/v1/watchlist/check. Run a check now (same logic as the daily schedule). -->
+  <flow name="aria-watch-check-http">
+    <!-- Run it. -->
+    <flow-ref name="aria-watch-check-run" />
+    <!-- What happened. -->
+    <set-payload value="#[output application/json --- vars.watchRun ++ {correlation_id: correlationId}]" />
+  </flow>
+
+  <!-- aria-watch-scheduled: the daily run. A Mule Scheduler starts this flow by itself (Flask analogy: a cron job / Celery beat task). -->
+  <flow name="aria-watch-scheduled">
+    <!-- When to run (cron, UTC): monitor.cron in cloud.yaml, default once a day. -->
+    <scheduler>
+      <!-- Cron schedule. -->
+      <scheduling-strategy>
+        <!-- e.g. "0 0 13 * * ?" = 13:00 UTC = 8 AM New York. -->
+        <cron expression="${monitor.cron}" timeZone="UTC" />
+      </scheduling-strategy>
+    </scheduler>
+    <!-- Only when switched on and company data is configured. -->
+    <choice>
+      <!-- On. -->
+      <when expression="#[(lower(p('monitor.enabled') default 'true') == 'true') and (not isEmpty(trim(p('clay.apiKey') default '')))]">
+        <!-- Log the start. -->
+        <logger level="INFO" message='#[output text/plain --- "ARIA monitor scheduled run starting, correlation_id=" ++ correlationId]' />
+        <!-- Run it. -->
+        <flow-ref name="aria-watch-check-run" />
+      </when>
+    </choice>
+  </flow>
+
+  <!-- aria-watch-check-run: check up to monitor.maxPerRun watched accounts (oldest check first). Output: vars.watchRun. -->
+  <flow name="aria-watch-check-run">
+    <!-- Nothing found yet. -->
+    <set-variable variableName="runAlerts" value="#[[]]" />
+    <!-- Nothing checked yet. -->
+    <set-variable variableName="runChecked" value="#[[]]" />
+    <!-- Load the watchlist. -->
+    <flow-ref name="aria-watch-load" />
+    <!-- Pick who to check this run (see dw/watch-pick.dwl). -->
+    <ee:transform>
+      <!-- One variable. -->
+      <ee:variables>
+        <!-- vars.watchPicked. -->
+        <ee:set-variable variableName="watchPicked" resource="dw/watch-pick.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- One account at a time (gentle on the providers). -->
+    <foreach collection="#[vars.watchPicked default []]">
+      <!-- This entry, as a plain object. -->
+      <set-variable variableName="watchEntry" value="#[output application/java --- payload]" />
+      <!-- try: one failing account never stops the run. -->
+      <try>
+        <!-- Same call shape as the tools. -->
+        <set-variable variableName="toolCall" value="#[{name: 'icp_score', query: vars.watchEntry.domain, profile: vars.watchEntry.profile default null}]" />
+        <!-- Fit (icp.xml). -->
+        <flow-ref name="aria-tool-icp-score" />
+        <!-- Keep it. -->
+        <set-variable variableName="briefFit" value="#[payload]" />
+        <!-- Only verified companies get a snapshot. -->
+        <choice>
+          <!-- Verified. -->
+          <when expression="#[vars.briefFit.found default false]">
+            <!-- Timing (signals.xml, with the AI reader). -->
+            <flow-ref name="aria-tool-buying-signals" />
+            <!-- Keep it. -->
+            <set-variable variableName="briefTiming" value="#[payload]" />
+            <!-- The brief (see dw/account-brief.dwl). -->
+            <ee:transform>
+              <!-- One variable. -->
+              <ee:variables>
+                <!-- vars.brief. -->
+                <ee:set-variable variableName="brief" resource="dw/account-brief.dwl" />
+              </ee:variables>
+            </ee:transform>
+            <!-- The new snapshot (see dw/watch-snapshot.dwl). -->
+            <ee:transform>
+              <!-- One variable. -->
+              <ee:variables>
+                <!-- vars.snapshot. -->
+                <ee:set-variable variableName="snapshot" resource="dw/watch-snapshot.dwl" />
+              </ee:variables>
+            </ee:transform>
+            <!-- What changed (see dw/watch-diff.dwl). -->
+            <ee:transform>
+              <!-- One variable. -->
+              <ee:variables>
+                <!-- vars.newAlerts. -->
+                <ee:set-variable variableName="newAlerts" resource="dw/watch-diff.dwl" />
+              </ee:variables>
+            </ee:transform>
+            <!-- Save the entry with its new snapshot. -->
+            <os:store key="#[vars.watchEntry.domain]" objectStore="ARIA_Watchlist">
+              <!-- JSON text. -->
+              <os:value>#[write((vars.watchEntry - 'last') ++ {last: vars.snapshot}, 'application/json', {indent: false})]</os:value>
+            </os:store>
+            <!-- Add to this run's totals. -->
+            <set-variable variableName="runAlerts" value="#[output application/java --- (vars.runAlerts default []) ++ (vars.newAlerts default [])]" />
+            <!-- Checked. -->
+            <set-variable variableName="runChecked" value="#[output application/java --- (vars.runChecked default []) ++ [{domain: vars.watchEntry.domain, verdict: vars.snapshot.verdict, alerts: sizeOf(vars.newAlerts default [])}]]" />
+          </when>
+          <!-- Not verified: note it, keep the old snapshot. -->
+          <otherwise>
+            <!-- Checked, but no verdict. -->
+            <set-variable variableName="runChecked" value="#[output application/java --- (vars.runChecked default []) ++ [{domain: vars.watchEntry.domain, verdict: null, error: 'ACCOUNT_NOT_VERIFIED', alerts: 0}]]" />
+          </otherwise>
+        </choice>
+        <!-- Any failure for this account. -->
+        <error-handler>
+          <!-- Note it and move on. -->
+          <on-error-continue type="ANY">
+            <!-- Log the type only. -->
+            <logger level="WARN" message='#[output text/plain --- "ARIA monitor check failed for one account, error=" ++ error.errorType.namespace ++ ":" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+            <!-- Record the failure. -->
+            <set-variable variableName="runChecked" value="#[output application/java --- (vars.runChecked default []) ++ [{domain: vars.watchEntry.domain, verdict: null, error: error.errorType.identifier, alerts: 0}]]" />
+          </on-error-continue>
+        </error-handler>
+      </try>
+    </foreach>
+    <!-- Save new alerts to the feed. -->
+    <choice>
+      <!-- Something changed. -->
+      <when expression="#[not isEmpty(vars.runAlerts default [])]">
+        <!-- The old feed text. -->
+        <os:retrieve key="feed" objectStore="ARIA_Monitor_State" target="storedFeed">
+          <!-- Empty list when none yet. -->
+          <os:default-value>#['[]']</os:default-value>
+        </os:retrieve>
+        <!-- New alerts first, newest 50 kept (see dw/watch-feed-update.dwl). -->
+        <ee:transform>
+          <!-- One variable. -->
+          <ee:variables>
+            <!-- vars.newFeed (JSON text). -->
+            <ee:set-variable variableName="newFeed" resource="dw/watch-feed-update.dwl" />
+          </ee:variables>
+        </ee:transform>
+        <!-- Store it. -->
+        <os:store key="feed" objectStore="ARIA_Monitor_State">
+          <!-- JSON text. -->
+          <os:value>#[vars.newFeed]</os:value>
+        </os:store>
+      </when>
+    </choice>
+    <!-- The run summary. -->
+    <set-variable variableName="watchRun" value="#[output application/java --- {checked: vars.runChecked default [], alerts: vars.runAlerts default [], watched: sizeOf(vars.watchRows default [])}]" />
+    <!-- Log counts only. -->
+    <logger level="INFO" message='#[output text/plain --- "ARIA monitor run done, checked=" ++ (sizeOf(vars.runChecked default []) as String) ++ ", alerts=" ++ (sizeOf(vars.runAlerts default []) as String) ++ ", correlation_id=" ++ correlationId]' />
+    <!-- A failure outside the per-account try (Object Store). -->
+    <error-handler>
+      <!-- Safe result. -->
+      <on-error-continue type="ANY">
+        <!-- Log the type only. -->
+        <logger level="ERROR" message='#[output text/plain --- "ARIA monitor run error, error=" ++ error.errorType.namespace ++ ":" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+        <!-- 500 for the HTTP caller. -->
+        <set-variable variableName="httpStatus" value="#[500]" />
+        <!-- Empty summary with the error. -->
+        <set-variable variableName="watchRun" value="#[output application/java --- {checked: [], alerts: [], error: 'INTERNAL_ERROR'}]" />
+      </on-error-continue>
+    </error-handler>
+  </flow>
+</mule>
