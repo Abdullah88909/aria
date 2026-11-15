@@ -1,6 +1,6 @@
 # ARIA web: account research, powered by MuleSoft
 
-A Next.js front end for the **aria-mule 0.6.0** Experience API on CloudHub. The browser never sees credentials:
+A Next.js front end for the **aria-mule** Experience API on CloudHub (see the repo README for the full workflow). The browser never sees credentials:
 every call goes through this app's server routes (`app/api/**`), which add `client_id` / `client_secret` headers server-side.
 
 ## Two core modes
@@ -43,7 +43,7 @@ No `NEXT_PUBLIC_` prefix. These are server-only. `.env*.local` is git-ignored.
 | AI chat | `POST /api/ask` | `POST /api/v1/ask` | Live |
 | Profiles | `GET/PUT/DELETE /api/icp/profiles[/name]` | same under `/api/v1` | Live |
 | ICP proposal | `POST /api/icp/propose` | `POST /api/v1/icp/propose {businessDescription, level?}` | **Backend 0.7.0 (deploy pending).** Falls back to `/ask` + template rules ONLY if Mule answers 404/501 (older backend) |
-| Find companies | `POST /api/companies/discover` | `POST /api/v1/companies/discover` | **Backend 0.7.0 (deploy pending).** Shows "coming soon" while Mule answers 404/501 |
+| Find companies | `POST /api/companies/discover` | `POST /api/v1/companies/discover` | Live. Ranked companies for a saved profile |
 
 ### Discover contract (confirmed for 0.7.0)
 Request `{ profileId, limit (1-50), filters: { regions?, min_employees?, tiers?, exclude_domains? } }`.
