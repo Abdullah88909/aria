@@ -73,3 +73,13 @@ Response `{ results: [{ domain, company, score, tier, top_signals: [{signal, str
 ## Look and feel
 - Dark and light themes (toggle in the header, follows the system until you pick; saved in localStorage as `aria:theme`; `?theme=light|dark` also works). Palettes are CSS variables in `app/globals.css`, so every Tailwind colour class works in both themes.
 - Cmd/Ctrl+K opens a quick switcher. Motion is 150-250 ms CSS only and is switched off for prefers-reduced-motion.
+
+## Company autocomplete
+
+On **Research a company** you can type a company name. The server route `/api/companies/suggest?q=` asks free, keyless sources and returns `{name, domain, logoUrl}`. Picking a suggestion adds its **domain**, and only the domain is sent to Mule. Clay is called only after you pick, through the existing score/signals routes. Rows without a domain are dropped, and nothing is invented.
+
+- Sources, in order: Brandfetch Search (only if `BRANDFETCH_CLIENT_ID` is set; free, server-side, blank by default), then Clearbit Autocomplete (free, no key), then Wikidata (CC0, no key; the fallback).
+- Each source has a 2.5 s timeout. Results go into an in-memory LRU cache: 500 queries for 24 h.
+- If every source fails, the route returns `{available:false}` and the box says `Press Enter to research "<text>" as a domain`. Typing a raw domain plus Enter, and pasting, always work.
+- Logos come from `/api/logo?domain=`, a cached proxy for DuckDuckGo's favicon service. It answers 404 when there's no icon, and the UI then shows a letter avatar. The browser only ever talks to this app.
+- Testing overrides (not secrets): `CLEARBIT_SUGGEST_URL`, `WIKIDATA_API_URL`, `LOGO_ICON_URL`.

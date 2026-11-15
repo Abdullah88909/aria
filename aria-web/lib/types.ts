@@ -39,6 +39,8 @@ export interface ScoreResult {
   tier: string | null;
   breakdown: BreakdownRow[];
   missing_data: string[];
+  // 0.7.6+: share of the weighted criteria that had real data (0-100). Optional so older backends still work.
+  data_coverage?: number | null;
   match_warning?: string | null;
   error?: RowError | null;
   cached?: boolean;
@@ -69,6 +71,17 @@ export interface Signal {
   source_url: string | null;
   as_of: string | null;
   rule: string;
+  // 0.8.1: "ai_verified" = the AI read the source and Mule found its exact quote; "rules" = fixed keyword/date rules.
+  method?: "rules" | "ai_verified";
+  quote?: string | null;
+  amount?: string | null;
+}
+
+// 0.8.1: the AI signal reader's audit trail.
+export interface AiReader {
+  status: "used" | "failed" | "off" | "no_results";
+  verified: number;
+  rejected: { result: string | null; type: string | null; reason: string }[];
 }
 
 export interface SignalsSummary {
@@ -86,6 +99,7 @@ export interface SignalsResult {
   clay_error?: RowError | null;
   match_warning?: string | null;
   error?: RowError | null;
+  ai_reader?: AiReader | null;
 }
 
 // POST /api/v1/signals
@@ -233,4 +247,46 @@ export interface DiscoverMeta {
   cached?: boolean | null;
   clay_results_used?: number | null;
   budget?: unknown;
+}
+
+// 0.8.0 Engage: POST /api/v1/outreach/draft
+export interface EvidenceItem {
+  id: string;
+  kind: "signal" | "fact" | "pain_point";
+  text: string;
+  source_url?: string | null;
+  as_of?: string | null;
+}
+export interface OutreachResponse {
+  domain: string;
+  company: string | null;
+  verdict: { label: string; fit: string; timing: string } | null;
+  ok: boolean;
+  draft: { subject: string; body: string } | null;
+  citations: { claim: string; evidence: EvidenceItem[] }[];
+  roles_to_target: { role: string; why: string; evidence: string[] }[];
+  guardrail: {
+    checks: { json_layout: boolean; every_claim_cited: boolean; no_invented_numbers: boolean; no_unfilled_placeholders: boolean; length_ok: boolean };
+    errors: string[];
+    attempts: number;
+  };
+  evidence: EvidenceItem[];
+  model: string | null;
+  sent: false;
+  correlation_id?: string | null;
+}
+
+// 0.8.0 Sync: GET /api/v1/crm/status and POST /api/v1/crm/sync
+export interface CrmStatus {
+  configured: boolean;
+  connected: boolean;
+  org_name?: string | null;
+  message?: string;
+  error?: string;
+}
+export interface CrmSyncResponse {
+  account: { id: string; action: "create" | "update"; rating: string; url: string; duplicates_found: number };
+  task: { id: string | null; ok: boolean; error: string | null; url: string | null };
+  verdict: { label: string; fit: string; timing: string };
+  correlation_id?: string | null;
 }

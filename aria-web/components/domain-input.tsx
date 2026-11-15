@@ -7,10 +7,21 @@ import { CornerDownLeft, LoaderCircle, X } from "lucide-react";
 import { cn, isDomain, tidyDomain } from "@/lib/utils";
 import { CompanyLogo } from "./company-logo";
 
-type Suggestion = { name: string; domain: string; logoUrl?: string };
+type Suggestion = { name: string; domain: string; logoUrl?: string; via?: string };
 type SuggestState = { q: string; available: boolean; results: Suggestion[] } | null;
 
-const DEBOUNCE_MS = 250;
+const DEBOUNCE_MS = 300;
+
+// Turn a typed name into a domain the user can still research (decagon -> decagon.com).
+function useAsDomain(text: string): string | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  const asIs = tidyDomain(trimmed);
+  if (isDomain(asIs)) return asIs;
+  const slug = trimmed.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
+  return slug.length >= 2 ? `${slug}.com` : null;
+}
+
 
 export function DomainInput({ value, onChange, max = 10, disabled, initialQuery }: { value: string[]; onChange: (v: string[]) => void; max?: number; disabled?: boolean; initialQuery?: string | null }) {
   const [draft, setDraft] = useState("");
@@ -93,19 +104,22 @@ export function DomainInput({ value, onChange, max = 10, disabled, initialQuery 
   }, [draft]);
 
   const results = suggest?.results.filter((s) => !value.includes(s.domain)) ?? [];
+  const fallbackDomain = results.length || loading ? null : useAsDomain(draft);
+  const fallback: Suggestion | null = fallbackDomain && suggest ? { name: `Use ${fallbackDomain}`, domain: fallbackDomain, via: "fallback" } : null;
+  const options = fallback ? [...results, fallback] : results;
   const showList = open && draft.trim().length >= 2 && (loading || suggest !== null);
   const optionId = (i: number) => `${listId}-opt-${i}`;
 
   function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
     const text = draft.trim();
-    if (e.key === "ArrowDown" && results.length) {
+    if (e.key === "ArrowDown" && options.length) {
       e.preventDefault();
       setOpen(true);
-      setActive((a) => (a + 1) % results.length);
-    } else if (e.key === "ArrowUp" && results.length) {
+      setActive((a) => (a + 1) % options.length);
+    } else if (e.key === "ArrowUp" && options.length) {
       e.preventDefault();
       setOpen(true);
-      setActive((a) => (a <= 0 ? results.length - 1 : a - 1));
+      setActive((a) => (a <= 0 ? options.length - 1 : a - 1));
     } else if (e.key === "Escape") {
       if (showList) {
         e.preventDefault();
@@ -113,8 +127,9 @@ export function DomainInput({ value, onChange, max = 10, disabled, initialQuery 
       }
     } else if (e.key === "Enter" && text) {
       e.preventDefault();
-      // A highlighted suggestion wins; otherwise treat the text as a domain (old behaviour).
-      if (showList && active >= 0 && results[active]) pick(results[active]);
+      // A highlighted suggestion wins; otherwise a typed domain, or "Use name.com" when nothing matched.
+      if (showList && active >= 0 && options[active]) pick(options[active]);
+      else if (fallback) pick(fallback);
       else {
         add(text);
         reset();
@@ -189,11 +204,11 @@ export function DomainInput({ value, onChange, max = 10, disabled, initialQuery 
       </div>
 
       {showList ? (
-        <div className="glass absolute left-0 right-0 top-full z-30 mt-2 overflow-hidden rounded-xl shadow-2xl shadow-black/30 ring-1 ring-zinc-700/50 animate-scale-in">
+        <div className="absolute left-0 right-0 top-full z-50 mt-2 overflow-hidden rounded-xl bg-zinc-900/95 shadow-2xl shadow-black/40 ring-1 ring-zinc-700/60 backdrop-blur-xl animate-scale-in">
           <ul id={listId} role="listbox" aria-label="Matching companies" className="max-h-80 overflow-y-auto p-1.5">
-            {results.map((s, i) => (
+            {options.map((s, i) => (
               <li
-                key={s.domain}
+                key={s.via === "fallback" ? `use-${s.domain}` : s.domain}
                 id={optionId(i)}
                 role="option"
                 aria-selected={i === active}
@@ -211,14 +226,16 @@ export function DomainInput({ value, onChange, max = 10, disabled, initialQuery 
                   <span className="block truncate text-sm text-zinc-100">{s.name}</span>
                   <span className="block truncate font-mono text-[11px] text-zinc-500">{s.domain}</span>
                 </span>
+                {s.via === "website" ? (
+                  <span className="shrink-0 rounded-md bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-400">Found by website</span>
+                ) : null}
                 {i === active ? <CornerDownLeft className="h-3.5 w-3.5 text-zinc-500" aria-hidden /> : null}
               </li>
             ))}
           </ul>
-          {suggest && (!suggest.available || !results.length) ? (
+          {suggest && !suggest.available && !options.length ? (
             <p className="border-t border-zinc-800/50 px-4 py-3 text-xs text-zinc-400" role="status">
-              {!suggest.available ? "Company suggestions are unavailable right now. " : "No matching companies. "}
-              Press Enter to research &ldquo;{draft.trim()}&rdquo; as a domain.
+              Company suggestions are unavailable right now. Press Enter to research &ldquo;{draft.trim()}&rdquo; as a domain.
             </p>
           ) : null}
           {loading && !suggest ? <p className="px-4 py-3 text-xs text-zinc-500" role="status">Searching companies…</p> : null}

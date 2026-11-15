@@ -11,8 +11,11 @@ import { cn, fmtCount, fmtMoney, hostOf } from "@/lib/utils";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, Skeleton, buttonClass } from "@/components/ui";
 import { ErrorState, LoadingState } from "@/components/states";
 import { StrengthDots, TierBadge, signalLabel } from "@/components/signals";
+import { verdictFor } from "@/lib/verdict";
+import { NOT_WEIGHTED_LABEL } from "@/lib/icp";
 import { Breadcrumbs } from "@/components/shell";
 import { CompanyLogo } from "@/components/company-logo";
+import { EngagePanel } from "@/components/engage";
 
 type Meta = { icp_name: string | null; icp_version: string | null; profile: string; data_note: string | null; correlation_id?: string | null; sample: boolean };
 
@@ -109,6 +112,14 @@ function Detail() {
                 ICP <span className="text-zinc-300">{meta?.icp_name ?? "?"}</span>
                 {meta?.icp_version ? ` v${meta.icp_version}` : ""} · profile <span className="font-mono text-zinc-300">{meta?.profile}</span>
               </p>
+              {/* Combined takeaway from fit and timing, shown once signals have loaded (or failed). */}
+              <div className="mt-4">
+                {sigAt && !sig ? (
+                  <Skeleton className="h-8 w-64" />
+                ) : (
+                  <HeroVerdict row={row} sig={sig} />
+                )}
+              </div>
             </div>
             </div>
             <div className="flex items-center gap-4">
@@ -138,8 +149,8 @@ function Detail() {
       <div className="grid gap-6 lg:grid-cols-5">
         <Card className="lg:col-span-3">
           <CardHeader>
-            <CardTitle>Score breakdown</CardTitle>
-            <CardDescription>Points earned per criterion, out of that criterion&rsquo;s weight. Computed by fixed rules, no AI.</CardDescription>
+            <CardTitle>Fit: ICP score</CardTitle>
+            <CardDescription>How well they match your ideal customer profile. Points earned per criterion, out of that criterion&rsquo;s weight, by fixed rules (no AI).</CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
             {scoreAt ? <Skeleton className="h-40" /> : null}
@@ -152,7 +163,7 @@ function Detail() {
                   <div className="flex items-baseline justify-between gap-3 text-sm">
                     <span className="text-zinc-200">{b.label}</span>
                     <span className="font-mono text-xs tabular-nums text-zinc-300">
-                      {b.points}<span className="text-zinc-500">/{b.max}</span>
+                      {b.max === 0 ? NOT_WEIGHTED_LABEL : `${b.points}/${b.max}`}
                     </span>
                   </div>
                   <div className="mt-1.5 h-2 rounded-full bg-zinc-800">
@@ -166,6 +177,25 @@ function Detail() {
                 </div>
               );
             })}
+            {typeof row?.data_coverage === "number" ? (
+              <div className="rounded-lg border border-zinc-800 bg-zinc-950/50 p-3">
+                <p className="text-xs font-medium text-zinc-300">Data coverage{meta?.sample ? " (sample)" : ""}</p>
+                <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+                  {row.data_coverage}% of the weighted criteria had real company data. A low number means this score is a floor, not a verdict.
+                  {row.missing_data.includes("tech_stack") && sig?.signals.some((s) => s.signal === "website_traffic" && s.status === "not_available")
+                    ? " Clay has no tech stack or website traffic data for this company, so those were not guessed."
+                    : row.missing_data.includes("tech_stack")
+                      ? " Clay has no tech stack data for this company, so it was not guessed."
+                      : sig?.signals.some((s) => s.signal === "website_traffic" && s.status === "not_available")
+                        ? " Website traffic data is not available, so it was not guessed."
+                        : ""}
+                </p>
+              </div>
+            ) : row?.missing_data.includes("tech_stack") || sig?.signals.some((s) => s.signal === "website_traffic" && s.status === "not_available") ? (
+              <p className="text-xs leading-relaxed text-zinc-400">
+                Data coverage: Clay has no tech stack or website traffic data for this company, so those were not guessed.
+              </p>
+            ) : null}
             {row?.missing_data.length ? (
               <div className="rounded-lg border border-zinc-800 bg-zinc-950/50 p-3">
                 <p className="text-xs font-medium text-zinc-300">Missing data</p>
@@ -186,8 +216,8 @@ function Detail() {
 
         <Card className="lg:col-span-2">
           <CardHeader>
-            <CardTitle>Buying signals</CardTitle>
-            <CardDescription>Six signals from fixed keyword and date rules over web results and Clay data.</CardDescription>
+            <CardTitle>Timing: buying signals</CardTitle>
+            <CardDescription>Whether recent events suggest they&rsquo;re ready to buy now. Fixed keyword and date rules, plus an AI reader whose findings only count when Mule finds its exact quote in the source.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             {sigAt ? <LoadingState steps={["Searching the web for news, funding and hiring…", "Applying the signal rules…"]} startedAt={sigAt} stepMs={10000} className="border-0 bg-transparent p-0 shadow-none" /> : null}
@@ -203,15 +233,32 @@ function Detail() {
                 <ol className="relative space-y-4 border-l border-zinc-800 pl-5">
                   {[...sig.signals].sort(signalOrder).map((s, i) => <SignalItem key={s.signal} s={s} delay={i * 50} />)}
                 </ol>
+                {sig.ai_reader ? <AiReaderNote r={sig.ai_reader} /> : null}
                 {sigNote ? <p className="text-[11px] text-zinc-500">{sigNote}</p> : null}
               </>
             ) : null}
           </CardContent>
         </Card>
       </div>
+      {/* Engage: grounded email -> guardrail -> human approval -> Salesforce. Only for companies ARIA could verify. */}
+      {row && !row.error ? <EngagePanel domain={domain} profile={meta?.profile && meta.profile !== "default" ? meta.profile : null} /> : null}
+
       {meta?.correlation_id ? <p className="font-mono text-[11px] text-zinc-600">score correlation {meta.correlation_id}</p> : null}
     </div>
   );
+}
+
+// Big takeaway at the top of the account page: the verdict, in the tone of its meaning.
+const HERO_TONE: Record<string, string> = {
+  positive: "text-emerald-300",
+  wait: "text-indigo-300",
+  mixed: "text-amber-300",
+  unknown: "text-zinc-200",
+  muted: "text-zinc-400",
+};
+function HeroVerdict({ row, sig }: { row: ScoreResult; sig: SignalsResult | null }) {
+  const v = verdictFor(row, sig);
+  return <p className={cn("text-xl font-semibold tracking-tight", HERO_TONE[v.tone] ?? "text-zinc-200")}>{v.label}</p>;
 }
 
 // Detected first (strongest first), then not detected, then unknown.
@@ -233,9 +280,14 @@ function SignalItem({ s, delay = 0 }: { s: Signal; delay?: number }) {
         {s.status === "detected" ? <StrengthDots value={s.strength} /> : null}
         {s.status === "not_available" ? <Badge variant="warning">unknown, not negative</Badge> : null}
         {s.status === "not_detected" ? <Badge variant="outline">not detected</Badge> : null}
+        {s.method === "ai_verified" ? <Badge variant="accent">AI read · quote verified</Badge> : null}
         <span className="ml-auto font-mono text-[11px] text-zinc-500">{s.as_of ?? "undated"}</span>
       </div>
-      <p className="mt-1 text-xs leading-relaxed text-zinc-400">{s.evidence}</p>
+      {s.method === "ai_verified" && s.quote ? (
+        <blockquote className="mt-1 border-l-2 border-indigo-500/40 pl-2 text-xs italic leading-relaxed text-zinc-300">&ldquo;{s.quote}&rdquo;</blockquote>
+      ) : (
+        <p className="mt-1 text-xs leading-relaxed text-zinc-400">{s.evidence}</p>
+      )}
       {s.source_url ? (
         <a href={s.source_url} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-[11px] text-indigo-300 hover:text-indigo-200">
           {hostOf(s.source_url)}
@@ -247,6 +299,27 @@ function SignalItem({ s, delay = 0 }: { s: Signal; delay?: number }) {
         <p className="mt-1 text-[11px] leading-relaxed text-zinc-500">{s.rule}</p>
       </details>
     </li>
+  );
+}
+
+// The AI reader's audit trail: how many findings Mule verified, and how many it threw out (with reasons).
+function AiReaderNote({ r }: { r: NonNullable<SignalsResult["ai_reader"]> }) {
+  if (r.status === "off") return null;
+  const text =
+    r.status === "used"
+      ? `AI reader: ${r.verified} finding(s) verified word for word${r.rejected.length ? `, ${r.rejected.length} rejected by Mule` : ""}.`
+      : r.status === "no_results"
+        ? "AI reader: no web results about this company to read."
+        : "AI reader unavailable, so the fixed rules decided (nothing guessed).";
+  return (
+    <details className="rounded-lg border border-zinc-800 bg-zinc-950/50 p-2.5 text-[11px] text-zinc-400">
+      <summary className="cursor-pointer">{text}</summary>
+      {r.rejected.length ? (
+        <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-zinc-500">
+          {r.rejected.map((x, i) => <li key={i}>{x.result ?? "?"} ({x.type ?? "?"}): {x.reason}</li>)}
+        </ul>
+      ) : null}
+    </details>
   );
 }
 

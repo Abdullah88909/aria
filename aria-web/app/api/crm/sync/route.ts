@@ -1,0 +1,31 @@
+// POST /api/crm/sync {domain, profile?, outreach?: {subject, body}} -> aria-mule POST /api/v1/crm/sync.
+// Only called after a person clicks "Approve & log to Salesforce": AI agents cannot write to the CRM.
+import { ariaRequest, isSampleRequest, respond, sampleJson } from "@/lib/server/aria";
+import { sleep } from "@/lib/server/sample";
+import { asObject, badRequest, readJson } from "@/lib/server/validate";
+import { isDomain, tidyDomain } from "@/lib/utils";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 300;
+
+export async function POST(req: Request) {
+  const body = asObject(await readJson(req));
+  const domain = body && typeof body.domain === "string" ? tidyDomain(body.domain) : "";
+  if (!isDomain(domain)) return badRequest({ error: "INVALID_DOMAIN", message: "Send a web domain like stripe.com." });
+  const o = asObject(body?.outreach);
+  const outreach = o && typeof o.subject === "string" && typeof o.body === "string" && o.subject.trim() && o.body.trim()
+    ? { subject: o.subject.trim().slice(0, 255), body: o.body.trim().slice(0, 5000) }
+    : undefined;
+  const profile = typeof body?.profile === "string" && body.profile !== "default" ? body.profile : undefined;
+  if (isSampleRequest(req)) {
+    await sleep(1200);
+    return sampleJson({
+      account: { id: "001SAMPLE0000001", action: "create", rating: "Hot", url: "https://example.my.salesforce.com/001SAMPLE0000001", duplicates_found: 0 },
+      task: { id: "00TSAMPLE0000001", ok: true, error: null, url: "https://example.my.salesforce.com/00TSAMPLE0000001" },
+      verdict: { label: "Great fit, reach out now", fit: "strong", timing: "hot" },
+      correlation_id: "sample",
+    });
+  }
+  return respond(await ariaRequest("/api/v1/crm/sync", "POST", { domain, ...(profile ? { profile } : {}), ...(outreach ? { outreach } : {}) }));
+}

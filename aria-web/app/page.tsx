@@ -69,7 +69,7 @@ export default function FindCompaniesPage() {
       />
 
       {profilesError ? <ErrorState error={profilesError} /> : null}
-      {noProfile ? <NoProfileState body="Describe who you sell to and ARIA drafts a scoring profile. Once it's saved, ARIA can find companies that match it." /> : null}
+      {noProfile ? <NoProfileState body="Tell ARIA about your business and it drafts a scoring profile. Once it's saved, ARIA can find companies that match it." /> : null}
 
       {list && !noProfile ? (
       <Card>

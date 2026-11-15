@@ -104,7 +104,7 @@ export function ProfileSelect({ value, onChange, list, disabled }: { value: stri
 }
 
 // Shown instead of a dropdown when the user hasn't saved a profile yet.
-export function NoProfileState({ title = "Set up your profile first", body = "Describe who you sell to and ARIA drafts a scoring profile for you. Save it once and it's used here." }: { title?: string; body?: string }) {
+export function NoProfileState({ title = "Set up your profile first", body = "Tell ARIA about your business and it drafts a scoring profile for you. Save it once and it's used here." }: { title?: string; body?: string }) {
   return (
     <div className="animate-fade-up flex flex-col items-center rounded-2xl bg-zinc-900/40 px-6 py-12 text-center ring-1 ring-inset ring-zinc-800/60 backdrop-blur">
       <div className="grid h-12 w-12 place-items-center rounded-2xl bg-gradient-to-br from-indigo-500/20 to-violet-500/20 ring-1 ring-inset ring-indigo-500/30">

@@ -15,7 +15,8 @@ import { CompanyLogo } from "@/components/company-logo";
 import { NoProfileState, ProfileSelect, usePreferredProfile, useProfiles, userProfiles } from "@/components/profile-select";
 import { RESERVED_PROFILE_NAMES } from "@/lib/icp";
 import { ErrorState, LoadingState } from "@/components/states";
-import { ScoreBar, SignalChip, TierBadge } from "@/components/signals";
+import { ScoreBar, SignalChip, TierBadge, VerdictPill } from "@/components/signals";
+import { verdictFor } from "@/lib/verdict";
 
 const SCORE_STEPS = [
   "Sending domains to ARIA…",
@@ -146,10 +147,10 @@ function Accounts() {
       />
 
       {profilesError ? <ErrorState error={profilesError} /> : null}
-      {noProfile ? <NoProfileState body="Research scores each company against your own profile. Describe who you sell to, save the profile, then come back here." /> : null}
+      {noProfile ? <NoProfileState body="Research scores each company against your own profile. Tell ARIA about your business, save the profile, then come back here." /> : null}
 
       {list && !noProfile ? (
-      <Card>
+      <Card className="relative z-20">
         <CardContent className="space-y-4 p-5">
           <DomainInput value={domains} onChange={setDomains} disabled={busy} initialQuery={params.get("company")} />
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -201,9 +202,14 @@ function Accounts() {
                   <tr className="border-b border-zinc-800/80 text-left text-[11px] uppercase tracking-wide text-zinc-500">
                     <th className="w-10 px-4 py-3 font-medium">#</th>
                     <th className="px-4 py-3 font-medium">Account</th>
-                    <th className="px-4 py-3 font-medium">Fit score</th>
+                    <th className="px-4 py-3 font-medium" title="ICP Scorer: is this company a good match?">
+                      <ColHead label="Fit" hint="ICP Scorer: is this company a good match?" />
+                    </th>
                     <th className="px-4 py-3 font-medium">Tier</th>
-                    <th className="px-4 py-3 font-medium">Top signals</th>
+                    <th className="px-4 py-3 font-medium" title="Buying Signals: are they ready to buy now?">
+                      <ColHead label="Timing" hint="Buying Signals: are they ready to buy now?" />
+                    </th>
+                    <th className="px-4 py-3 font-medium">Verdict</th>
                     {compare ? <th className="px-4 py-3 font-medium">vs {compare.profile}</th> : null}
                     <th className="w-8 px-2 py-3" />
                   </tr>
@@ -257,6 +263,13 @@ function Accounts() {
                             <span className="text-xs text-zinc-600">{row.score === null ? "—" : "not fetched"}</span>
                           )}
                         </td>
+                        <td className="px-4 py-3">
+                          {signalsPending.includes(row.domain) && !s ? (
+                            <Skeleton className="h-5 w-36" />
+                          ) : (
+                            <VerdictPill verdict={verdictFor(row, s)} />
+                          )}
+                        </td>
                         {compare ? (
                           <td className="px-4 py-3">
                             <Delta now={row.score} prev={prev ?? null} />
@@ -284,6 +297,12 @@ function Accounts() {
             ) : null}
           </div>
           {signalsError ? <ErrorState error={signalsError} title="Buying signals failed (scores are still valid)" /> : null}
+          {run.score.results.some((r) => typeof r.data_coverage === "number") ? (
+            <p className="flex gap-2 text-xs text-zinc-500">
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              Data coverage{run.sample ? " (sample)" : ""} is on each account page. A low figure means Clay was missing some fields (for example tech stack or traffic), and those were not guessed.
+            </p>
+          ) : null}
           {run.score.data_note ? (
             <p className="flex gap-2 text-xs text-zinc-500">
               <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -300,6 +319,19 @@ function Accounts() {
         </Card>
       ) : null}
     </div>
+  );
+}
+
+// Column title plus a short explainer (full sentence also lives in the header's title tooltip).
+function ColHead({ label, hint }: { label: string; hint: string }) {
+  return (
+    <span className="inline-flex flex-col gap-0.5">
+      <span className="inline-flex items-center gap-1">
+        {label}
+        <Info className="h-3 w-3 text-zinc-600" aria-hidden />
+      </span>
+      <span className="max-w-[11rem] font-normal normal-case tracking-normal text-zinc-600">{hint}</span>
+    </span>
   );
 }
 
@@ -327,6 +359,7 @@ function TableSkeleton() {
           <Skeleton className="h-4 w-28" />
           <Skeleton className="h-6 w-6" />
           <Skeleton className="h-5 w-32" />
+          <Skeleton className="h-5 w-28" />
         </div>
       ))}
     </Card>

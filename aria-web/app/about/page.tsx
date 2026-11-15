@@ -4,7 +4,7 @@ import { ArrowRight, Building2, Compass, Cloud, Globe, Server, ShieldCheck, Slid
 import { buttonClass, Card } from "@/components/ui";
 
 const SCREENS = [
-  { href: "/setup", icon: SlidersHorizontal, step: "1", title: "Describe your buyer", body: "Say who you sell to in plain English. The AI drafts a scoring profile, you refine it in words, then save it." },
+  { href: "/setup", icon: SlidersHorizontal, step: "1", title: "Tell me about your business", body: "Say what you sell, who you've sold to, and your typical deal size. ARIA drafts a scoring profile, you refine it in words, then save it." },
   { href: "/", icon: Compass, step: "2", title: "Find companies", body: "ARIA returns companies that match your profile, ranked by fit, with buying signals and a reason each fits." },
   { href: "/accounts", icon: Building2, step: "3", title: "Research a company", body: "Enter any domain for a fit score, a criterion-by-criterion breakdown and dated buying signals with sources." },
 ];

@@ -2,7 +2,8 @@
 // Everything here is made up, labelled "(sample)", and shaped exactly like aria-mule 0.6.0 replies.
 // Saved sample profiles live in memory and disappear when the dev server restarts (MOCKED).
 import { DEFAULT_ICP, RESERVED_PROFILE_NAMES } from "../icp";
-import type { AskResponse, Icp, ProfilesList, ScoreResponse, ScoreResult, Signal, SignalsResponse, SignalsResult } from "../types";
+import { scoreIcp, type CompanyProfile } from "../score";
+import type { AskResponse, Icp, OutreachResponse, ProfilesList, ScoreResponse, ScoreResult, Signal, SignalsResponse, SignalsResult } from "../types";
 
 export type SampleReply = { status: number; body: unknown };
 
@@ -25,36 +26,45 @@ type Stored = { icp: Icp; saved_at: string };
 const g = globalThis as unknown as { __ariaSampleProfiles?: Map<string, Stored> };
 const store: Map<string, Stored> = g.__ariaSampleProfiles ?? (g.__ariaSampleProfiles = new Map());
 
-// Four made-up company types: fraction of each criterion's points earned, plus the value and reason shown.
-type Part = { value: unknown; frac: number | null; reason: string };
-const ARCHETYPES: Record<string, Part>[] = [
+// Four made-up Clay-shaped company profiles. Sample scores now use the same band/keyword
+// rules as Mule (lib/score.ts), so a change to the ICP changes the sample numbers.
+// data_coverage is included and labelled as sample; values are never guessed.
+const ARCHETYPES: CompanyProfile[] = [
   {
-    employees: { value: "10,001+ employees", frac: 1, reason: "1,000+ employees (counted from 10001)" },
-    industry: { value: "Banking", frac: 1, reason: "high-fit industry" },
-    revenue: { value: "$1B-$10B", frac: 1, reason: "$1B+ revenue" },
-    region: { value: "United States", frac: 1, reason: "US, Canada, UK or EU" },
-    tech_stack: { value: null, frac: null, reason: "" },
+    size: "10,001+ employees",
+    industry: "Banking",
+    annual_revenue: "$1B-$10B",
+    total_funding_usd: 2_000_000_000,
+    country: "United States",
+    technologies: null,
+    type: "Public Company",
   },
   {
-    employees: { value: "5,001-10,000 employees", frac: 1, reason: "1,000+ employees (counted from 5001)" },
-    industry: { value: "Hospitals and Health Care", frac: 1, reason: "high-fit industry" },
-    revenue: { value: "$100M-$500M", frac: 0.6, reason: "$100M-$1B revenue" },
-    region: { value: "Canada", frac: 1, reason: "US, Canada, UK or EU" },
-    tech_stack: { value: "Salesforce, Workday", frac: 1, reason: "uses enterprise SaaS" },
+    size: "5,001-10,000 employees",
+    industry: "Hospitals and Health Care",
+    annual_revenue: "$100M-$500M",
+    total_funding_usd: 400_000_000,
+    country: "Canada",
+    technologies: "Salesforce, Workday",
+    type: "Public Company",
   },
   {
-    employees: { value: "501-1,000 employees", frac: 0.5, reason: "200-999 employees (counted from 501)" },
-    industry: { value: "Software Development", frac: 0.4, reason: "technology (partial fit)" },
-    revenue: { value: 250000000, frac: 0.4, reason: "$100M-$500M total funding (revenue missing) (from total_funding_usd)" },
-    region: { value: "Germany", frac: 1, reason: "US, Canada, UK or EU" },
-    tech_stack: { value: null, frac: null, reason: "" },
+    size: "501-1,000 employees",
+    industry: "Software Development",
+    annual_revenue: null,
+    total_funding_usd: 250_000_000,
+    country: "Germany",
+    technologies: null,
+    type: "Privately Held",
   },
   {
-    employees: { value: "11-50 employees", frac: 0, reason: "under 200 employees (counted from 11)" },
-    industry: { value: "Marketing Services", frac: 0, reason: "No ICP keyword matched." },
-    revenue: { value: null, frac: null, reason: "" },
-    region: { value: "Singapore", frac: 0, reason: "Not in the ICP list." },
-    tech_stack: { value: null, frac: null, reason: "" },
+    size: "11-50 employees",
+    industry: "Marketing Services",
+    annual_revenue: null,
+    total_funding_usd: 8_000_000,
+    country: "Singapore",
+    technologies: null,
+    type: "Privately Held",
   },
 ];
 
@@ -80,18 +90,10 @@ export async function sampleScore(domains: string[], profile?: string): Promise<
       return { domain, company: null, score: null, tier: null, breakdown: [], missing_data: [], match_warning: `Clay returned a different company (other-${domain}) for ${domain}. (sample)`, error: { code: "CLAY_DOMAIN_MISMATCH", reason: "clay_returned_a_different_company", status: null }, ...meta };
     }
     const arch = ARCHETYPES[hash(domain) % ARCHETYPES.length];
-    const breakdown = icp.criteria.map((c) => {
-      const a = arch[c.id];
-      const base = { criterion: c.id, label: c.label ?? c.id, max: c.weight };
-      if (!a || a.frac === null) return { ...base, value: null, points: 0, reason: `No data from Clay for ${c.field}.` };
-      return { ...base, value: a.value, points: Math.round(a.frac * c.weight), reason: a.reason };
-    });
-    const missing = icp.criteria.filter((c) => !arch[c.id] || arch[c.id].frac === null).map((c) => c.id);
-    const total = icp.criteria.reduce((s, c) => s + c.weight, 0);
-    const earned = breakdown.reduce((s, r) => s + r.points, 0);
-    const score = total > 0 ? Math.round((earned * 100) / total) : 0;
-    const tier = tiers.find((t) => score >= t.min)?.tier ?? "D";
-    return { domain, company: `${titleCase(domain)} (sample)`, score, tier, breakdown, missing_data: missing, cached: false, ...meta };
+    const scored = scoreIcp(icp, arch, { domain, company: `${titleCase(domain)} (sample)` });
+    const tier = tiers.find((t) => (scored.score ?? 0) >= t.min)?.tier ?? scored.tier ?? "D";
+    // data_coverage is computed from the sample profile the same way Mule 0.7.6 does; labelled as sample in data_note.
+    return { ...scored, tier, cached: false, ...meta };
   });
   const ranked = results
     .map((r, i) => ({ d: r.domain, s: r.score, i }))
@@ -100,7 +102,7 @@ export async function sampleScore(domains: string[], profile?: string): Promise<
     .map((x) => x.d);
   const body: ScoreResponse = {
     results, ranked, icp_name: icp.name, icp_version: icp.version, icp_profile: profileName,
-    data_note: `SAMPLE DATA, not from Clay. ${icp.data_note ?? ""}`.trim(), correlation_id: corr(),
+    data_note: `SAMPLE DATA, not from Clay. Data coverage figures below are from this sample too. ${icp.data_note ?? ""}`.trim(), correlation_id: corr(),
   };
   return { status: 200, body };
 }
@@ -231,4 +233,42 @@ export async function sampleProfileDelete(name: string): Promise<SampleReply> {
   }
   if (!store.delete(name)) return { status: 404, body: { error: "ICP_PROFILE_NOT_FOUND", message: "No saved ICP profile has that name.", correlation_id: corr(), status: 404 } };
   return { status: 200, body: { deleted: true, name, correlation_id: corr() } };
+}
+
+// 0.8.0 Engage: a sample grounded email (clearly labelled), shaped exactly like Mule's reply.
+export async function sampleOutreach(domain: string): Promise<SampleReply> {
+  await sleep(2600);
+  const name = titleCase(domain);
+  const evidence = [
+    { id: "S1", kind: "signal" as const, text: `funding: ${name} raises Series D to expand its platform (sample headline)`, source_url: `https://example.com/sample/${domain}/funding`, as_of: new Date(Date.now() - 21 * 86400000).toISOString().slice(0, 10) },
+    { id: "S2", kind: "signal" as const, text: `hiring_surge: 2 hiring page(s), e.g. ${name} careers: several open roles (sample)`, source_url: `https://example.com/sample/${domain}/careers`, as_of: null },
+    { id: "F1", kind: "fact" as const, text: "Employees: 1,001-5,000" },
+    { id: "P1", kind: "pain_point" as const, text: "Reps spend hours researching accounts by hand" },
+    { id: "P2", kind: "pain_point" as const, text: "CRM data goes stale between quarters" },
+  ];
+  const body: OutreachResponse = {
+    domain,
+    company: `${name} (sample)`,
+    verdict: { label: "Great fit, reach out now", fit: "strong", timing: "hot" },
+    ok: true,
+    draft: {
+      subject: `${name}'s Series D and the next wave of hires`,
+      body: `Hi {{first_name}},\n\nCongrats on the Series D. With new roles opening across the team, a lot of revenue leaders tell us reps end up spending hours researching accounts by hand, and the CRM goes stale between quarters.\n\nARIA scores every account against your ideal customer profile, checks dated buying signals with sources, and drafts outreach your reps approve before anything is sent. Every claim is cited, so nothing is made up.\n\nWould a short call next week be useful to see it on a few of your target accounts?\n\n{{sender_name}}`,
+    },
+    citations: [
+      { claim: `${name} raised a Series D`, evidence: [evidence[0]] },
+      { claim: `${name} is opening new roles`, evidence: [evidence[1]] },
+      { claim: "Teams like this often research accounts by hand", evidence: [evidence[3]] },
+    ],
+    roles_to_target: [
+      { role: "VP of Sales", why: "Owns rep productivity and pipeline coverage.", evidence: ["P1", "S2"] },
+      { role: "Director of Revenue Operations", why: "Owns CRM data quality.", evidence: ["P2"] },
+    ],
+    guardrail: { checks: { json_layout: true, every_claim_cited: true, no_invented_numbers: true, no_unfilled_placeholders: true, length_ok: true }, errors: [], attempts: 1 },
+    evidence,
+    model: "sample",
+    sent: false,
+    correlation_id: corr(),
+  };
+  return { status: 200, body };
 }

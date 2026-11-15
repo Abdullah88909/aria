@@ -1,5 +1,6 @@
-// Small visual pieces for scores, tiers and buying signals.
+// Small visual pieces for scores, tiers, buying signals and the combined verdict.
 import { cn } from "@/lib/utils";
+import type { Verdict, VerdictTone } from "@/lib/verdict";
 
 export const SIGNAL_LABELS: Record<string, string> = {
   funding: "Funding",
@@ -57,6 +58,28 @@ export function SignalChip({ name, strength }: { name: string; strength?: number
     <span className="inline-flex items-center gap-1.5 rounded-md bg-zinc-800/80 px-1.5 py-0.5 text-[11px] text-zinc-200 ring-1 ring-inset ring-zinc-700/60">
       {signalLabel(name)}
       {typeof strength === "number" ? <StrengthDots value={strength} /> : null}
+    </span>
+  );
+}
+
+// Subtle coloured pill for the combined fit + timing verdict.
+const VERDICT_TONE: Record<VerdictTone, string> = {
+  positive: "bg-emerald-500/10 text-emerald-300 ring-emerald-500/25",
+  wait: "bg-indigo-500/10 text-indigo-300 ring-indigo-500/25",
+  mixed: "bg-amber-500/10 text-amber-300 ring-amber-500/25",
+  unknown: "bg-zinc-800/70 text-zinc-300 ring-zinc-600/40",
+  muted: "bg-zinc-800/40 text-zinc-400 ring-zinc-700/40",
+};
+export function VerdictPill({ verdict, size = "sm" }: { verdict: Verdict; size?: "sm" | "lg" }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex max-w-full items-center whitespace-nowrap rounded-full font-medium ring-1 ring-inset",
+        VERDICT_TONE[verdict.tone],
+        size === "lg" ? "px-3 py-1 text-sm" : "px-2 py-0.5 text-[11px]",
+      )}
+    >
+      {verdict.label}
     </span>
   );
 }

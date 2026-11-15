@@ -1,5 +1,5 @@
 "use client";
-// ICP setup. AI first: describe -> the AI proposes -> refine in plain English -> confirm and save.
+// ICP setup. AI first: tell us about your business -> the AI proposes an ICP -> refine in plain English -> confirm and save.
 // Weight sliders are tucked behind "Advanced" for sales ops.
 import { Suspense, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import Link from "next/link";
@@ -7,8 +7,8 @@ import { useSearchParams } from "next/navigation";
 import { ArrowRight, Check, ChevronDown, FileJson, Info, LoaderCircle, Lock, RefreshCw, Sparkles, Trash2, WandSparkles } from "lucide-react";
 import { api } from "@/lib/client";
 import {
-  CRITERIA, DESC_MAX, DESC_MIN, EMPLOYEE_OPTIONS, LEVELS, type Level, REGIONS, REGION_KEYS, REVENUE_OPTIONS, RESERVED_PROFILE_NAMES, TEMPLATE_NOTES, TEMPLATE_SUMMARY, WEIGHTS_NOTE,
-  icpToProposal, normalizeWeights, proposalToIcp, slugify, templateProposal, validProfileName, weightTotal,
+  CRITERIA, DESC_MAX, DESC_MIN, EMPLOYEE_OPTIONS, FUNDING_OPTIONS, LEVELS, type Level, NOT_WEIGHTED_LABEL, REGIONS, REGION_KEYS, REVENUE_OPTIONS, RESERVED_PROFILE_NAMES, TEMPLATE_NOTES, TEMPLATE_SUMMARY, WEIGHTS_NOTE,
+  describeTarget, icpToProposal, normalizeWeights, proposalToIcp, slugify, templateProposal, validProfileName, weightTotal,
   type CriterionId, type Proposal, type ProposeResponse, type Weights,
 } from "@/lib/icp";
 import type { ApiError, ProfileDetail, SaveProfileResponse } from "@/lib/types";
@@ -19,7 +19,7 @@ import { ErrorState, LoadingState } from "@/components/states";
 import { rememberSavedProfile, useProfiles, userProfiles } from "@/components/profile-select";
 
 const EXAMPLE =
-  "We sell scheduling software to mid-size healthcare clinics and dental groups in the US and Canada. They usually have 50 to 1,000 employees and already use Salesforce or HubSpot.";
+  "We sell scheduling software to dental clinics. Our best customers are 5-50 location groups in the US, and deals are usually $15k-$40k a year.";
 const PROPOSE_STEPS = [
   "Sending your description to ARIA…",
   "The AI is choosing targets and weights…",
@@ -137,21 +137,21 @@ function Setup() {
     <div className="space-y-6">
       <PageHeader
         eyebrow="ICP setup"
-        title="Who do you sell to?"
-        description="Describe your ideal customer in plain English. ARIA's AI proposes a scoring profile, you refine it in words, then confirm and save it."
+        title="Set up your profile"
+        description="Tell ARIA about your business in plain English. It figures out your ideal customer, proposes a scoring profile, and you refine and save it."
       />
       <Stepper step={step} />
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
-          {/* 1. Describe */}
+          {/* 1. Tell us about your business */}
           <Card>
             <CardHeader>
-              <CardTitle>Describe your buyer</CardTitle>
-              <CardDescription>Industries, company size, revenue, regions, the software they already run: whatever matters to you.</CardDescription>
+              <CardTitle>Tell me about your business</CardTitle>
+              <CardDescription>What you sell, who you've sold to, and your typical deal size. ARIA will figure out your ideal customer from this.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
-              <Textarea rows={4} maxLength={DESC_MAX} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={EXAMPLE} aria-label="Describe who you sell to" />
+              <Textarea rows={4} maxLength={DESC_MAX} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={EXAMPLE} aria-label="Tell me about your business" />
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
                 <span className="mr-1 text-zinc-500">How strict? <span className="text-zinc-600">(optional)</span></span>
                 {[{ id: undefined, label: "Default", hint: "Let ARIA decide" }, ...LEVELS].map((l) => (
@@ -230,7 +230,7 @@ function Setup() {
 }
 
 function Stepper({ step }: { step: number }) {
-  const steps = ["Describe", "Review proposal", "Confirm & save"];
+  const steps = ["Your business", "Review proposal", "Confirm & save"];
   return (
     <ol className="flex flex-wrap items-center gap-2 text-xs">
       {steps.map((s, i) => {
@@ -305,11 +305,15 @@ function ProposalCard({ proposal, aiMeta, tweak, setTweak, onTweak }: { proposal
           <Fact label="Regions (HQ)"><ChipList items={proposal.regions.map((k) => REGIONS[k].label)} empty="US & Canada, UK & Ireland, EU (default)" /></Fact>
           <Fact label="Enterprise SaaS they run"><ChipList items={proposal.techKeywords} max={6} /></Fact>
           <Fact label="Company size">
-            <p className="text-sm text-zinc-200">{proposal.minEmployees > 0 ? `Full points from ${fmtCount(proposal.minEmployees)}+ employees` : "Any size"}</p>
+            <p className="text-sm text-zinc-200">{describeTarget("employees", proposal.minEmployees, proposal.maxEmployees)}</p>
           </Fact>
           <Fact label="Revenue">
-            <p className="text-sm text-zinc-200">{proposal.minRevenueUsd > 0 ? `Full points from ${fmtMoney(proposal.minRevenueUsd)}+` : "Any revenue"}</p>
+            <p className="text-sm text-zinc-200">{describeTarget("revenue", proposal.minRevenueUsd, proposal.maxRevenueUsd)}</p>
           </Fact>
+          <Fact label="Funding">
+            <p className="text-sm text-zinc-200">{describeTarget("funding", proposal.minFundingUsd ?? 0, proposal.maxFundingUsd)}</p>
+          </Fact>
+          <Fact label="Company type"><ChipList items={proposal.companyTypes ?? []} empty="Not weighted" /></Fact>
         </div>
 
         {proposal.painPoints?.length ? (
@@ -337,7 +341,7 @@ function ProposalCard({ proposal, aiMeta, tweak, setTweak, onTweak }: { proposal
                 <li key={c.id}>
                   <div className="flex items-baseline justify-between text-sm">
                     <span className="text-zinc-200">{c.short}</span>
-                    <span className="font-mono text-xs tabular-nums text-zinc-400">{w} pts</span>
+                    <span className="font-mono text-xs tabular-nums text-zinc-400">{w === 0 ? NOT_WEIGHTED_LABEL : `${w} pts`}</span>
                   </div>
                   <div className="mt-1.5 h-2 rounded-full bg-zinc-800">
                     <div className="h-2 rounded-full bg-gradient-to-r from-indigo-500 to-violet-500 transition-all" style={{ width: `${(w / maxW) * 100}%` }} />
@@ -433,7 +437,7 @@ function Advanced({ open, setOpen, proposal, setProposal, baseWeights }: { open:
                 <div key={c.id}>
                   <div className="flex items-center justify-between text-sm">
                     <label htmlFor={`w-${c.id}`} className="text-zinc-300">{c.label}</label>
-                    <span className="font-mono text-xs tabular-nums text-zinc-200">{proposal.weights[c.id]}</span>
+                    <span className="font-mono text-xs tabular-nums text-zinc-200">{proposal.weights[c.id] === 0 ? NOT_WEIGHTED_LABEL : proposal.weights[c.id]}</span>
                   </div>
                   <input id={`w-${c.id}`} type="range" min={0} max={100} step={1} value={proposal.weights[c.id]} onChange={(e) => setWeight(c.id, Number(e.target.value))} className="mt-2 w-full" />
                 </div>
@@ -464,16 +468,30 @@ function Advanced({ open, setOpen, proposal, setProposal, baseWeights }: { open:
                   ))}
                 </div>
               </div>
+              <ListField label="Company types (public, private, etc.)" value={proposal.companyTypes ?? []} onChange={(v) => update({ companyTypes: v, weights: v.length && proposal.weights.company_type === 0 ? { ...proposal.weights, company_type: 5 } : proposal.weights })} />
               <div>
                 <Label htmlFor="emp">Company size: full points from</Label>
                 <select id="emp" value={proposal.minEmployees} onChange={(e) => update({ minEmployees: Number(e.target.value) })} className="mt-1.5 h-9 w-full rounded-md border border-zinc-800 bg-zinc-950/60 px-2.5 text-sm">
-                  {EMPLOYEE_OPTIONS.map((n) => <option key={n} value={n}>{n ? `${fmtCount(n)}+ employees` : "Any size"}</option>)}
+                  {EMPLOYEE_OPTIONS.map((n) => <option key={n} value={n}>{n ? `${fmtCount(n)}+ employees` : "Any size (partial credit)"}</option>)}
+                </select>
+              </div>
+              <div>
+                <Label htmlFor="emp-max">Company size: up to (optional)</Label>
+                <select id="emp-max" value={proposal.maxEmployees ?? 0} onChange={(e) => update({ maxEmployees: Number(e.target.value) || null })} className="mt-1.5 h-9 w-full rounded-md border border-zinc-800 bg-zinc-950/60 px-2.5 text-sm">
+                  <option value={0}>No upper limit</option>
+                  {EMPLOYEE_OPTIONS.filter((n) => n > 0).map((n) => <option key={n} value={n}>under {fmtCount(n)} employees</option>)}
                 </select>
               </div>
               <div>
                 <Label htmlFor="rev">Revenue: full points from</Label>
                 <select id="rev" value={proposal.minRevenueUsd} onChange={(e) => update({ minRevenueUsd: Number(e.target.value) })} className="mt-1.5 h-9 w-full rounded-md border border-zinc-800 bg-zinc-950/60 px-2.5 text-sm">
-                  {REVENUE_OPTIONS.map((n) => <option key={n} value={n}>{n ? `${fmtMoney(n)}+` : "Any revenue"}</option>)}
+                  {REVENUE_OPTIONS.map((n) => <option key={n} value={n}>{n ? `${fmtMoney(n)}+` : "Any revenue (partial credit)"}</option>)}
+                </select>
+              </div>
+              <div>
+                <Label htmlFor="fund">Funding: full points from</Label>
+                <select id="fund" value={proposal.minFundingUsd ?? 0} onChange={(e) => update({ minFundingUsd: Number(e.target.value) })} className="mt-1.5 h-9 w-full rounded-md border border-zinc-800 bg-zinc-950/60 px-2.5 text-sm">
+                  {FUNDING_OPTIONS.map((n) => <option key={n} value={n}>{n ? `${fmtMoney(n)}+` : "Any funding (partial credit)"}</option>)}
                 </select>
               </div>
             </div>
@@ -576,7 +594,7 @@ function ProfilesCard({ profiles, busy, error, onLoad, onDelete }: { profiles: R
             <Skeleton className="h-9" />
           </div>
         ) : !rows.length ? (
-          <p className="py-4 text-center text-xs text-zinc-500">No saved profiles yet. Describe your buyer and save your first one.</p>
+          <p className="py-4 text-center text-xs text-zinc-500">No saved profiles yet. Tell ARIA about your business and save your first profile.</p>
         ) : (
           <ul className="divide-y divide-zinc-800/60">
             {rows.map((p) => (
