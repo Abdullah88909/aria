@@ -4,7 +4,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Building2, ChevronRight, Compass, MessageSquare, Search, SlidersHorizontal } from "lucide-react";
+import { Bot, Building2, ChevronRight, Compass, MessageSquare, Search, SlidersHorizontal } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { HealthIndicator } from "./health";
 import { SampleBanner, SampleModeFromUrl } from "./sample-mode";
@@ -15,6 +15,7 @@ const NAV = [
   { href: "/", label: "Find companies", icon: Compass },
   { href: "/accounts", label: "Research a company", icon: Building2 },
   { href: "/chat", label: "AI chat", icon: MessageSquare },
+  { href: "/agents", label: "Agents", icon: Bot },
   { href: "/setup", label: "Setup / ICP", icon: SlidersHorizontal },
 ];
 
