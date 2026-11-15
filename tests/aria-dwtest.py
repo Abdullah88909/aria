@@ -356,7 +356,9 @@ check('B: old news ignored -> news not_detected', OL['news_mentions']['status'] 
 check('B: only old funding news -> Clay total funding, strength 1, says may be out of date', OL['funding']['status'] == 'detected' and OL['funding']['strength'] == 1 and '$705.3M' in OL['funding']['evidence'] and OL['funding']['as_of'] is None)
 nofund = det(ok_all(funding={'ok': False, 'reason': 'provider_error'}), acc=acx(lookupDomain='tiny.io', profile={'found': False, 'domain': 'tiny.io', 'sources': []}), dom='tiny.io')
 check('B: funding search failed and no Clay figure -> not_available', nofund['signals'][0]['status'] == 'not_available')
-sf_tech = tav([{"title": "Salesforce SAP integration guide", "url": "https://help.salesforce.com/sap", "content": "Connect Salesforce to SAP S/4HANA ...", "score": 0.9}])
+# 0.8.1: an own help/docs "integration guide" no longer counts (it describes tools Salesforce integrates with), so SAP comes from a job post that requires it.
+sf_tech = tav([{"title": "Salesforce SAP integration guide", "url": "https://help.salesforce.com/sap", "content": "Connect Salesforce to SAP S/4HANA ...", "score": 0.9},
+               {"title": "Senior Finance Analyst - Salesforce Careers", "url": "https://careers.salesforce.com/en/jobs/jr9/senior-finance-analyst/", "content": "Salesforce finance team; experience with SAP required.", "score": 0.8}])
 sfs = det(ok_all(tech={'ok': True, 'results': sf_tech}), acc=acx(lookupDomain='salesforce.com', profile=t2), dom='salesforce.com')
 check('B: salesforce.com tech_gaps counts SAP but never Salesforce itself', sfs['signals'][2]['strength'] == 1 and sfs['signals'][2]['evidence'] == 'Mentions: SAP')
 grow = det(ok_all(), acc=dict(a_ok, profile=dict(sp, headcount_growth=12)))
@@ -920,7 +922,7 @@ UNK = [{'signal': 'headcount_growth', 'status': 'not_available', 'strength': 0},
 check('0.8.0 brief verdict: A + hot -> Great fit, reach out now', brief(86, 'A', HOT)['label'] == 'Great fit, reach out now')
 check('0.8.0 brief verdict: A + one weak signal -> Great fit, wait', brief(86, 'A', WEAK)['label'] == 'Great fit, wait')
 check('0.8.0 brief verdict: A + nothing detected but unknowns -> timing unknown', brief(86, 'A', UNK)['label'] == 'Great fit, timing unknown')
-check('0.8.0 brief verdict: B + hot -> Low priority; D + hot -> Weak fit, hot signals; no score -> Cannot score', brief(70, 'B', HOT)['label'] == 'Low priority' and brief(20, 'D', HOT)['label'] == 'Weak fit, hot signals' and brief(None, None, HOT)['label'] == "Can't score")
+check('0.8.1 brief verdict: B + hot -> Good fit, reach out now; D + hot -> Weak fit, hot signals; no score -> Cannot score', brief(70, 'B', HOT)['label'] == 'Good fit, reach out now' and brief(20, 'D', WEAK)['label'] == 'Low priority' and brief(20, 'D', HOT)['label'] == 'Weak fit, hot signals' and brief(None, None, HOT)['label'] == "Can't score")
 # MCP: calls are shaped for the shared gatekeeper.
 mc = run('mcp-tool-call.dwl', {'profileId': 'fintech', 'limit': 3}, {'mcpTool': 'discover_companies'})
 check('0.8.0 mcp tool call: discover profileId becomes profile; account_brief checked as icp_score', mc['toolCalls'][0]['input']['profile'] == 'fintech' and run('mcp-tool-call.dwl', {'domain': 'stripe.com'}, {'mcpTool': 'account_brief'})['toolCalls'][0]['name'] == 'icp_score')
@@ -929,4 +931,48 @@ check('0.8.0 mcp tool call passes the same gatekeeper: domain tidied', vmc['ok']
 cr_ = run('mcp-caller-creds.dwl', {'sessionId': 's1', 'additionalProperties': {'Client_ID': ['abc'], 'client_secret': ['xyz']}}, {})
 check('0.8.0 mcp caller creds: headers read case-insensitively, present true', cr_ == {'sessionId': 's1', 'clientId': 'abc', 'clientSecret': 'xyz', 'present': True})
 check('0.8.0 mcp caller creds: no headers -> present false', run('mcp-caller-creds.dwl', {'sessionId': 's1', 'additionalProperties': {}}, {})['present'] is False)
+
+# ================= 0.8.1: AI signal reader (AI judges, Mule verifies) =================
+NOW81 = 1794000000  # fixed "now" (2026-11-07)
+def rfcd(days): 
+    import datetime; return (datetime.datetime.utcfromtimestamp(NOW81 - days * 86400)).strftime('%a, %d %b %Y %H:%M:%S GMT')
+ACC81 = {'profile': {'found': True, 'name': 'Acme Robotics', 'type': 'Privately Held'}}
+SRCH81 = {'funding': {'ok': True, 'results': [
+            {'title': 'Acme Robotics secures $50M Series B to scale warehouse bots', 'snippet': 'Acme Robotics announced it has secured $50M in Series B funding led by Foo Ventures.', 'url': 'https://news.example.com/acme-b', 'published_date': rfcd(20)},
+            {'title': 'Old: Acme raises seed', 'snippet': 'acme robotics seed', 'url': 'https://news.example.com/old', 'published_date': rfcd(500)},
+            {'title': 'Unrelated startup raises $10M', 'snippet': 'Something else entirely', 'url': 'https://news.example.com/other', 'published_date': rfcd(5)}]},
+          'news': {'ok': True, 'results': [{'title': 'Acme Robotics launches Atlas picker for grocers', 'snippet': 'Acme Robotics today launched Atlas, a picking robot for grocery chains.', 'url': 'https://news.example.com/atlas', 'published_date': rfcd(10)}]},
+          'hiring': {'ok': True, 'results': [{'title': 'Careers at Acme Robotics', 'snippet': 'Acme Robotics is hiring 40 engineers across Boston and Austin.', 'url': 'https://acmerobotics.com/careers'}]},
+          'tech': {'ok': True, 'results': []}}
+c81 = run('signals-ai-candidates.dwl', {}, {'signalSearches': SRCH81, 'account': ACC81, 'lookupDomain': 'acmerobotics.com', 'signalNowSec': NOW81})
+check('0.8.1 ai candidates: only about-us results inside their window, numbered R1..', [i['url'] for i in c81['items']] == ['https://news.example.com/acme-b', 'https://news.example.com/atlas', 'https://acmerobotics.com/careers'] and c81['items'][0]['id'] == 'R1' and c81['isPublic'] is False)
+def ver(findings, cand=None):
+    return run('signals-ai-verify.dwl', {}, {'reply': {'text': json.dumps({'findings': findings})}, 'aiCandidates': cand or c81})
+v_ok = ver([{'result': 'R1', 'type': 'funding', 'quote': 'Acme Robotics secures $50M Series B', 'amount': '$50M'},
+            {'result': 'R2', 'type': 'event', 'quote': 'today launched Atlas, a picking robot for grocery chains', 'amount': None},
+            {'result': 'R3', 'type': 'hiring', 'quote': 'Acme Robotics is hiring 40 engineers', 'amount': None}])
+check('0.8.1 ai verify: exact quotes pass (funding, event, hiring) with the source URL attached by Mule', len(v_ok['verified']) == 3 and v_ok['verified'][0]['url'] == 'https://news.example.com/acme-b' and v_ok['rejected'] == [])
+v_para = ver([{'result': 'R1', 'type': 'funding', 'quote': 'Acme Robotics raised fifty million dollars', 'amount': None}])
+check('0.8.1 ai verify: a paraphrased (not word-for-word) quote is rejected', v_para['verified'] == [] and 'word for word' in v_para['rejected'][0]['reason'])
+v_amt = ver([{'result': 'R1', 'type': 'funding', 'quote': 'Acme Robotics secures $50M Series B', 'amount': '$80M'}])
+check('0.8.1 ai verify: an amount that is not in the quote is rejected', v_amt['verified'] == [] and 'amount' in v_amt['rejected'][0]['reason'])
+v_id = ver([{'result': 'R9', 'type': 'funding', 'quote': 'Acme Robotics secures $50M Series B'}])
+check('0.8.1 ai verify: an unknown result id is rejected', v_id['verified'] == [] and v_id['rejected'][0]['reason'] == 'unknown result id')
+v_pub = ver([{'result': 'R1', 'type': 'funding', 'quote': 'Acme Robotics secures $50M Series B'}], dict(c81, isPublic=True))
+check('0.8.1 ai verify: funding for a public company is rejected', v_pub['verified'] == [] and 'public' in v_pub['rejected'][0]['reason'])
+check('0.8.1 ai verify: a non-JSON answer gives ok false and nothing verified', run('signals-ai-verify.dwl', {}, {'reply': {'text': 'I think they raised money'}, 'aiCandidates': c81}) == {'ok': False, 'verified': [], 'rejected': []})
+RULES81 = {'signals': [{'signal': 'funding', 'status': 'not_detected', 'strength': 0}, {'signal': 'hiring_surge', 'status': 'detected', 'strength': 3, 'evidence': 'rules saw 3 pages'},
+                       {'signal': 'tech_gaps', 'status': 'not_detected', 'strength': 0}, {'signal': 'website_traffic', 'status': 'not_available', 'strength': 0},
+                       {'signal': 'news_mentions', 'status': 'detected', 'strength': 1}, {'signal': 'headcount_growth', 'status': 'not_available', 'strength': 0}], 'summary': {}}
+m81 = run('signals-ai-merge.dwl', {}, {'signalResult': RULES81, 'aiVerified': v_ok, 'aiStatus': 'used'})
+sig = {x['signal']: x for x in m81['signals']}
+check('0.8.1 ai merge: verified funding (20 days) upgrades not_detected -> strength 3, method ai_verified, quote kept', sig['funding']['strength'] == 3 and sig['funding']['method'] == 'ai_verified' and sig['funding']['amount'] == '$50M')
+check('0.8.1 ai merge: AI never lowers a signal (rules hiring 3 > AI hiring 1 stays rules)', sig['hiring_surge']['strength'] == 3 and sig['hiring_surge']['method'] == 'rules')
+check('0.8.1 ai merge: one verified event raises news 1 -> 2; summary recomputed; audit trail present', sig['news_mentions']['strength'] == 2 and m81['summary']['total_strength'] == 8 and m81['summary']['top_signals'][0] == 'funding' and m81['ai_reader']['verified'] == 3)
+m_off = run('signals-ai-merge.dwl', {}, {'signalResult': RULES81, 'aiVerified': None, 'aiStatus': 'failed'})
+check('0.8.1 ai merge: AI failed -> rules unchanged, every signal method rules', [x['strength'] for x in m_off['signals']] == [0, 3, 0, 0, 1, 0] and all(x['method'] == 'rules' for x in m_off['signals']) and m_off['ai_reader']['status'] == 'failed')
+# 0.8.1: own docs / app pages never count as tech the company uses (docs.stripe.com/use-stripe-apps/netsuite false positive, seen live).
+t_docs = tech_sig([{"title": "NetSuite app overview", "url": "https://docs.stripe.com/use-stripe-apps/netsuite/overview", "content": "Sync Stripe with NetSuite", "score": 0.9}, {"title": "Stripe for Salesforce", "url": "https://stripe.com/salesforce-connector", "content": "Salesforce", "score": 0.5}], acx(lookupDomain='stripe.com', profile=dict(rT2, name='Stripe')), 'stripe.com')
+check('0.8.1: own docs site and app/connector pages -> tech_gaps not detected', t_docs['status'] == 'not_detected' and t_docs['vendors'] == [])
+check('0.8.1 outreach: tech_gaps is never used as email evidence; prompt forbids describing the data', all(e['id'][0] != 'S' or 'tech_gaps' not in e['text'] for e in run('outreach-evidence.dwl', {}, {'brief': dict(BRIEF, signals=BRIEF['signals'] + [{'signal': 'tech_gaps', 'status': 'detected', 'strength': 1, 'evidence': 'Mentions: SAP'}]), 'icp': OICP})) and 'never mention signals' in oreq['system'])
 print('RESULT:', 'ALL PASS' if not fails else f'{len(fails)} FAILED: {fails}')

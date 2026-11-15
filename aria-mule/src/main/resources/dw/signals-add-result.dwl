@@ -15,6 +15,8 @@ var row = {
   signals: sr.signals default [],
   // {detected_count, total_strength, top_signals}.
   summary: sr.summary default {detected_count: 0, total_strength: 0, top_signals: []},
+  // 0.8.1: the AI reader's audit trail {status, verified, rejected}, when it ran.
+  (ai_reader: sr.ai_reader) if (sr.ai_reader != null),
   // Clay problems for this domain (signals still use web search).
   (clay_error: a.error) if (a.error != null),
   // Clay returned a different company (signals then search by domain only).

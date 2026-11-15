@@ -39,7 +39,8 @@ var layout = {
     ++ " Rules: (1) Every statement about the prospect company must come from the numbered EVIDENCE and be listed in claims with its evidence ids. Never invent facts, numbers, names, dates or quotes."
     ++ " (2) Use only numbers that appear in the evidence or the seller description. (3) S items are real dated signals: if there is one, open with it naturally. If there are none, open with the pain point instead. Do not pretend there is news."
     ++ " (4) P items are hypotheses about companies like this one: phrase them as questions or common challenges, never as facts about this company. (5) Body: 60-140 words, " ++ toneText ++ ", one clear low-pressure ask (for example a short call). No buzzwords, no exclamation marks."
-    ++ " (6) Only these placeholders are allowed: {{first_name}} and {{sender_name}}. No [brackets]. (7) roles_to_target: 2 or 3 job roles who most likely own the pain, each with evidence ids.",
+    ++ " (6) Only these placeholders are allowed: {{first_name}} and {{sender_name}}. No [brackets]. (7) roles_to_target: 2 or 3 job roles who most likely own the pain, each with evidence ids."
+    ++ " (8) Write like a thoughtful person who read the news, not like a tool: never mention signals, evidence, data, scores, research, 'mentions' or how you found anything, and never use the words hiring surge, signal or tech stack.",
   // The task with the evidence.
   messages: [{
     role: "user",

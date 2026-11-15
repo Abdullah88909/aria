@@ -121,7 +121,8 @@ fun pageKind(r) = do {
   ---
   if (isEmpty(h)) null
   // 0.7.6: the company's own partner, integration, connector or marketplace pages list tools it CONNECTS to, not tools it uses, so they never count.
-  else if (((h == domain) or (h endsWith ("." ++ domain))) and ((path contains /\/(partners?|partner-network|technology-partners|integrations?|connectors?|marketplace|apps|app-directory|ecosystem)(\/|\?|#|$|-)/) or (h matches /^(partners?|marketplace|apps|integrations?)\..*/))) null
+  // 0.8.1: also its own product docs / developer / help sites, and any path segment ENDING in -apps, -integrations or -connectors (e.g. /use-stripe-apps/; a job like /sap-integration-architect/ still counts): they describe tools it INTEGRATES with.
+  else if (((h == domain) or (h endsWith ("." ++ domain))) and ((path contains /\/(partners?|partner-network|technology-partners|integrations?|connectors?|marketplace|apps|app-directory|ecosystem)(\/|\?|#|$|-)/) or (path contains /\/([a-z0-9]+-)+(apps?|integrations?|connectors?|plugins?|extensions?)(\/|\?|#|$)/) or (h matches /^(partners?|marketplace|apps|integrations?|docs|developers?|dev|support|help|api|community)\..*/))) null
   // The company's own site or a sub-site (for example docs.stripe.com).
   else if ((h == domain) or (h endsWith ("." ++ domain))) "own site"
   // A job board page with the company's name in the title.

@@ -7,8 +7,8 @@ output application/java
 import take from dw::core::Arrays
 // The brief.
 var b = vars.brief default {}
-// Detected signals with real evidence text (all six, not just timing: tech_gaps is useful context too).
-var sigs = (b.signals default []) filter ((s) -> (s.status == "detected") and (s.evidence is String) and (not isEmpty(trim(s.evidence as String))))
+// Detected signals with real evidence text. 0.8.1: tech_gaps is left out: "a page mentions SAP" is too weak to put in front of a prospect.
+var sigs = (b.signals default []) filter ((s) -> (s.signal != "tech_gaps") and (s.status == "detected") and (s.evidence is String) and (not isEmpty(trim(s.evidence as String))))
 // Fit facts: criteria that earned points and have a readable value.
 var facts = (b.fit.breakdown default []) filter ((r) -> ((r.points default 0) > 0) and (r.value != null))
 // The ICP's buyer pain points (up to 6).

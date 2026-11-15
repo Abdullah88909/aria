@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- signals-ai.xml (0.8.1): the AI signal reader. "The AI judges, Mule verifies, DataWeave decides." -->
+<!-- The AI reads the dated search results and reports funding / hiring / business events with an exact quote. -->
+<!-- Mule checks every quote word for word against the source and checks dates (dw/signals-ai-verify.dwl); only verified findings -->
+<!-- can raise a signal, with fixed strengths (dw/signals-ai-merge.dwl). If the AI is off, slow or wrong, the keyword rules stand. -->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+  <!-- aria-signals-ai-read: input vars.signalResult (rules), vars.signalSearches, vars.account. Output: vars.signalResult (merged), vars.account updated. -->
+  <flow name="aria-signals-ai-read">
+    <!-- Not run yet. -->
+    <set-variable variableName="aiStatus" value="off" />
+    <!-- Nothing verified yet. -->
+    <set-variable variableName="aiVerified" value="#[null]" />
+    <!-- Run only when switched on (ai.signals.mode = ai) and the AI key is set. -->
+    <choice>
+      <!-- On. -->
+      <when expression="#[(lower(trim(p('ai.signals.mode') default 'ai')) == 'ai') and (not isEmpty(trim(p('ai.gateway.apiKey') default '')))]">
+        <!-- The results the AI may read (see dw/signals-ai-candidates.dwl). -->
+        <ee:transform>
+          <!-- Two variables. -->
+          <ee:variables>
+            <!-- vars.aiCandidates = {isPublic, company, items: [R1..]}. -->
+            <ee:set-variable variableName="aiCandidates" resource="dw/signals-ai-candidates.dwl" />
+            <!-- Model routing for this task (ai.signals.*). -->
+            <ee:set-variable variableName="signalsAiConfig"><![CDATA[%dw 2.0
+// Settings for the AI signal reader: its own model, token cap and reasoning switch (model routing).
+output application/java
+// Text property or fallback.
+fun text(name, dflt) = do { var v = trim((p(name) default "") as String) --- if (isEmpty(v)) dflt else v }
+---
+{
+  // Model for reading signals (falls back to ai.model).
+  model: text('ai.signals.model', text('ai.model', "nvidia/nemotron-3.5-lightning-free")),
+  // Output cap.
+  maxTokens: 1200,
+  // Reasoning off unless "on".
+  reasoningOff: lower(text('ai.signals.reasoning', "off")) != "on"
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <!-- Anything to read? -->
+        <choice>
+          <!-- No results about this company: nothing for the AI to judge. -->
+          <when expression="#[isEmpty(vars.aiCandidates.items default [])]">
+            <!-- Say so in the audit trail. -->
+            <set-variable variableName="aiStatus" value="no_results" />
+          </when>
+          <!-- Read them. -->
+          <otherwise>
+            <!-- try: any AI problem leaves the rules in charge. -->
+            <try>
+              <!-- Build the request (see dw/signals-ai-request.dwl). -->
+              <ee:transform>
+                <!-- Replace the payload. -->
+                <ee:message>
+                  <!-- Anthropic Messages body. -->
+                  <ee:set-payload resource="dw/signals-ai-request.dwl" />
+                </ee:message>
+              </ee:transform>
+              <!-- One model call (Vercel AI Gateway; config in ask.xml). -->
+              <http:request method="POST" config-ref="ARIA_Vercel_Gateway" path="/v1/messages" responseTimeout="${ai.signals.timeoutMs}">
+                <!-- Key and API version. -->
+                <http:headers>#[{'x-api-key': p('ai.gateway.apiKey'), 'anthropic-version': '2023-06-01'}]</http:headers>
+                <!-- Read every status ourselves. -->
+                <http:response-validator>
+                  <!-- All statuses. -->
+                  <http:success-status-code-validator values="100..599" />
+                </http:response-validator>
+              </http:request>
+              <!-- The status. -->
+              <set-variable variableName="aiReadStatus" value="#[attributes.statusCode]" />
+              <!-- Read the reply once. -->
+              <ee:transform>
+                <!-- One variable. -->
+                <ee:variables>
+                  <!-- vars.reply. -->
+                  <ee:set-variable variableName="reply" resource="dw/read-model-reply.dwl" />
+                </ee:variables>
+              </ee:transform>
+              <!-- Verify only a good reply. -->
+              <choice>
+                <!-- 200. -->
+                <when expression="#[vars.aiReadStatus == 200]">
+                  <!-- Mule audits the AI (see dw/signals-ai-verify.dwl). -->
+                  <ee:transform>
+                    <!-- One variable. -->
+                    <ee:variables>
+                      <!-- vars.aiVerified = {ok, verified, rejected}. -->
+                      <ee:set-variable variableName="aiVerified" resource="dw/signals-ai-verify.dwl" />
+                    </ee:variables>
+                  </ee:transform>
+                  <!-- Used (or unreadable answer = failed). -->
+                  <set-variable variableName="aiStatus" value="#[if (vars.aiVerified.ok) 'used' else 'failed']" />
+                </when>
+                <!-- Provider error. -->
+                <otherwise>
+                  <!-- Rules only. -->
+                  <set-variable variableName="aiStatus" value="failed" />
+                </otherwise>
+              </choice>
+              <!-- Timeouts and connection problems. -->
+              <error-handler>
+                <!-- Any error. -->
+                <on-error-continue type="ANY">
+                  <!-- Log the type only. -->
+                  <logger level="WARN" message='#[output text/plain --- "ARIA ai signal reader failed, rules used, error=" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+                  <!-- Rules only. -->
+                  <set-variable variableName="aiStatus" value="failed" />
+                </on-error-continue>
+              </error-handler>
+            </try>
+          </otherwise>
+        </choice>
+      </when>
+    </choice>
+    <!-- Merge (always: it also labels every signal with its method; see dw/signals-ai-merge.dwl). -->
+    <ee:transform>
+      <!-- One variable. -->
+      <ee:variables>
+        <!-- vars.signalResult = {signals, summary, ai_reader}. -->
+        <ee:set-variable variableName="signalResult" resource="dw/signals-ai-merge.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Put the merged signals back on the account context. -->
+    <ee:transform>
+      <!-- One variable. -->
+      <ee:variables>
+        <!-- vars.account (see dw/account-with-signals.dwl). -->
+        <ee:set-variable variableName="account" resource="dw/account-with-signals.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <!-- Log counts only. -->
+    <logger level="INFO" message='#[output text/plain --- "ARIA ai signal reader, status=" ++ (vars.aiStatus as String) ++ ", verified=" ++ ((vars.signalResult.ai_reader.verified default 0) as String) ++ ", rejected=" ++ (sizeOf(vars.signalResult.ai_reader.rejected default []) as String) ++ ", correlation_id=" ++ correlationId]' />
+  </flow>
+</mule>

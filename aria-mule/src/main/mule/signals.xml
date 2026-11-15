@@ -50,6 +50,8 @@ output application/java
     <flow-ref name="aria-clay-company-lookup" />
     <!-- Searches and rules for that account. -->
     <flow-ref name="aria-signals-for-account" />
+    <!-- 0.8.1: the AI reads the same results; only quotes Mule verifies can raise a signal (signals-ai.xml). Discover's bulk scan skips this. -->
+    <flow-ref name="aria-signals-ai-read" />
   </flow>
 
   <!-- aria-signals-for-account (0.7.0): 4 Tavily searches at the same time, then the 6 signal rules, for an account already in vars.account. -->

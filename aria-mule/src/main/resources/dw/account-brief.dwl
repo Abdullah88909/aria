@@ -35,9 +35,12 @@ var label = if (fit == "unknown") "Can't score"
   else if ((fit == "strong") and (timing == "hot")) "Great fit, reach out now"
   else if ((fit == "strong") and (timing == "weak")) "Great fit, wait"
   else if ((fit == "strong") and (timing == "unknown")) "Great fit, timing unknown"
+  // 0.8.1: tier B (60-79) is a good fit, not low priority.
+  else if ((fit == "mid") and (timing == "hot")) "Good fit, reach out now"
+  else if ((fit == "mid") and (timing == "weak")) "Good fit, wait"
+  else if ((fit == "mid") and (timing == "unknown")) "Good fit, timing unknown"
   else if ((fit == "weak") and (timing == "hot")) "Weak fit, hot signals"
   else if ((fit == "weak") and (timing == "unknown")) "Weak fit, timing unknown"
-  else if (timing == "unknown") "Low priority, timing unknown"
   else "Low priority"
 ---
 {

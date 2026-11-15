@@ -17,9 +17,9 @@ var b = vars.brief default {}
 var exact = (vars.crmMatches default []) filter ((a) -> tidy(a.Website) == d)
 // The one we update (the first exact match), or null.
 var existing = exact[0] default null
-// Salesforce's standard Rating picklist from the verdict: reach out now = Hot; good fit but wait/unknown = Warm; else Cold.
-var rating = if ((b.verdict.fit == "strong") and (b.verdict.timing == "hot")) "Hot"
-  else if ((b.verdict.fit == "strong") or (b.verdict.timing == "hot")) "Warm"
+// Salesforce's standard Rating picklist from the verdict: good or great fit + hot timing = Hot; good/great fit or hot timing = Warm; else Cold.
+var rating = if (((b.verdict.fit == "strong") or (b.verdict.fit == "mid")) and (b.verdict.timing == "hot")) "Hot"
+  else if ((b.verdict.fit == "strong") or (b.verdict.fit == "mid") or (b.verdict.timing == "hot")) "Warm"
   else "Cold"
 // Today (UTC) as yyyy-MM-dd.
 var today = now() as String {format: "yyyy-MM-dd"}
