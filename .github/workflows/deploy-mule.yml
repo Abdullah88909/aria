@@ -40,7 +40,7 @@ env:
 
 # The two jobs.
 jobs:
-  # Job 1: tests and a package build. No secrets.
+  # Job 1: tests and a package build. Only the Exchange login (to download connectors) is used.
   test:
     # Display name.
     name: Test and package
@@ -90,10 +90,39 @@ jobs:
       - name: Run DataWeave tests
         # Prints PASS/FAIL lines; exits 1 on any failure.
         run: python3 tests/aria-dwtest.py "$GITHUB_WORKSPACE"
+      # Exchange login for downloads: the MCP and Salesforce connectors only live on Anypoint Exchange, and anonymous downloads answer 401.
+      # The file holds only ${env...} references, no secret values.
+      - name: Write Maven settings.xml
+        # Bash with fail-fast options (no tracing).
+        shell: bash
+        # Quoted heredoc: the shell does not expand anything; Maven reads the env vars itself.
+        run: |
+          # Stop on any error.
+          set -euo pipefail
+          # Maven's user folder.
+          mkdir -p ~/.m2
+          # Connected App login for Exchange: username ~~~Client~~~, password clientId~?~clientSecret.
+          cat > ~/.m2/settings.xml <<'XML'
+          <settings xmlns="http://maven.apache.org/SETTINGS/1.0.0">
+            <servers>
+              <server>
+                <id>anypoint-exchange-v3</id>
+                <username>~~~Client~~~</username>
+                <password>${env.ANYPOINT_CLIENT_ID}~?~${env.ANYPOINT_CLIENT_SECRET}</password>
+              </server>
+            </servers>
+          </settings>
+          XML
       # Build the Mule application JAR.
       - name: Package
         # Inside the app folder.
         working-directory: aria-mule
+        # The Connected App login, read by settings.xml (never on a command line).
+        env:
+          # Connected App client ID.
+          ANYPOINT_CLIENT_ID: ${{ secrets.ANYPOINT_CLIENT_ID }}
+          # Connected App client secret.
+          ANYPOINT_CLIENT_SECRET: ${{ secrets.ANYPOINT_CLIENT_SECRET }}
         # Batch mode, no deploy.
         run: mvn -B -ntp package
 
