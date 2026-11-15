@@ -11,6 +11,8 @@
     <set-variable variableName="aiStatus" value="off" />
     <!-- Nothing verified yet. -->
     <set-variable variableName="aiVerified" value="#[null]" />
+    <!-- Why the reader failed, if it does (a short code, never data or keys). -->
+    <set-variable variableName="aiFailReason" value="#[null]" />
     <!-- Run only when switched on (ai.signals.mode = ai) and the AI key is set. -->
     <choice>
       <!-- On. -->
@@ -91,11 +93,15 @@ fun text(name, dflt) = do { var v = trim((p(name) default "") as String) --- if 
                   </ee:transform>
                   <!-- Used (or unreadable answer = failed). -->
                   <set-variable variableName="aiStatus" value="#[if (vars.aiVerified.ok) 'used' else 'failed']" />
+                  <!-- Say why, when the answer was not readable JSON (stop reason helps spot token limits). -->
+                  <set-variable variableName="aiFailReason" value="#[if (vars.aiVerified.ok) null else ('unreadable_answer_stop_' ++ ((vars.reply.stopReason default 'unknown') as String))]" />
                 </when>
                 <!-- Provider error. -->
                 <otherwise>
                   <!-- Rules only. -->
                   <set-variable variableName="aiStatus" value="failed" />
+                  <!-- e.g. provider_status_429 plus the provider's short error type. -->
+                  <set-variable variableName="aiFailReason" value="#['provider_status_' ++ (vars.aiReadStatus as String) ++ (if (vars.reply.errorType != null) ('_' ++ (vars.reply.errorType as String)) else '')]" />
                 </otherwise>
               </choice>
               <!-- Timeouts and connection problems. -->
@@ -106,6 +112,8 @@ fun text(name, dflt) = do { var v = trim((p(name) default "") as String) --- if 
                   <logger level="WARN" message='#[output text/plain --- "ARIA ai signal reader failed, rules used, error=" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
                   <!-- Rules only. -->
                   <set-variable variableName="aiStatus" value="failed" />
+                  <!-- e.g. TIMEOUT or EXPRESSION. -->
+                  <set-variable variableName="aiFailReason" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]" />
                 </on-error-continue>
               </error-handler>
             </try>
@@ -130,6 +138,6 @@ fun text(name, dflt) = do { var v = trim((p(name) default "") as String) --- if 
       </ee:variables>
     </ee:transform>
     <!-- Log counts only. -->
-    <logger level="INFO" message='#[output text/plain --- "ARIA ai signal reader, status=" ++ (vars.aiStatus as String) ++ ", verified=" ++ ((vars.signalResult.ai_reader.verified default 0) as String) ++ ", rejected=" ++ (sizeOf(vars.signalResult.ai_reader.rejected default []) as String) ++ ", correlation_id=" ++ correlationId]' />
+    <logger level="INFO" message='#[output text/plain --- "ARIA ai signal reader, status=" ++ (vars.aiStatus as String) ++ ", reason=" ++ ((vars.aiFailReason default "none") as String) ++ ", verified=" ++ ((vars.signalResult.ai_reader.verified default 0) as String) ++ ", rejected=" ++ (sizeOf(vars.signalResult.ai_reader.rejected default []) as String) ++ ", correlation_id=" ++ correlationId]' />
   </flow>
 </mule>

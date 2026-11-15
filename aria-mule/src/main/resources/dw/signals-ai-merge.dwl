@@ -41,6 +41,8 @@ var detected = (all map ((x, i) -> x ++ {i: i})) filter ((x) -> x.status == "det
   // The audit trail of the AI reading.
   ai_reader: {
     status: vars.aiStatus default "off",
+    // Why it failed (short code, never data or keys), when it did.
+    (reason: vars.aiFailReason) if (vars.aiFailReason != null),
     verified: sizeOf(v),
     rejected: vars.aiVerified.rejected default []
   }
