@@ -3,12 +3,12 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { CircleCheck, CircleHelp, CircleMinus, ExternalLink, Info, MessageSquare, TriangleAlert } from "lucide-react";
+import { CircleCheck, CircleHelp, CircleMinus, ExternalLink, Eye, Info, MessageSquare, TriangleAlert } from "lucide-react";
 import { api } from "@/lib/client";
 import { loadRun, saveRun } from "@/lib/run-store";
 import type { ApiError, ScoreResponse, ScoreResult, Signal, SignalsResponse, SignalsResult } from "@/lib/types";
 import { cn, fmtCount, fmtMoney, hostOf } from "@/lib/utils";
-import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, Skeleton, buttonClass } from "@/components/ui";
+import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Skeleton, buttonClass } from "@/components/ui";
 import { ErrorState, LoadingState } from "@/components/states";
 import { StrengthDots, TierBadge, signalLabel } from "@/components/signals";
 import { verdictFor } from "@/lib/verdict";
@@ -135,6 +135,7 @@ function Detail() {
               <MessageSquare className="h-3.5 w-3.5" />
               Ask ARIA about this account
             </Link>
+            <WatchButton domain={domain} profile={meta?.profile && meta.profile !== "default" ? meta.profile : null} />
           </div>
         </Card>
       ) : null}
@@ -245,6 +246,30 @@ function Detail() {
 
       {meta?.correlation_id ? <p className="font-mono text-[11px] text-zinc-600">score correlation {meta.correlation_id}</p> : null}
     </div>
+  );
+}
+
+// Add this account to the watchlist: Mule then re-checks it on a schedule and alerts when timing turns (see /today).
+function WatchButton({ domain, profile }: { domain: string; profile: string | null }) {
+  const [state, setState] = useState<"idle" | "saving" | "watching" | "error">("idle");
+  async function watch() {
+    setState("saving");
+    const r = await api("/api/watchlist", { method: "POST", body: { domain, ...(profile ? { profile } : {}) } });
+    setState(r.ok ? "watching" : "error");
+  }
+  if (state === "watching") {
+    return (
+      <Link href="/today" className={buttonClass("outline", "sm")}>
+        <Eye className="h-3.5 w-3.5 text-emerald-300" />
+        Watching · see Today
+      </Link>
+    );
+  }
+  return (
+    <Button variant="outline" size="sm" onClick={watch} disabled={state === "saving"}>
+      <Eye className="h-3.5 w-3.5" />
+      {state === "saving" ? "Adding…" : state === "error" ? "Couldn't add, retry" : "Watch this account"}
+    </Button>
   );
 }
 

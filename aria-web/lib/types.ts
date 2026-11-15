@@ -290,3 +290,50 @@ export interface CrmSyncResponse {
   verdict: { label: string; fit: string; timing: string };
   correlation_id?: string | null;
 }
+
+// 0.9.0 Monitor: the watchlist and the alert feed.
+export interface WatchSnapshot {
+  company: string | null;
+  verdict: string | null;
+  fit: string | null;
+  timing: string | null;
+  score: number | null;
+  tier: string | null;
+  strengths: { funding: number; hiring_surge: number; news_mentions: number };
+  funding_as_of: string | null;
+  checked_at: string;
+}
+export interface WatchEntry {
+  domain: string;
+  profile: string | null;
+  added_at: string;
+  last: WatchSnapshot | null;
+}
+export interface WatchlistResponse {
+  watchlist: WatchEntry[];
+  count: number;
+  max: number;
+  max_per_run: string;
+  schedule: string | null;
+  scheduler_enabled: boolean;
+}
+export interface Alert {
+  id: string;
+  domain: string;
+  company: string | null;
+  kind: "ready_now" | "verdict_changed" | "signal_up" | "new_funding";
+  title: string;
+  detail: string;
+  source_url: string | null;
+  verdict: string | null;
+  at: string;
+}
+export interface AlertsResponse {
+  alerts: Alert[];
+  count: number;
+}
+export interface WatchCheckResponse {
+  checked: { domain: string; verdict: string | null; error?: string; alerts: number }[];
+  alerts: Alert[];
+  watched?: number;
+}

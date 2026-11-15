@@ -4,7 +4,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bot, Building2, ChevronRight, Compass, MessageSquare, Search, SlidersHorizontal } from "lucide-react";
+import { BellRing, Bot, Building2, ChevronRight, Compass, MessageSquare, Search, SlidersHorizontal } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { HealthIndicator } from "./health";
 import { SampleBanner, SampleModeFromUrl } from "./sample-mode";
@@ -12,6 +12,7 @@ import { ThemeToggle } from "./theme";
 import { CommandPalette, OPEN_PALETTE_EVENT } from "./command-palette";
 
 const NAV = [
+  { href: "/today", label: "Today", icon: BellRing },
   { href: "/", label: "Find companies", icon: Compass },
   { href: "/accounts", label: "Research a company", icon: Building2 },
   { href: "/chat", label: "AI chat", icon: MessageSquare },
