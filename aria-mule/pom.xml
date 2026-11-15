@@ -213,6 +213,19 @@
             <!-- Address of this repository. -->
             <url>https://repository.mulesoft.org/releases/</url>
         </repository>
+        <!-- MuleSoft's EU Anypoint Exchange: a second public source for MuleSoft's own connectors (MCP, Salesforce). Added after the US
+             Exchange download service stalled and answered 401 for public files while the EU one answered normally. Listed before the US
+             Exchange, so the build does not wait on it. No login needed; nothing of ours is published here. -->
+        <repository>
+            <!-- Name for this repository. -->
+            <id>anypoint-exchange-eu-public</id>
+            <!-- Readable name. -->
+            <name>Anypoint Exchange EU (public connectors)</name>
+            <!-- EU Facade v3 base URL. -->
+            <url>https://maven.eu1.anypoint.mulesoft.com/api/v3/maven</url>
+            <!-- Normal Maven layout. -->
+            <layout>default</layout>
+        </repository>
         <!-- Anypoint Exchange (Maven Facade v3). Needed by `mvn deploy`: the exchange-pre-deploy step reads its publication check file from here (the plugin swaps in the org URL from distributionManagement). Listed last, so normal libraries still come from the public repositories. -->
         <repository>
             <!-- Must match the server id in settings.xml (CI login). -->
