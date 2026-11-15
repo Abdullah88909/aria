@@ -946,6 +946,9 @@ SRCH81 = {'funding': {'ok': True, 'results': [
           'tech': {'ok': True, 'results': []}}
 c81 = run('signals-ai-candidates.dwl', {}, {'signalSearches': SRCH81, 'account': ACC81, 'lookupDomain': 'acmerobotics.com', 'signalNowSec': NOW81})
 check('0.8.1 ai candidates: only about-us results inside their window, numbered R1..', [i['url'] for i in c81['items']] == ['https://news.example.com/acme-b', 'https://news.example.com/atlas', 'https://acmerobotics.com/careers'] and c81['items'][0]['id'] == 'R1' and c81['isPublic'] is False)
+# 0.9.2: the request to the AI must build (a bare "$" in a DataWeave string crashed it with MULE:EXPRESSION on live).
+rq81 = run('signals-ai-request.dwl', {}, {'aiCandidates': c81, 'lookupDomain': 'acmerobotics.com', 'signalsAiConfig': {'model': 'm', 'maxTokens': 1200, 'reasoningOff': True}})
+check('0.9.2 ai request: builds, shows the $50M example, lists the numbered results', '$50M or null' in rq81['system'] and '"R1"' in rq81['messages'][0]['content'] and rq81['temperature'] == 0)
 def ver(findings, cand=None):
     return run('signals-ai-verify.dwl', {}, {'reply': {'text': json.dumps({'findings': findings})}, 'aiCandidates': cand or c81})
 v_ok = ver([{'result': 'R1', 'type': 'funding', 'quote': 'Acme Robotics secures $50M Series B', 'amount': '$50M'},
