@@ -1011,4 +1011,19 @@ check('0.9.1 discover query: a small-company profile (200+ = 0 points) searches 
 check('0.9.1 discover query: a profile whose biggest band earns points has no upper limit', '<=' not in q0['query'] and q0['used']['max_employees'] is None)
 TWO_WEAK = [{'signal': 'hiring_surge', 'status': 'detected', 'strength': 1}, {'signal': 'news_mentions', 'status': 'detected', 'strength': 1}, {'signal': 'funding', 'status': 'not_detected', 'strength': 0}]
 check('0.9.1 brief verdict: careers pages + being in the news (two weak signals) is NOT hot -> Good fit, wait', brief(72, 'B', TWO_WEAK)['label'] == 'Good fit, wait')
+# ================= 0.9.3: colleges (name matching, education search, Clay's "Educational" type) =================
+def uni(name, dom, extra=None): return dict({"clay_company_id": 900, "name": name, "domain": dom, "size": "10,001+", "country": "United States", "industry": "Higher Education", "type": "Educational"}, **(extra or {}))
+hv = [uni("Harvard Medical School", "harvard.edu"), uni("Harvard University", "harvard.edu"), uni("Harvard Law School", "harvard.edu")]
+pkH = run('clay-pick-match.dwl', {"data": hv, "has_more": False}, dict(vc, lookupDomain='harvard.edu'))
+check('0.9.3 match: "Harvard University" fits harvard.edu (school sub-units do not)', pkH['clearMatch'] is True and run('clay-company-response.dwl', {"data": hv}, dict(vc, lookupDomain='harvard.edu'))['name'] == 'Harvard University')
+asu = [uni("Ira A. Fulton Schools of Engineering at Arizona State University", "asu.edu"), uni("Arizona State University", "asu.edu"), uni("Thunderbird School of Global Management", "asu.edu")]
+check('0.9.3 match: initials fit (asu.edu -> Arizona State University; mit.edu -> Massachusetts Institute of Technology)', run('clay-company-response.dwl', {"data": asu}, dict(vc, lookupDomain='asu.edu'))['name'] == 'Arizona State University' and run('clay-pick-match.dwl', {"data": [uni("Massachusetts Institute of Technology", "mit.edu")], "has_more": False}, dict(vc, lookupDomain='mit.edu'))['clearMatch'] is True)
+check('0.9.3 match: still no match for an unrelated name on the domain', run('clay-pick-match.dwl', {"data": [uni("Thunderbird School of Global Management", "asu.edu")], "has_more": False}, dict(vc, lookupDomain='asu.edu'))['clearMatch'] is False)
+icp_edu = {"name": "Edu", "criteria": [
+  {"id": "industry", "field": "industry", "type": "keyword_groups", "weight": 50, "groups": [{"points": 50, "keywords": ["education"]}, {"points": 20, "keywords": ["universities"]}]},
+  {"id": "company_type", "field": "type", "type": "value_list", "weight": 50, "groups": [{"points": 50, "values": ["college", "university", "school"]}]}]}
+qE = run('discover-clay-query.dwl', {}, {'icp': icp_edu, 'discoverRequest': dv({'profileId': 'edu'})})
+check('0.9.3 search: "education" maps to Clay education industries (not ignored)', 'Higher Education' in qE['used']['industries'] and 'industry = "Higher Education"' in qE['query'] and qE['unmapped_industry_keywords'] == [])
+sE = run('icp-score.dwl', uni("Arizona State University", "asu.edu"), {'icp': icp_edu})
+check('0.9.3 score: type "college/university/school" in a profile matches Clay\'s "Educational"', sE['score'] == 100 and [b['points'] for b in sE['breakdown']] == [50, 50])
 print('RESULT:', 'ALL PASS' if not fails else f'{len(fails)} FAILED: {fails}')

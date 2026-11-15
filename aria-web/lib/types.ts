@@ -245,6 +245,9 @@ export interface DiscoverResponse {
 // Top-level meta from discover (0.7.0): how many Clay results were used, cache, budget.
 export interface DiscoverMeta {
   cached?: boolean | null;
+  // 0.9.3: how the profile became a Clay search, and where rows were dropped (used to explain an empty list).
+  mapping?: { industries?: string[]; countries?: string[]; min_employees?: number | null; unmapped_industry_keywords?: string[] } | null;
+  counts?: { returned_by_provider?: number; dropped_no_domain?: number; excluded?: number; filtered_by_tier?: number; results?: number } | null;
   clay_results_used?: number | null;
   budget?: unknown;
 }

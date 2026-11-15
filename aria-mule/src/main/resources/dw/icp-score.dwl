@@ -99,8 +99,10 @@ fun scoreOne(c) = do {
   else if (c."type" == "value_list") do {
     // The value as trimmed lower-case text.
     var t = trim(asText(raw))
+    // 0.9.3: for company type, plain words a profile may use are read as Clay's label ("university" -> "educational").
+    fun typeWord(k) = if (c.field != "type") k else if (["college", "colleges", "university", "universities", "school", "schools", "educational institution", "education"] contains k) "educational" else if (["non-profit", "non profit", "nonprofit organization"] contains k) "nonprofit" else if (["public", "publicly traded"] contains k) "public company" else if (["private"] contains k) "privately held" else k
     // First group that lists this exact value, or null.
-    var g = ((((c.groups default []) filter ((x) -> x is Object)) filter ((x) -> ((x.values default []) map ((k) -> lower((k default "") as String))) contains t))[0]) default null
+    var g = ((((c.groups default []) filter ((x) -> x is Object)) filter ((x) -> ((x.values default []) map ((k) -> typeWord(lower((k default "") as String)))) contains typeWord(t)))[0]) default null
     ---
     if (g == null) base ++ {value: raw, points: 0, reason: "Not in the ICP list.", missing: false}
     else base ++ {value: raw, points: pts(g, weight), reason: (g.label default "matched") as String, missing: false}

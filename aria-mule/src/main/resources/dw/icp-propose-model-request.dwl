@@ -38,6 +38,8 @@ var example = {
     ++ " Same layout as this example: " ++ write(example, "application/json", {indent: false})
     // Allowed criteria.
     ++ " Allowed criteria (id: type, field): employees: employee_bands, size; industry: keyword_groups, industry; revenue: money_bands, annual_revenue; funding: money_bands, total_funding_usd; region: value_list, country; tech_stack: keyword_groups, technologies; company_type: value_list, type. Use 3 to 7, each id once."
+    // 0.9.3: company_type and industry must use the labels Clay stores, or nothing can ever match.
+    ++ " company_type values only: public company, privately held, nonprofit, government agency, educational (colleges, schools). Industry keywords: LinkedIn industry names, e.g. higher education, software, insurance."
     // Which list each criterion type uses (0.7.3: the free model put "groups" on money_bands).
     ++ " employee_bands and money_bands criteria use \"bands\": [{min, points}] and never groups. keyword_groups criteria use \"groups\" with \"keywords\". value_list criteria use \"groups\" with \"values\". Set band numbers from the description; do not copy the example's numbers."
     // Numbers (0.7.3: the weights rule is stated more firmly).

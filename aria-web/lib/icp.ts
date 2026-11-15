@@ -95,7 +95,7 @@ export const FUNDING_OPTIONS = [0, 20_000_000, 100_000_000, 500_000_000];
 // Common Clay "type" values, used when company_type is present but unweighted (groups cannot be empty).
 export const COMPANY_TYPE_VALUES = [
   "public company", "privately held", "partnership", "nonprofit", "government agency",
-  "educational institution", "self-employed",
+  "educational", "educational institution", "self-employed", "self-owned",
 ];
 
 // The built-in starter ICP. Weights match DEFAULT_WEIGHTS. Funding is its own criterion (no revenue fallback).

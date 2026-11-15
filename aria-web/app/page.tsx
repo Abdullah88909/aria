@@ -189,7 +189,7 @@ export default function FindCompaniesPage() {
             </Card>
           </div>
         ) : (
-          <Card className="border-dashed p-10 text-center text-sm text-zinc-400">No companies matched these filters. Try fewer filters or another profile.</Card>
+          <EmptyResult meta={result.meta} tiers={tiers} />
         )
       ) : null}
 
@@ -250,6 +250,27 @@ function discoverErrorTitle(e: ApiError): string | undefined {
 }
 
 // "· Clay results used: 12 · cached · budget: ..." (only the parts the backend sent).
+// 0.9.3: say WHY the list is empty (Clay found nothing, the tier filter hid them, or an industry could not be searched).
+function EmptyResult({ meta, tiers }: { meta?: DiscoverMeta | null; tiers: string[] }) {
+  // Where rows were dropped, from the backend's counts.
+  const found = meta?.counts?.returned_by_provider ?? null;
+  const hidden = meta?.counts?.filtered_by_tier ?? 0;
+  // Industry words the search could not use.
+  const unmapped = meta?.mapping?.unmapped_industry_keywords ?? [];
+  const noIndustry = (meta?.mapping?.industries ?? []).length === 0;
+  // One line per reason that applies.
+  const reasons: string[] = [];
+  if (found === 0) reasons.push("Clay found no companies for this search.");
+  if (hidden > 0) reasons.push(`${hidden} compan${hidden === 1 ? "y was" : "ies were"} found but scored below tier ${tiers.join("/")}. Add tier C to see ${hidden === 1 ? "it" : "them"}.`);
+  if (unmapped.length > 0 && noIndustry) reasons.push(`ARIA has no Clay industry name for "${unmapped.join('", "')}", so the search ignored industry. Edit the profile's industry keywords in Setup.`);
+  return (
+    <Card className="border-dashed p-10 text-center text-sm text-zinc-400">
+      <p>No companies matched these filters.</p>
+      {reasons.length ? reasons.map((r) => <p key={r} className="mt-2 text-zinc-300">{r}</p>) : <p className="mt-2">Try fewer filters or another profile.</p>}
+    </Card>
+  );
+}
+
 function MetaNote({ meta }: { meta?: DiscoverMeta | null }) {
   if (!meta) return null;
   const parts: string[] = [];

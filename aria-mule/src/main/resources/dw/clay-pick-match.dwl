@@ -30,7 +30,7 @@ fun rootKey(d) = domainRoot(d) replace /-/ with ""
 // Words ignored when comparing a company name with the domain (legal endings and similar).
 var nameFillers = ["inc", "incorporated", "corp", "corporation", "co", "company", "ltd", "limited", "llc", "plc", "gmbh", "ag", "sa", "the", "com", "hq", "group", "holdings"]
 // Plain company-name endings that do NOT make a sub-brand ("Salesforce Technologies" is still Salesforce; "Salesforce Ventures" is not).
-var genericEndings = ["technologies", "technology", "tech", "software", "systems", "solutions", "international", "intl", "global", "worldwide", "services", "enterprises", "industries", "usa", "us", "america", "americas"]
+var genericEndings = ["technologies", "technology", "tech", "software", "systems", "solutions", "international", "intl", "global", "worldwide", "services", "enterprises", "industries", "usa", "us", "america", "americas", "university", "college", "institute", "academy"]
 // A name's words: lower-case letters and digits, filler words removed ("Salesforce, Inc." -> ["salesforce"]).
 fun nameWords(n) = if (n is String) ((lower(n as String) splitBy /[^a-z0-9]+/) filter ((w) -> (not isEmpty(w)) and (not (nameFillers contains w)))) else []
 // A name squeezed for comparing: its words joined ("Salesforce, Inc." -> "salesforce").
@@ -49,8 +49,18 @@ fun nameStarts(r, d) = do {
   // A root is needed, no "X by Y", and at least one way fits.
   (sizeOf(rootKey(d)) > 0) and (not looksSubBrand(r)) and (not isEmpty(fits))
 }
-// True if a record's name fits the domain: equals the root, or starts with it followed only by plain endings.
-fun nameMatches(r, d) = nameEquals(r, d) or nameStarts(r, d)
+// 0.9.3: little words skipped when building initials ("Massachusetts Institute of Technology" -> "mit").
+var acronymSkips = ["of", "at", "and", "in", "for", "de"]
+// 0.9.3: true if the domain root is the name's initials, for example asu.edu for "Arizona State University" (common for colleges).
+fun nameAcronym(r, d) = do {
+  // The name's words without the little ones.
+  var w = nameWords(r.name) filter ((x) -> not (acronymSkips contains x))
+  ---
+  // A root of 2+ letters, 2+ words, no "X by Y", and the first letters spell the root.
+  (sizeOf(rootKey(d)) >= 2) and (sizeOf(w) >= 2) and (not looksSubBrand(r)) and (((w map ((x) -> x[0])) joinBy "") == rootKey(d))
+}
+// True if a record's name fits the domain: equals the root, starts with it followed only by plain endings, or (0.9.3) is spelled by its initials.
+fun nameMatches(r, d) = nameEquals(r, d) or nameStarts(r, d) or nameAcronym(r, d)
 // True if a record is a sub-brand or related brand: "X by Y", or a name that contains the root but does not fit it ("Salesforce Ventures", "Trailhead Salesforce").
 fun relatedBrand(r, d) = looksSubBrand(r) or ((sizeOf(rootKey(d)) > 0) and (squeezeName(r.name) contains rootKey(d)) and (not nameMatches(r, d)))
 // Lower end of an employee band ("5,001-10,000" -> 5001, "10,001+" -> 10001); 0 if unreadable.
@@ -63,8 +73,8 @@ fun revLow(v) = if (v is Number) v else if (v is String) do { var g = ((upper(v 
 fun exactRows(rows, d) = rows filter ((r) -> normDomain(r.domain) == normDomain(d))
 // Records on the same registrable domain (salesforce.com and help.salesforce.com both count for salesforce.com).
 fun sameRegRows(rows, d) = rows filter ((r) -> (regDomain(d) != "") and (regDomain(r.domain) == regDomain(d)))
-// How well a name fits: 0 = equals the root, 1 = root plus plain endings, 2 = something else (maybe a renamed company).
-fun nameRank(r, d) = if (nameEquals(r, d)) 0 else if (nameStarts(r, d)) 1 else 2
+// How well a name fits: 0 = equals the root, 1 = root plus plain endings or (0.9.3) initials, 2 = something else (maybe a renamed company).
+fun nameRank(r, d) = if (nameEquals(r, d)) 0 else if (nameStarts(r, d) or nameAcronym(r, d)) 1 else 2
 // The best record (0.7.2), or null. Only records named like the domain are used: the name equals the root, or the root plus plain endings.
 // Never a sub-brand, related brand or differently named record ("Einstein Analytics" or even a renamed company like Meta for facebook.com).
 // Order: name equals root first, then root plus plain endings; within each, the exact domain before a sub-domain, then the most employees, then the most revenue.

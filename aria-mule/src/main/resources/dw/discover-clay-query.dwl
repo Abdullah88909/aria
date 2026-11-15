@@ -21,7 +21,18 @@ var industryMap = {
   "government": ["Government Administration"], "public sector": ["Government Administration"], "public administration": ["Government Administration"],
   "armed forces": ["Armed Forces"], "utilities": ["Utilities"], "software": ["Software Development"],
   "technology": ["Technology, Information and Internet"], "internet": ["Technology, Information and Internet"],
-  "information technology": ["IT Services and IT Consulting"], "it services": ["IT Services and IT Consulting"]
+  "information technology": ["IT Services and IT Consulting"], "it services": ["IT Services and IT Consulting"],
+  // 0.9.3: education (colleges, schools, e-learning), plus other common B2B markets.
+  "education": ["Higher Education", "Primary and Secondary Education", "Education Administration Programs", "E-Learning Providers"],
+  "higher education": ["Higher Education"], "university": ["Higher Education"], "universities": ["Higher Education"],
+  "college": ["Higher Education"], "colleges": ["Higher Education"], "school": ["Primary and Secondary Education"],
+  "schools": ["Primary and Secondary Education"], "k-12": ["Primary and Secondary Education"], "e-learning": ["E-Learning Providers"],
+  "edtech": ["E-Learning Providers"], "nonprofit": ["Non-profit Organizations"], "non-profit": ["Non-profit Organizations"],
+  "real estate": ["Real Estate"], "construction": ["Construction"], "accounting": ["Accounting"], "legal": ["Legal Services", "Law Practice"],
+  "law": ["Law Practice", "Legal Services"], "consulting": ["Business Consulting and Services"], "marketing": ["Advertising Services"],
+  "advertising": ["Advertising Services"], "hospitality": ["Hospitality"], "logistics": ["Transportation, Logistics, Supply Chain and Storage"],
+  "staffing": ["Staffing and Recruiting"], "recruiting": ["Staffing and Recruiting"], "biotech": ["Biotechnology Research"],
+  "biotechnology": ["Biotechnology Research"], "automotive": ["Motor Vehicle Manufacturing"], "media": ["Broadcast Media Production and Distribution"]
 }
 // Short country codes and other spellings -> the country name Clay uses.
 var countryMap = {"us": "United States", "usa": "United States", "u.s.": "United States", "united states of america": "United States", "ca": "Canada",
