@@ -54,6 +54,13 @@
         <!-- Say so. -->
         <set-payload value="#[output application/json --- {error: 'CLAY_NOT_CONFIGURED', message: 'Company data (Clay) is not configured, so ARIA cannot verify facts for an email.', correlation_id: correlationId}]" />
       </when>
+      <!-- 0.9.1: no description of what the seller offers = a vague email. Refuse instead of writing one. -->
+      <when expression="#[isEmpty(trim((vars.outreachRequest.seller default '') as String)) or (sizeOf(trim((vars.outreachRequest.seller default '') as String)) &lt; 20)]">
+        <!-- 400. -->
+        <set-variable variableName="httpStatus" value="#[400]" />
+        <!-- Say what is needed. -->
+        <set-payload value="#[output application/json --- {error: 'SELLER_REQUIRED', message: 'Say what you sell in at least 20 characters (field seller), so the email can explain why you are writing.', correlation_id: correlationId}]" />
+      </when>
       <!-- Keys present. -->
       <otherwise>
         <!-- Breadcrumb. -->

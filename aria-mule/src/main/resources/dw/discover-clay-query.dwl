@@ -59,18 +59,29 @@ var countries = ((rawCountries map ((v) -> do { var k = lower(trim(v as String))
 // 0.7.6: the smallest employee band that still earns points, so part-fit companies are found too and scores can differ.
 // (Before, the query used the full-points band, so every company found got full size points: a flat score.)
 var icpMinEmployees = (((((criterion("employees").bands default []) filter ((b) -> (b is Object) and (b.min is Number) and ((b.points default 0) as Number) > 0)) orderBy ((b) -> b.min as Number))[0].min) default 0)
+// 0.9.1: the LARGEST size that still earns points. If the biggest band earns 0 (for example "200+ employees: 0 points"), companies that big
+// can never fit, so the search stops just below it. Without this, a small-company profile got GitHub, Amazon and Google, all with the same score.
+var empBands = ((criterion("employees").bands default []) filter ((b) -> (b is Object) and (b.min is Number))) orderBy ((b) -> b.min as Number)
+// The highest band that earns points.
+var topScoringMin = ((empBands filter ((b) -> ((b.points default 0) as Number) > 0))[-1].min) default null
+// The first zero-point band above it (its min is the cut-off), or null when the top band earns points.
+var cutBand = if (topScoringMin == null) null else ((empBands filter ((b) -> (((b.points default 0) as Number) == 0) and ((b.min as Number) > (topScoringMin as Number))))[0] default null)
+// Largest employee count to search for, or null for no upper limit.
+var maxEmployees = if (cutBand == null) null else ((cutBand.min as Number) - 1)
 // Smallest employee count: the request's min_employees, else the ICP's.
 var minEmployees = (f.min_employees default icpMinEmployees) as Number
 // The query parts.
 var clauses = (if (isEmpty(industries)) [] else ["(" ++ ((industries map ((x) -> "industry = \"" ++ safe(x) ++ "\"")) joinBy " or ") ++ ")"])
   ++ (if (isEmpty(countries)) [] else ["locations.any(is_headquarters = true and (" ++ ((countries map ((x) -> "country_name = \"" ++ x ++ "\"")) joinBy " or ") ++ "))"])
   ++ (if (minEmployees > 0) ["estimated_employee_count >= " ++ (floor(minEmployees) as String)] else [])
+  // 0.9.1: the upper size limit, when the profile has one.
+  ++ (if ((maxEmployees != null) and (maxEmployees >= minEmployees)) ["estimated_employee_count <= " ++ (floor(maxEmployees as Number) as String)] else [])
 ---
 {
   // The Clay query (a match-all size rule when the ICP gives nothing to filter on).
   query: "select from companies where " ++ (if (isEmpty(clauses)) "estimated_employee_count >= 1" else (clauses joinBy " and ")),
   // What was used, for the reply.
-  used: {industries: industries, countries: countries, min_employees: if (minEmployees > 0) minEmployees else null},
+  used: {industries: industries, countries: countries, min_employees: if (minEmployees > 0) minEmployees else null, max_employees: maxEmployees},
   // ICP keywords that could not be mapped to a Clay industry.
   unmapped_industry_keywords: unmapped
 }

@@ -35,6 +35,9 @@ const CHECKS: { key: keyof OutreachResponse["guardrail"]["checks"]; label: strin
   { key: "json_layout", label: "Readable answer" },
 ];
 
+// Common buyer roles to pick from (you can type any other).
+const ROLES = ["Founder / CEO", "VP of Sales", "Head of Marketing", "Head of Operations", "Head of Engineering"];
+
 const KIND_LABEL: Record<EvidenceItem["kind"], string> = { signal: "signal", fact: "company fact", pain_point: "ICP pain point" };
 
 export function EngagePanel({ domain, profile }: { domain: string; profile?: string | null }) {
@@ -100,6 +103,8 @@ export function EngagePanel({ domain, profile }: { domain: string; profile?: str
     }
   }
 
+  // An email needs to say what you offer: at least a short sentence.
+  const sellerOk = seller.trim().length >= 20;
   const evidenceById = new Map((res?.evidence ?? []).map((e) => [e.id, e]));
 
   return (
@@ -116,15 +121,27 @@ export function EngagePanel({ domain, profile }: { domain: string; profile?: str
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
-        <div className="grid gap-3 md:grid-cols-3">
-          <div className="space-y-1.5">
-            <Label htmlFor="persona">Write to (role)</Label>
-            <Input id="persona" placeholder="e.g. VP of Sales (optional)" value={persona} maxLength={80} onChange={(e) => setPersona(e.target.value)} />
+        <div className="space-y-1.5">
+          <Label htmlFor="seller">What you sell (taken from your Setup description; edit freely)</Label>
+          <Textarea id="seller" rows={2} placeholder="e.g. We help mid-market SaaS teams cut onboarding time in half." value={seller} maxLength={800} onChange={(e) => setSeller(e.target.value)} />
+          {!sellerOk ? <p className="text-[11px] text-amber-300">Needed: without it the email can&rsquo;t say why you&rsquo;re writing.</p> : null}
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="persona">Who is this email to? (their role)</Label>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {ROLES.map((r) => (
+              <button
+                key={r}
+                type="button"
+                onClick={() => setPersona(r)}
+                className={cn("rounded-md px-2.5 py-1 text-xs ring-1 ring-inset transition-colors", persona === r ? "bg-indigo-500/15 text-indigo-200 ring-indigo-500/40" : "text-zinc-400 ring-zinc-700 hover:text-zinc-200")}
+              >
+                {r}
+              </button>
+            ))}
+            <Input id="persona" className="h-8 w-56 text-xs" placeholder="or type a role" value={persona} maxLength={80} onChange={(e) => setPersona(e.target.value)} />
           </div>
-          <div className="space-y-1.5 md:col-span-2">
-            <Label htmlFor="seller">What you sell (one or two sentences)</Label>
-            <Input id="seller" placeholder="e.g. We help mid-market SaaS teams cut onboarding time in half." value={seller} maxLength={800} onChange={(e) => setSeller(e.target.value)} />
-          </div>
+          {!persona.trim() ? <p className="text-[11px] text-amber-300">Pick who you&rsquo;re writing to, so the email speaks to what they own.</p> : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {(["concise", "warm", "direct"] as const).map((t) => (
@@ -137,7 +154,7 @@ export function EngagePanel({ domain, profile }: { domain: string; profile?: str
               {t}
             </button>
           ))}
-          <Button className="ml-auto" onClick={draft} disabled={Boolean(startedAt)}>
+          <Button className="ml-auto" onClick={draft} disabled={Boolean(startedAt) || !sellerOk || !persona.trim()}>
             <Sparkles className="h-4 w-4" />
             {res ? "Draft again" : "Draft email"}
           </Button>
@@ -188,6 +205,9 @@ export function EngagePanel({ domain, profile }: { domain: string; profile?: str
               <div className="grid gap-5 lg:grid-cols-5">
                 {/* The editable draft. */}
                 <div className="space-y-3 lg:col-span-3">
+                  <p className="text-xs text-zinc-400">
+                    To: <span className="text-zinc-100">{persona || "the chosen role"}</span> at <span className="text-zinc-100">{res.company ?? domain}</span>
+                  </p>
                   <div className="space-y-1.5">
                     <Label htmlFor="subject">Subject</Label>
                     <Input id="subject" value={subject} onChange={(e) => setSubject(e.target.value)} />

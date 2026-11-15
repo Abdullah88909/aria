@@ -36,7 +36,7 @@ export function fitLevel(row: Pick<ScoreResult, "score" | "tier" | "error">): Fi
   return "weak";
 }
 
-// Hot = a strong timing signal (strength 2–3), or two or more detected timing signals.
+// Hot = a strong timing signal (strength 2–3).
 // Missing signals, a failed lookup, or not_available (unknown, not negative) stay "unknown".
 // A single weak detected signal, or none detected, is "weak" timing — not hot, and not unknown.
 export function timingLevel(signals: SignalsResult | null | undefined): TimingLevel {
@@ -46,7 +46,8 @@ export function timingLevel(signals: SignalsResult | null | undefined): TimingLe
 
   const detected = timing.filter((s) => s.status === "detected");
   const strong = detected.some((s) => s.strength >= STRONG_STRENGTH);
-  if (strong || detected.length >= 2) return "hot";
+  // 0.9.1: hot needs one strong signal. Several weak ones (careers pages plus being in the news) are not a reason to call now.
+  if (strong) return "hot";
 
   const anyUnknown = timing.some((s) => s.status === "not_available");
   // No detected timing signals, but some are unknown: do not treat that as "no signals".

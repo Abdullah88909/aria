@@ -25,9 +25,10 @@ var detected = timingSignals filter ((s) -> s.status == "detected")
 var anyStrong = not isEmpty(detected filter ((s) -> (s.strength default 0) >= 2))
 // Any timing signal we simply could not check (unknown, not negative).
 var anyUnknown = not isEmpty(timingSignals filter ((s) -> s.status == "not_available"))
-// Timing: hot = a strong signal or 2+ detected; unknown = nothing to read or nothing detected while some are unknown; else weak.
+// Timing: hot = a strong signal (2-3); unknown = nothing to read or nothing detected while some are unknown; else weak.
 var timing = if ((t.clay_error != null) or isEmpty(timingSignals)) "unknown"
-  else if (anyStrong or (sizeOf(detected) >= 2)) "hot"
+  // 0.9.1: hot needs one STRONG signal (strength 2-3). Several weak ones (a careers page plus being in the news) are not a reason to call now.
+  else if (anyStrong) "hot"
   else if (isEmpty(detected) and anyUnknown) "unknown"
   else "weak"
 // The verdict label, in the same order of checks as verdict.ts.

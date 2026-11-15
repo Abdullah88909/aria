@@ -36,7 +36,7 @@ clay: # Clay budget settings for discover (the key itself is NOT here).
 # clay.apiKey (Clay Public API key for company_research) is NOT here on purpose. Set it as a protected property in Runtime Manager; without it the tool is simply switched off.
 mcp: # 0.8.0 MCP server (mcp.xml). None of these are secret.
   maxCallsPerMinute: "30" # 0.9.0: tool calls one client app may make per minute; more gets RATE_LIMITED (protects the Clay and search budgets from a runaway agent).
-  serverVersion: "0.9.0" # The version agents see in the MCP initialize reply.
+  serverVersion: "0.9.1" # The version agents see in the MCP initialize reply.
 sf: # 0.8.0 Salesforce (crm.xml). "not-configured" = Salesforce sync is off. Real values are set in Runtime Manager / CI, never here.
   clientId: "not-configured" # Connected App consumer key. Must never be blank: the connector refuses to start with a blank id.
   tokenUrl: "https://login.salesforce.com/services/oauth2/token" # Replace with https://<your-domain>.my.salesforce.com/services/oauth2/token

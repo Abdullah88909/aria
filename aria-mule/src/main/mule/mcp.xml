@@ -358,10 +358,10 @@
           "domain": {"type": "string", "description": "Company web domain, e.g. stripe.com"},
           "profile": {"type": "string", "description": "Optional saved ICP profile name (see list_icp_profiles)."},
           "persona": {"type": "string", "description": "Optional job role to write to, e.g. VP of Sales."},
-          "seller": {"type": "string", "description": "Optional: what the seller sells, in one or two sentences."},
+          "seller": {"type": "string", "description": "What the seller sells, in one or two sentences (at least 20 characters). Required: without it the email cannot say why you are writing."},
           "tone": {"type": "string", "enum": ["concise", "warm", "direct"]}
         },
-        "required": ["domain"]
+        "required": ["domain", "seller"]
       }]]></mcp:parameters-schema>
       <!-- Success. -->
       <mcp:responses>

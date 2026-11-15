@@ -14,7 +14,7 @@
     <!-- 0.7.1 fixes: Clay record choice (registrable domain; name equals or starts with the domain root; never sub-brands; up to 10 lookup results when unclear), robust ICP draft JSON extraction (fences, prose, JSON strings, thinking fallback, max_tokens 8000, safe WARN shape log), and a hardened discover reply (all logic in dw files, null-safe, tolerant Clay reply reader, step breadcrumbs, safe error detail log). -->
     <!-- 0.7.0 adds POST /api/v1/icp/propose (AI-drafted ICP, validated, not saved), POST /api/v1/companies/discover and the discover_companies tool (Clay company search, ICP score + signals, ranked, 1-hour cache, Clay budget guard), and finishes the 0.6.1 fixes (no sub-brand matches, no funding from IPO/market headlines, tech_gaps only from pages about the company). -->
     <!-- 0.6.0 adds module 2, Buying Signals (POST /api/v1/signals, buying_signals tool), custom ICP profiles per business (inline icp, saved profiles), and an exact domain match in the shared Clay lookup. 0.5.0 added the ICP Scorer; 0.3.x added company_research; 0.2.x added web_search and the agent loop. -->
-    <version>0.9.0</version>
+    <version>0.9.1</version>
     <!-- Build a deployable Mule application JAR. -->
     <packaging>mule-application</packaging>
     <!-- Readable name shown by tools. -->

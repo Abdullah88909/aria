@@ -40,6 +40,7 @@ var layout = {
     ++ " (2) Use only numbers that appear in the evidence or the seller description. (3) S items are real dated signals: if there is one, open with it naturally. If there are none, open with the pain point instead. Do not pretend there is news."
     ++ " (4) P items are hypotheses about companies like this one: phrase them as questions or common challenges, never as facts about this company. (5) Body: 60-140 words, " ++ toneText ++ ", one clear low-pressure ask (for example a short call). No buzzwords, no exclamation marks."
     ++ " (6) Only these placeholders are allowed: {{first_name}} and {{sender_name}}. No [brackets]. (7) roles_to_target: 2 or 3 job roles who most likely own the pain, each with evidence ids."
+    ++ " (9) The email is to ONE person in the PERSONA role: speak to what that role is responsible for. In one plain sentence say what the SELLER offers and why it matters to that role, using only the SELLER text (never invent features, customers or results)."
     ++ " (8) Write like a thoughtful person who read the news, not like a tool: never mention signals, evidence, data, scores, research, 'mentions' or how you found anything, and never use the words hiring surge, signal or tech stack.",
   // The task with the evidence.
   messages: [{
@@ -47,7 +48,7 @@ var layout = {
     content: "PROSPECT: " ++ ((b.company default r.domain) as String) ++ " (" ++ (r.domain as String) ++ ")"
       ++ "\nVERDICT: " ++ ((b.verdict.label default "unknown") as String) ++ " (fit " ++ ((b.verdict.fit default "unknown") as String) ++ ", timing " ++ ((b.verdict.timing default "unknown") as String) ++ ")"
       ++ "\nSELLER: " ++ ((r.seller default ("A company whose ideal customers match the profile \"" ++ ((vars.icp.name default "ICP") as String) ++ "\".")) as String)
-      ++ "\nPERSONA TO WRITE TO: " ++ ((r.persona default "the most relevant role from roles_to_target") as String)
+      ++ "\nPERSONA TO WRITE TO: " ++ ((r.persona default "the role most likely to own the first pain point") as String)
       ++ "\nEVIDENCE: " ++ write(ev, "application/json", {indent: false})
       ++ (if (retry != null) ("\nYOUR PREVIOUS DRAFT WAS REJECTED. Fix exactly these problems: " ++ ((retry.errors default []) joinBy "; ")) else "")
   }]

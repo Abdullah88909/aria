@@ -84,6 +84,12 @@ function Setup() {
   async function propose(desc: string, tweakText: string) {
     setError(null);
     setProposing(Date.now());
+    // Remember what you sell in this browser, so outreach emails can explain why you are writing (see components/engage.tsx).
+    try {
+      window.localStorage.setItem("aria:seller", desc.trim().slice(0, 800));
+    } catch {
+      /* storage blocked: fine */
+    }
     const r = await api<ProposeResponse>("/api/icp/propose", {
       method: "POST",
       body: { description: desc, level, tweak: tweakText || undefined, previous: tweakText ? proposal : undefined },

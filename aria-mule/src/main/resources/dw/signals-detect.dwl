@@ -90,7 +90,7 @@ var funding = if (isPublic) {signal: "funding", status: "not_detected", strength
   else {signal: "funding", status: "not_detected", strength: 0, evidence: "No news of this company raising money in the last 365 days and no Clay funding figure.", source_url: null, as_of: null, rule: fundingRule}
 
 // 2) hiring_surge: pages about hiring at this company.
-var hiringRule = "Pages about this company with a hiring word (hiring, careers, jobs, open roles/positions, recruiting): 1 page = 1, 2 = 2, 3+ = 3; +1 (max 3) for surge words (hiring spree, hiring surge, expanding team, doubling). Counts pages, not a true headcount trend."
+var hiringRule = "Pages about this company with a hiring word (hiring, careers, jobs, open roles/positions, recruiting). 0.9.1: careers pages alone are strength 1 however many there are, because every company has them; surge words (hiring spree, hiring surge, expanding team, doubling) make it 2. Only a hiring event the AI quoted and Mule verified can make it 3."
 // Matching hiring pages (distinct web addresses).
 var hiringHits = (resultsOf(s.hiring) filter ((r) -> aboutUs(r) and (textOf(r) contains /\b(hiring|careers|jobs|job openings|open roles|open positions|recruiting|join our team)\b/))) distinctBy ((r) -> r.url)
 // Any surge words.
@@ -100,7 +100,7 @@ var hiring = if (not (s.hiring.ok default false)) notAvailable("hiring_surge", f
   // Nothing about hiring.
   else if (isEmpty(hiringHits)) {signal: "hiring_surge", status: "not_detected", strength: 0, evidence: "No hiring pages about this company found.", source_url: null, as_of: null, rule: hiringRule}
   // Hiring pages found.
-  else {signal: "hiring_surge", status: "detected", strength: min([3, min([3, sizeOf(hiringHits)]) + (if (surge) 1 else 0)]), evidence: cut((sizeOf(hiringHits) as String) ++ " hiring page(s), e.g. " ++ ((hiringHits[0].title default "") as String)), source_url: hiringHits[0].url, as_of: dayOf(hiringHits[0]), rule: hiringRule}
+  else {signal: "hiring_surge", status: "detected", strength: if (surge) 2 else 1, evidence: cut((sizeOf(hiringHits) as String) ++ " hiring page(s)" ++ (if (surge) " with hiring-surge wording" else " (open roles exist; this alone is not a surge)") ++ ", e.g. " ++ ((hiringHits[0].title default "") as String)), source_url: hiringHits[0].url, as_of: dayOf(hiringHits[0]), rule: hiringRule}
 
 // 3) tech_gaps: enterprise software this company uses, only from pages about the company itself, plus Clay technologies.
 var techRule = "Enterprise SaaS (Salesforce, SAP, Oracle, Workday, ServiceNow, NetSuite, Microsoft Dynamics, HubSpot, Zendesk, Marketo) named on pages about the company itself: its own site, a job board page with its name in the title, or a vendor's customer story with its name in the title; plus Clay technologies if any. Other sites (for example integration consultants) and the company's own partner, integration, connector and marketplace pages are ignored. 1 vendor = 1, 2 = 2, 3+ = 3. The company's own name is never counted."
@@ -153,7 +153,7 @@ var tech = if (not isEmpty(techHits)) {signal: "tech_gaps", status: "detected", 
 var traffic = notAvailable("website_traffic", "No free website-traffic data source is connected (tools like Similarweb are paid), so traffic is never estimated.", "Always not_available until a traffic data source is added.")
 
 // 5) news_mentions: dated news about this company in the last 90 days.
-var newsRule = "Dated news about this company in the last 90 days (undated or older items ignored): 1-2 articles = 1, 3-4 = 2, 5+ = 3."
+var newsRule = "Dated news about this company in the last 90 days (undated or older items ignored). 0.9.1: being in the news is strength 1 however many articles there are, because large companies are always in the news; only a concrete business event the AI quoted and Mule verified makes it 2 or 3."
 // Matching news, newest first.
 var newsHits = ((resultsOf(s.news) filter ((r) -> aboutUs(r) and (ageDays(r) != null) and (ageDays(r) >= 0) and (ageDays(r) <= 90))) distinctBy ((r) -> r.url)) orderBy ((r) -> ageDays(r))
 // The news signal.
@@ -161,7 +161,7 @@ var news = if (not (s.news.ok default false)) notAvailable("news_mentions", fail
   // No recent news.
   else if (isEmpty(newsHits)) {signal: "news_mentions", status: "not_detected", strength: 0, evidence: "No dated news about this company in the last 90 days.", source_url: null, as_of: null, rule: newsRule}
   // Recent news.
-  else {signal: "news_mentions", status: "detected", strength: if (sizeOf(newsHits) >= 5) 3 else if (sizeOf(newsHits) >= 3) 2 else 1, evidence: cut((sizeOf(newsHits) as String) ++ " article(s) in 90 days; latest: " ++ ((newsHits[0].title default "") as String)), source_url: newsHits[0].url, as_of: dayOf(newsHits[0]), rule: newsRule}
+  else {signal: "news_mentions", status: "detected", strength: 1, evidence: cut((sizeOf(newsHits) as String) ++ " article(s) in 90 days; latest: " ++ ((newsHits[0].title default "") as String)), source_url: newsHits[0].url, as_of: dayOf(newsHits[0]), rule: newsRule}
 
 // 6) headcount_growth: only from a Clay growth figure (the Public API company fields have none today).
 var growthRule = "Clay headcount growth % if present: 20%+ = 3, 10%+ = 2, above 0 = 1. Clay's Public API company fields do not include it today."

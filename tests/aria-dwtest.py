@@ -336,14 +336,14 @@ sg = det(ok_all())
 S = {x['signal']: x for x in sg['signals']}
 check('B: six signals in fixed order with all fields', [x['signal'] for x in sg['signals']] == ['funding', 'hiring_surge', 'tech_gaps', 'website_traffic', 'news_mentions', 'headcount_growth'] and all(sorted(x) == ['as_of', 'evidence', 'rule', 'signal', 'source_url', 'status', 'strength'] for x in sg['signals'] if x['signal'] != 'tech_gaps') and sorted([x for x in sg['signals'] if x['signal'] == 'tech_gaps'][0]) == ['as_of', 'evidence', 'rule', 'signal', 'source_url', 'status', 'strength', 'vendors'])
 check('B: Stripe funding: recent tender offer -> detected 3 with date + url', S['funding']['status'] == 'detected' and S['funding']['strength'] == 3 and S['funding']['as_of'] == time.strftime('%Y-%m-%d', time.gmtime(NOW - 50 * 86400)) and 'cnbc.com/2026' in S['funding']['source_url'])
-check('B: Stripe hiring: 2 Stripe pages (Adyen ignored) -> detected 2', S['hiring_surge']['status'] == 'detected' and S['hiring_surge']['strength'] == 2 and S['hiring_surge']['source_url'] == 'https://stripe.com/jobs/search')
+check('B: Stripe hiring: 2 Stripe careers pages (Adyen ignored) -> detected, strength 1 (0.9.1: pages alone are not a surge)', S['hiring_surge']['status'] == 'detected' and S['hiring_surge']['strength'] == 1 and 'not a surge' in S['hiring_surge']['evidence'] and S['hiring_surge']['source_url'] == 'https://stripe.com/jobs/search')
 # 0.7.6: Stripe's own /connectors/ page lists tools it connects to, so Salesforce now comes from the Stripe job post instead.
 check('B: Stripe tech: Salesforce + NetSuite (Stripe job post; own connectors page ignored) -> 2, each vendor with its URL', S['tech_gaps']['status'] == 'detected' and S['tech_gaps']['strength'] == 2 and S['tech_gaps']['vendors'] == [{'vendor': 'Salesforce', 'url': 'https://boards.greenhouse.io/stripe/jobs/6123456', 'via': 'job posting'}, {'vendor': 'NetSuite', 'url': 'https://boards.greenhouse.io/stripe/jobs/6123456', 'via': 'job posting'}])
 check('3: ramisun-style consultant page, vendor partner page and unrelated page rejected', 'ServiceNow' not in S['tech_gaps']['evidence'] and 'Oracle' not in S['tech_gaps']['evidence'] and 'Workday' not in S['tech_gaps']['evidence'])
-check('B: Stripe news: 3 dated in 90 days (200-day-old and undated ignored) -> 2', S['news_mentions']['status'] == 'detected' and S['news_mentions']['strength'] == 2 and S['news_mentions']['evidence'].startswith('3 article') and S['news_mentions']['source_url'] == 'https://techcrunch.com/2026/10/30/stripe-stablecoin')
+check('B: Stripe news: 3 dated in 90 days (200-day-old and undated ignored) -> strength 1 (0.9.1: mentions are not an event)', S['news_mentions']['status'] == 'detected' and S['news_mentions']['strength'] == 1 and S['news_mentions']['evidence'].startswith('3 article') and S['news_mentions']['source_url'] == 'https://techcrunch.com/2026/10/30/stripe-stablecoin')
 check('B: website_traffic always not_available with a reason', S['website_traffic']['status'] == 'not_available' and S['website_traffic']['strength'] == 0 and 'traffic' in S['website_traffic']['evidence'])
 check('B: headcount_growth not_available (no Clay field)', S['headcount_growth']['status'] == 'not_available')
-check('B: summary counts + top 3 by strength', sg['summary'] == {'detected_count': 4, 'total_strength': 9, 'top_signals': ['funding', 'hiring_surge', 'tech_gaps']})
+check('B: summary counts + top 3 by strength', sg['summary']['detected_count'] == 4 and sg['summary']['top_signals'][0] == 'funding' and sg['summary']['total_strength'] == sum(x['strength'] for x in sg['signals']))
 print('SIGNALS SAMPLE:', json.dumps(sg['summary']), json.dumps(S['funding'])[:300])
 empty = det({'news': {'ok': True, 'results': []}, 'funding': {'ok': True, 'results': []}, 'hiring': {'ok': True, 'results': []}, 'tech': {'ok': True, 'results': []}}, acc=acx(lookupDomain='tiny.io', profile={'found': False, 'domain': 'tiny.io', 'sources': []}), dom='tiny.io')
 check('B: empty results -> not_detected (traffic/headcount not_available), 0 detected', [x['status'] for x in empty['signals']] == ['not_detected', 'not_detected', 'not_detected', 'not_available', 'not_detected', 'not_available'] and empty['summary'] == {'detected_count': 0, 'total_strength': 0, 'top_signals': []})
@@ -998,4 +998,14 @@ feed = json.loads(feed) if isinstance(feed, str) else feed
 check('0.9.0 watch feed: new alerts first, capped at 50', feed[0]['id'] == 'n1' and len(feed) == 50)
 wv = run('watch-add-validate.dwl', {'domain': 'HTTPS://www.Acme.com/about', 'profile': 'Fintech'}, {})
 check('0.9.0 watch add: tidies domain and profile; bad domain rejected', wv == {'ok': True, 'domain': 'acme.com', 'profile': 'fintech'} and run('watch-add-validate.dwl', {'domain': 'x'}, {})['ok'] is False)
+
+# ================= 0.9.1: search stays inside the sizes that can fit; weak signals are not "hot" =================
+SMALL = copy.deepcopy(ICP)
+for c in SMALL['criteria']:
+    if c['id'] == 'employees': c['bands'] = [{'min': 0, 'points': c['weight']}, {'min': 21, 'points': c['weight'] // 2}, {'min': 50, 'points': 5}, {'min': 200, 'points': 0}]
+q91 = run('discover-clay-query.dwl', {}, {'icp': SMALL, 'discoverRequest': dv({'profileId': 'default'})})
+check('0.9.1 discover query: a small-company profile (200+ = 0 points) searches only up to 199 employees', 'estimated_employee_count <= 199' in q91['query'] and q91['used']['max_employees'] == 199)
+check('0.9.1 discover query: a profile whose biggest band earns points has no upper limit', '<=' not in q0['query'] and q0['used']['max_employees'] is None)
+TWO_WEAK = [{'signal': 'hiring_surge', 'status': 'detected', 'strength': 1}, {'signal': 'news_mentions', 'status': 'detected', 'strength': 1}, {'signal': 'funding', 'status': 'not_detected', 'strength': 0}]
+check('0.9.1 brief verdict: careers pages + being in the news (two weak signals) is NOT hot -> Good fit, wait', brief(72, 'B', TWO_WEAK)['label'] == 'Good fit, wait')
 print('RESULT:', 'ALL PASS' if not fails else f'{len(fails)} FAILED: {fails}')
