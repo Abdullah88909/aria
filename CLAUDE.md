@@ -61,6 +61,16 @@ Never change system Java; set `JAVA_HOME` per command.
   Every loop needs a machine-decidable done condition, a turn cap and a judge it cannot edit.
 - **Deterministic checks first,** model judges only for what tests cannot decide.
 
+## Starting a phase
+
+If the user says "phase N" (for example "phase 2"):
+1. Read the phase's row in `docs/PHASES.md` (status table) and its brief under "Phase briefs".
+2. Check the previous phase is merged on `main` (`git fetch`, then look at its PR). If it isn't merged, stop and say so.
+3. Create the branch named in the table and switch to it. Don't start on `main`.
+4. Run `/aria-spec` for the first behaviour and wait for Abdullah to approve the acceptance criteria before building.
+
+Never approve acceptance criteria, merge a PR, or mark a phase finished. Those are Abdullah's.
+
 ## Model routing and usage rules (plan §B4a)
 
 Cheapest model that is good enough; Opus only for judgment.

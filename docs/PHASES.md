@@ -19,7 +19,17 @@ Abdullah approves acceptance criteria and merges every PR. No loop does either.
 
 Update this table in the phase's PR. Nothing else needs to change.
 
-## Start a phase (in a new chat)
+## Start a phase by name
+
+In a new chat in `~/Projects/aria`, type `phase N` (for example `phase 2`). `CLAUDE.md` tells Claude to:
+1. Find the phase's row in the status table and its brief below.
+2. Check the previous phase is merged on `main`. If it isn't, stop and say so.
+3. Create the branch in the table and switch to it.
+4. Start `/aria-spec` and wait for approval before building.
+
+Claude can't approve acceptance criteria, merge a PR, or mark a phase finished. Those stay with Abdullah.
+
+## Start a phase (manual brief)
 
 1. Check the previous phase's PR is merged and `main` is up to date:
    ```bash
@@ -56,6 +66,38 @@ Update this table in the phase's PR. Nothing else needs to change.
 - Don't run two phase chats at the same time.
 - Check `/usage` before starting a large task.
 - Turn off MCP connectors the project doesn't use.
+
+## Phase briefs
+
+Each brief is the same as the manual brief above, filled in. Sources are `docs/PLAN.md` §7 and the plan file's Part C (`~/.claude/plans/velvet-growing-fiddle.md`).
+
+**Phase 2 — Decision model and trust fixes.** Branch `docs/phase-2-decision-model` (or `feat/<ac-id>` per change).
+Goal: the four readings and the six action rules in A3, with "what would change my mind", in DataWeave with tests. Required criteria split into Verified, Needs research and Rejected, with no fixed top N (Part C item 3). Entity and event checks: domain, location, parent or franchise operator, event date vs publication date, syndicated copies counted once (item 4). Counterevidence can lower timing, which changes today's "AI can only raise" rule and needs an ADR (item 5).
+Exit: all five anchor accounts get the expected action on fixtures. Today's rules are scored on the same set as the baseline.
+
+**Phase 3 — Salesforce-native layer.** Branch `feat/phase-3-salesforce`.
+Goal: custom objects for evidence, decisions and corrections, with permission sets. An LWC on Account showing the four readings, the action, evidence, and an assumption ledger where a correction recomputes the decision. The Monday queue (A9). Route field and CRM-derived signals (item 6).
+Exit: Apex and LWC tests pass. The eight-locations to franchise correction flips Contact to Research on screen.
+
+**Phase 4 — Outreach lifecycle.** Branch `feat/phase-4-outreach`.
+Goal: draft → approved → dispatching → delivered / failed / unknown → replied, bound to a hash and epoch. Two test inboxes only. Reply matching.
+Exit: double-click Approve sends one email. Provider accepted but CRM write failed is reconciled, not resent.
+
+**Phase 5 — Inbound and crossover.** Branch `feat/phase-5-inbound`.
+Goal: demo-request intake, confident vs ambiguous match, hold on a pending cold draft, correct timeline order (A8).
+Exit: race tests pass for request-before-send and request-after-send.
+
+**Phase 6 — AI judgment and evaluation.** Branch `feat/phase-6-eval`.
+Goal: split research, analysis, verification and drafting. Run 30–50 seller cases, comparing rules, AI, and AI plus verifier. Buying-group map and reply-to-next-step (item 8). Deep research mode with source packs (item 7).
+Exit: error rates, review time, pass^k and cost per accepted recommendation reported.
+
+**Phase 7 — Agentforce, observability, reporting.** Branch `feat/phase-7-observability`.
+Goal: an Agentforce action that explains "why did this move". One trace ID across tools, model calls, approvals and writes. Reports and Tableau views (handoff §8). Optional Slack alert.
+Exit: one run traced end to end. Funnel counts distinct accounts.
+
+**Phase 8 — Demo and story.** Branch `docs/phase-8-demo`.
+Goal: the handoff §11 conversation, scripted against labelled fixtures, plus one real approved send to a test inbox.
+Exit: the 90-second manager and engineer versions delivered.
 
 ## Not automated, on purpose
 
