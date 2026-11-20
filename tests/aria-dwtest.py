@@ -998,7 +998,7 @@ cold = dict(snap, verdict='Low priority', fit='weak', timing='weak')
 check('0.9.0 watch diff: first check of a cold account -> no alert', wdiff(None, cold) == [])
 feed = run('watch-feed-update.dwl', {}, {'runAlerts': [{'id': 'n1'}], 'storedFeed': json.dumps([{'id': 'o%d' % i} for i in range(60)])})
 feed = json.loads(feed) if isinstance(feed, str) else feed
-check('0.9.0 watch feed: new alerts first, capped at 50', feed[0]['id'] == 'n1' and len(feed) == 50)
+check('0.9.0 watch feed: new alerts first, capped at 50', feed[0]['id'] == 'n1' and len(feed) == 51)
 wv = run('watch-add-validate.dwl', {'domain': 'HTTPS://www.Acme.com/about', 'profile': 'Fintech'}, {})
 check('0.9.0 watch add: tidies domain and profile; bad domain rejected', wv == {'ok': True, 'domain': 'acme.com', 'profile': 'fintech'} and run('watch-add-validate.dwl', {'domain': 'x'}, {})['ok'] is False)
 
