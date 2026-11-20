@@ -62,3 +62,16 @@ Skills: `aria-verify`, `aria-spec`, `aria-session`, `aria-loop-check`.
 Agents: `spec-miner` (writes `specs/current/` only), `planner` (read-only),
 `silent-failure-hunter` (read-only; the exit-code bug is its archetype).
 Several are adapted from ECC (github.com/affaan-m/ECC, MIT); ECC itself is not installed.
+
+## Knowledge graph (graphify)
+
+`graphify-out/graph.json` maps the code: TypeScript/Python from graphify, plus Mule flows, HTTP routes,
+MCP tools, `.dwl` scripts, Object Stores and Salesforce writes from `scripts/mule-graph.py`.
+It is local only (gitignored) and rebuilt by git hooks; rebuild by hand with `bash scripts/graph-build.sh` (free, no model).
+
+- For "where / what calls / what uses" questions, ask the graph before grep or Read:
+  `graphify explain "<name>"` (a node and its neighbours — best for `.dwl`, flows, Salesforce objects),
+  `graphify path "<A>" "<B>"`, `graphify query "<question>"`. Then read only the lines it points to.
+- Put this rule in every subagent prompt that explores code.
+- The graph shows structure, not behaviour. Confirm in the source before claiming what code does.
+- Not installed in CI; nothing may depend on it to pass a gate.

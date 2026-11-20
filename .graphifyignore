@@ -1,0 +1,14 @@
+# What graphify leaves out of the knowledge graph (same syntax as .gitignore).
+# Images and screenshots: no code, and the doc pass would spend tokens on them.
+aria-web/screenshots/
+*.png
+# Generated lockfile: thousands of lines, no project knowledge.
+package-lock.json
+# The long historical handoff is superseded by docs/PLAN.md; graphing it would mislead.
+notes/CLAUDE-CODE-HANDOFF.md
+# graphify's own output.
+graphify-out/
+# Dependencies and build output.
+node_modules/
+.next/
+target/

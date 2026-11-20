@@ -38,7 +38,7 @@ jobs:
   # One job: the same gates /aria-verify runs locally.
   verify:
     # Display name.
-    name: Verify (hooks, canary, DataWeave, web types)
+    name: Verify (hooks, canary, graph, DataWeave, web types)
     # GitHub-hosted Linux runner.
     runs-on: ubuntu-latest
     # Stop runaway jobs.
@@ -88,4 +88,4 @@ jobs:
       # (The Mule package gate needs the Exchange login, so it stays in deploy-mule.yml for now.)
       - name: Run verification gates
         # The same script as /aria-verify.
-        run: bash scripts/verify.sh hooks canary dw web
+        run: bash scripts/verify.sh hooks canary graph dw web
