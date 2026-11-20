@@ -37,7 +37,7 @@ for g in $gates; do
     hooks) run_gate hooks bash .claude/hooks/test-hooks.sh ;;
     # The canary: a failing DataWeave check must make the test script exit 1.
     canary) run_gate canary python3 tests/test_dwtest_exit.py ;;
-    # The Mule-to-graph extractor still reads the flows correctly (plain Python, no graphify needed).
+    # The Mule flow map (scripts/mule-graph.py) still reads the flows correctly (plain Python).
     graph) run_gate graph python3 tests/test_mule_graph.py ;;
     # The real DataWeave checks (needs the dw CLI).
     dw) if command -v dw >/dev/null 2>&1 || [ -n "${ARIA_DW_BIN:-}" ]; then run_gate dw python3 tests/aria-dwtest.py; else record dw SKIP "dw CLI not found"; fi ;;

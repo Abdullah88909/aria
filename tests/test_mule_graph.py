@@ -60,7 +60,7 @@ open(os.path.join(d, 'demo.xml'), 'w').write(FIXTURE)
 g = run(d)
 e = edges(g)
 ids = {n['id'] for n in g['nodes']}
-check('fixture: schema keys graphify reads', {'nodes', 'links', 'graph'} <= set(g) and g['graph']['schema_version'] == 1)
+check('fixture: node-link schema keys',{'nodes', 'links', 'graph'} <= set(g) and g['graph']['schema_version'] == 1)
 check('fixture: route node "POST /api/v1/demo" routes to demo-flow', ('mule_route_post_api_v1_demo', 'routes_to', 'mule_flow_demo_flow') in e)
 check('fixture: router calls demo-flow', ('mule_flow_router', 'calls', 'mule_flow_demo_flow') in e)
 check('fixture: demo-flow uses demo-records.dwl', ('mule_flow_demo_flow', 'uses_script', 'mule_dw_demo_records_dwl') in e)
@@ -79,6 +79,13 @@ check('real: every .dwl a flow uses exists on disk', mapped <= dwl)
 check('real: the crm sync flow creates a Salesforce Task', any(r == 'creates_salesforce' and t == 'mule_sf_task' for _, r, t in re_))
 check('real: POST /api/v1/crm/sync is a route', 'mule_route_post_api_v1_crm_sync' in {n['id'] for n in real['nodes']})
 check('real: signals-ai-verify.dwl has a caller', any(t == 'mule_dw_signals_ai_verify_dwl' for _, _, t in re_))
+
+# --- --explain: the everyday use. It must name the caller with file:line, and exit 4 for an unknown name.
+x = subprocess.run([sys.executable, SCRIPT, '--explain', 'signals-ai-verify.dwl'], capture_output=True, text=True)
+check('explain: signals-ai-verify.dwl shows its calling flow with file:line',
+      x.returncode == 0 and '<- aria-signals-ai-read  [uses_script]  aria-mule/src/main/mule/signals-ai.xml:' in x.stdout)
+y = subprocess.run([sys.executable, SCRIPT, '--explain', 'no-such-thing-xyz'], capture_output=True, text=True)
+check('explain: unknown name exits 4', y.returncode == 4)
 
 print('RESULT:', 'ALL PASS' if not fails else f'{len(fails)} FAILED: {fails}')
 sys.exit(1 if fails else 0)

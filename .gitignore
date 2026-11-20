@@ -19,5 +19,3 @@ node_modules/
 # Claude Code: per-machine settings and loop state are never committed.
 .claude/settings.local.json
 .claude/state/
-# graphify knowledge graph: rebuilt locally by git hooks, never committed.
-graphify-out/

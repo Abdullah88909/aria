@@ -29,6 +29,11 @@ A model's answer is never permission to act.
 | Exit-code canary | `python3 tests/test_dwtest_exit.py` — proves a failing check exits 1 |
 | Mule package | `cd aria-mule && mvn -B -ntp package` (needs Java 17 and Exchange login) |
 | Web types | `cd aria-web && npm run typecheck` |
+| Mule flow map | `python3 tests/test_mule_graph.py` |
+
+**Mule questions** ("what calls this .dwl", "where is the Task written"): run
+`python3 scripts/mule-graph.py --explain "<flow, .dwl or Salesforce object>"` before grepping the XML.
+It prints callers and callees with file:line, for free.
 
 Local tools live in `~/.local/bin` (`mvn`, `dw`, `sf`). Set `DW_HOME=~/.local/opt/dw-2.12.3` for `dw`.
 Never change system Java; set `JAVA_HOME` per command.
@@ -81,16 +86,3 @@ Skills: `aria-verify`, `aria-spec`, `aria-session`, `aria-loop-check`.
 Agents: `Explore` (Haiku search), `spec-miner` (writes `specs/current/` only), `planner` (read-only),
 `silent-failure-hunter` (read-only; the exit-code bug is its archetype).
 Several are adapted from ECC (github.com/affaan-m/ECC, MIT); ECC itself is not installed.
-
-## Knowledge graph (graphify)
-
-`graphify-out/graph.json` maps the code: TypeScript/Python from graphify, plus Mule flows, HTTP routes,
-MCP tools, `.dwl` scripts, Object Stores and Salesforce writes from `scripts/mule-graph.py`.
-It is local only (gitignored) and rebuilt by git hooks; rebuild by hand with `bash scripts/graph-build.sh` (free, no model).
-
-- For "where / what calls / what uses" questions, ask the graph before grep or Read:
-  `graphify explain "<name>"` (a node and its neighbours — best for `.dwl`, flows, Salesforce objects),
-  `graphify path "<A>" "<B>"`, `graphify query "<question>"`. Then read only the lines it points to.
-- Put this rule in every subagent prompt that explores code.
-- The graph shows structure, not behaviour. Confirm in the source before claiming what code does.
-- Not installed in CI; nothing may depend on it to pass a gate.

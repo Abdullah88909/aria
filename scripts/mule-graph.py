@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-# Turn ARIA's Mule flow XML into a graphify graph fragment (graphify cannot parse Mule .xml or .dwl).
-# Deterministic: no network, no model, same input -> same output.
-# Run: python3 scripts/mule-graph.py [mule_dir] [-o out.json]
-#      default mule_dir = aria-mule/src/main/mule, default out = graphify-out/mule-graph.json
-# Then merge: graphify merge-graphs graphify-out/graph.json graphify-out/mule-graph.json --out graphify-out/graph.json
+# Map ARIA's Mule app from its flow XML: what calls what, which .dwl each flow runs, what it writes.
+# Deterministic: no network, no model, same input -> same output. Cheaper than grepping 15 XML files.
+# Run: python3 scripts/mule-graph.py --explain signals-ai-verify.dwl   (callers and callees of a node)
+#      python3 scripts/mule-graph.py --explain "Salesforce Task"
+#      python3 scripts/mule-graph.py [mule_dir] -o out.json             (the whole graph as JSON)
+#      default mule_dir = aria-mule/src/main/mule
 # Captures: flows and sub-flows, flow-refs, HTTP routes (from main.xml's choice), MCP tools,
 # DataWeave resources (.dwl), Object Stores, HTTP requests, Salesforce operations.
+# The JSON uses the common node-link shape (nodes + links), so graph tools can load it.
 import json, os, re, sys
 import xml.etree.ElementTree as ET
 
@@ -35,7 +37,7 @@ def slug(text):
 
 
 class Graph:
-    # Collects nodes and links in graphify's node-link format.
+    # Collects nodes and links in node-link format.
     def __init__(self):
         self.nodes, self.links, self._ids, self._edges = [], [], set(), set()
 
@@ -58,7 +60,7 @@ class Graph:
                                '_origin': 'mule-graph', 'source_file': src, 'source_location': f'L{line}'})
 
     def data(self):
-        # The JSON shape graphify writes (schema_version 1).
+        # Node-link JSON (schema_version 1).
         return {'directed': True, 'multigraph': False, 'graph': {'schema_version': 1, 'producer': 'scripts/mule-graph.py'},
                 'nodes': self.nodes, 'links': self.links, 'hyperedges': []}
 
@@ -141,26 +143,51 @@ def walk(g, el, fid, text, src, route=None):
             g.link(fid, hid, 'calls_http', src, line_of(text, f'path="{child.get("path", "")}"'))
         elif k == 'salesforce' and t in ('create', 'update', 'upsert', 'delete', 'query', 'salesforce-query'):
             obj = child.get('type') or (re.search(r'FROM\s+(\w+)', ''.join(child.itertext()) or '') or [None, 'SOQL'])[1]
-            sid = g.node('mule_sf_' + slug(obj), 'Salesforce ' + obj, src, line_of(text, f'<salesforce:{t}'), 'salesforce_object')
+            # Line of this operation: by its type="..." when present, else the first <salesforce:op>.
             ln = line_of(text, f'type="{obj}"') if child.get('type') else line_of(text, f'<salesforce:{t}')
+            sid = g.node('mule_sf_' + slug(obj), 'Salesforce ' + obj, src, ln, 'salesforce_object')
             g.link(fid, sid, 'reads_salesforce' if 'query' in t else f'{t}s_salesforce', src, ln)
         # Keep walking: transforms, choices, scopes and error handlers hold more of the above.
         walk(g, child, fid, text, src, route)
 
 
+def explain(g, name):
+    # Print every node whose label matches name (case-insensitive), with its incoming and outgoing links.
+    by_id = {n['id']: n for n in g.nodes}
+    hits = [n for n in g.nodes if n['label'].lower() == name.lower()] or \
+           [n for n in g.nodes if name.lower() in n['label'].lower()]
+    for n in hits:
+        print(f"{n['label']}  [{n['metadata']['mule_kind']}]  {n['source_file']}:{n['source_location'][1:]}")
+        for l in g.links:
+            if l['target'] == n['id']:
+                print(f"  <- {by_id[l['source']]['label']}  [{l['relation']}]  {l['source_file']}:{l['source_location'][1:]}")
+        for l in g.links:
+            if l['source'] == n['id']:
+                print(f"  -> {by_id[l['target']]['label']}  [{l['relation']}]  {l['source_file']}:{l['source_location'][1:]}")
+    # Exit 4 when nothing matched, so scripts can tell "no such node" from an answer.
+    return 0 if hits else 4
+
+
 def main(argv):
-    # Arguments: optional mule dir, optional -o output path.
+    # Arguments: optional mule dir, optional -o output path, optional --explain NAME.
     mule_dir = os.path.join(REPO, 'aria-mule', 'src', 'main', 'mule')
-    out = os.path.join(REPO, 'graphify-out', 'mule-graph.json')
+    out, name = None, None
     args = list(argv)
     if '-o' in args:
         i = args.index('-o'); out = args[i + 1]; del args[i:i + 2]
+    if '--explain' in args:
+        i = args.index('--explain'); name = args[i + 1]; del args[i:i + 2]
     if args:
         mule_dir = args[0]
     g = build(mule_dir)
-    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-    json.dump(g.data(), open(out, 'w'), indent=1)
-    print(f'mule-graph: {len(g.nodes)} nodes, {len(g.links)} links -> {out}')
+    if out:
+        os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+        json.dump(g.data(), open(out, 'w'), indent=1)
+        print(f'mule-graph: {len(g.nodes)} nodes, {len(g.links)} links -> {out}')
+    if name:
+        return explain(g, name)
+    if not out:
+        print(f'mule-graph: {len(g.nodes)} nodes, {len(g.links)} links (use --explain NAME or -o FILE)')
     return 0
 
 

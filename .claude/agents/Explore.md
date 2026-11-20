@@ -11,6 +11,8 @@ Never read `.env*`, `**/secrets*`, `.anypoint-deploy.env`, `.clay-oauth.json` or
 
 ## How to search
 
+0. You have no Bash. If the prompt includes output from `scripts/mule-graph.py --explain`, start from
+   those file:line pointers.
 1. Grep for the exact name first (flow name, `.dwl` file name, route path, function). Narrow with Glob.
 2. Mule map: routes are in `aria-mule/src/main/mule/main.xml` (a `<choice>` on `attributes.requestPath`),
    flows in `aria-mule/src/main/mule/*.xml`, DataWeave in `aria-mule/src/main/resources/dw/`
