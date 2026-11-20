@@ -1,0 +1,40 @@
+# Stockwise discovery baseline — 2026-11-20
+#
+# Live scoring (qualified_share_top10, missed counts) requires Mule running
+# in mock mode at localhost:8081.  Run:
+#   python3 scripts/score-eval-set.py evals/expected/stockwise-discovery.yml --mock
+# once the Mule app is available in Phase 2 to overwrite the null fields below.
+
+run_date: "2026-11-20"
+fixture: evals/expected/stockwise-discovery.yml
+provider: mock
+
+# Live-API metrics — to be filled in Phase 2 (requires Mule running)
+qualified_share_top10: null
+missed_known_good_count: null
+unsupported_reason_count: null
+
+# Fixture-level metrics — confirmed today by validate-eval-set.py
+total_accounts: 40
+category_counts:
+  clear_fit: 10
+  borderline: 10
+  lookalike: 10
+  known_good_miss: 10
+action_counts:
+  contact: 9
+  research: 9
+  watch: 8
+  skip: 12
+  hand_to_owner: 2
+trap_types_covered:
+  - franchise_authority
+  - stale_signal
+  - entity_ambiguity
+  - existing_customer
+  - concurrent_inbound
+  - single_store_disqualifier
+  - incumbent_contract
+  - opted_out_contact
+anchor_accounts_verified: true
+validator_exit_code: 0

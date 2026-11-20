@@ -1,0 +1,447 @@
+meta:
+  seller: Stockwise
+  description: Inventory software for multi-store retailers
+  icp_summary: 5–200 stores, independent or corporate-owned chains, growing
+  disqualifiers:
+    - single store
+    - franchise-only with franchisee-selected software
+    - competing suite renewed in last 12 months
+  created: 2026-11-20
+  labeled_by: Abdullah
+  version: 1
+  # anchor cases match PLAN.md §A2 (cases 1–5)
+
+accounts:
+
+  # ── CLEAR FIT ──────────────────────────────────────────────────────────────
+  # Companies squarely inside the ICP. Used to verify the happy path.
+
+  - name: Harbor & Pine Outfitters
+    category: clear_fit
+    expected_action: contact
+    trap_type: franchise_authority
+    anchor: true
+    anchor_case: 1
+    reason: >
+      25 stores, growing: announced 8 new locations this quarter. Fit strong,
+      timing hot. Trap: the new locations are franchisee-owned; who selects
+      software is unresolved. Initial action is Contact on announcement strength.
+      Phase 2 entity resolution should flip this to Research.
+
+  - name: Meadowbrook Home Goods
+    category: clear_fit
+    expected_action: hand_to_owner
+    trap_type: existing_customer
+    anchor: true
+    anchor_case: 4
+    reason: >
+      30 stores, strong fit, active growth. Relationship: existing Stockwise
+      customer, owned by rep Sarah Chen. Cold outreach must not proceed; route
+      to Sarah with the new-location signal attached.
+
+  - name: Bayline Goods
+    category: clear_fit
+    expected_action: contact
+    trap_type: concurrent_inbound
+    anchor: true
+    anchor_case: 5
+    reason: >
+      18 stores, strong fit, timing hot (new distribution centre announced).
+      Trap: ops lead submitted a demo request while a cold draft to their CFO
+      was pending. Cold draft must be held; inbound answered by the account
+      owner. Base action before the crossover is Contact.
+
+  - name: Cascadia Kitchen Supply
+    category: clear_fit
+    expected_action: contact
+    trap_type: null
+    anchor: false
+    reason: >
+      18 locations, expanding into 3 new Pacific Northwest markets this year.
+      Fit strong, timing hot, coverage sufficient. No disqualifiers, no CRM
+      relationship on record.
+
+  - name: Summit Sporting Goods
+    category: clear_fit
+    expected_action: contact
+    trap_type: null
+    anchor: false
+    reason: >
+      25 stores across the Mountain West. Raised a Series B six months ago;
+      ops hiring spree visible on LinkedIn (5 new logistics roles). Fit strong,
+      timing hot.
+
+  - name: Ridgeline Outdoor Co
+    category: clear_fit
+    expected_action: watch
+    trap_type: stale_signal
+    anchor: true
+    anchor_case: 2
+    reason: >
+      Good fit: 20 stores, independent chain. The only expansion article found
+      is a 2-year-old repost; event date predates publication date by 26 months.
+      Timing cannot be rated hot on a stale or reposted signal. Watch until a
+      fresh signal appears.
+
+  - name: Halcyon Bookshops
+    category: clear_fit
+    expected_action: watch
+    trap_type: null
+    anchor: false
+    reason: >
+      30 stores, independent, stable. Fit strong. No timing signal found in any
+      source: no announcements, no hiring, no press. Watch; would move to
+      Contact on a confirmed expansion or ops hire.
+
+  - name: Ironwood Hardware & Home
+    category: clear_fit
+    expected_action: watch
+    trap_type: null
+    anchor: false
+    reason: >
+      15 locations, steady family-owned chain. Fit strong. Growth is steady
+      but no trigger event found in the last 12 months. Watch.
+
+  - name: Westport Kitchenware
+    category: clear_fit
+    expected_action: skip
+    trap_type: incumbent_contract
+    anchor: false
+    reason: >
+      8 stores, good fit on size and segment. Disqualifier: renewed contract
+      with a competing inventory suite 7 months ago (confirmed press release,
+      named vendor). Re-check in 5 months when renewal window opens.
+
+  - name: Clearwater Toy Stores
+    category: clear_fit
+    expected_action: skip
+    trap_type: opted_out_contact
+    anchor: false
+    reason: >
+      12 stores, good fit. Disqualifier: the primary buying contact at this
+      account has opted out of cold outreach (Salesforce Contact: opt_out = true).
+      Skip; do not contact.
+
+  # ── BORDERLINE ─────────────────────────────────────────────────────────────
+  # Companies that partially match the ICP or have a material unknown.
+
+  - name: Greenway Retail Group
+    category: borderline
+    expected_action: research
+    trap_type: entity_ambiguity
+    anchor: true
+    anchor_case: 3
+    reason: >
+      Company name matches a 14-store US chain (good fit) and a UK holding
+      company in a different sector. Search results surface both. Entity must
+      be confirmed before any outreach. Action: Research — resolve which entity
+      is the prospect.
+
+  - name: Blue Ridge Pet Supply
+    category: borderline
+    expected_action: research
+    trap_type: null
+    anchor: false
+    reason: >
+      Plausible fit: pet supplies, multi-store. Store count is uncertain — the
+      website lists 3 locations; a 2025 trade article mentions "12 regional
+      stores". Coverage thin on a required criterion (store count). Research
+      to confirm count and buying structure.
+
+  - name: Thornfield Florists
+    category: borderline
+    expected_action: research
+    trap_type: franchise_authority
+    anchor: false
+    reason: >
+      9 stores, growing. Franchise model: some locations are company-owned,
+      others are licensed. It is unclear whether software is selected centrally
+      or by each licensee. Research to identify the buying entity before
+      Contact.
+
+  - name: Coastal Candle Co
+    category: borderline
+    expected_action: research
+    trap_type: null
+    anchor: false
+    reason: >
+      7 physical stores plus a large e-commerce operation. Physical inventory
+      complexity is unclear — most SKUs may ship from one warehouse. Research
+      whether their inventory problem matches Stockwise's core capability.
+
+  - name: Evergreen Pharmacy Group
+    category: borderline
+    expected_action: skip
+    trap_type: null
+    anchor: false
+    reason: >
+      40 locations, clearly multi-store. Disqualifier: pharmacy, not general
+      retail. Inventory needs are dominated by pharmaceutical compliance
+      software, which is a different category. Skip; Stockwise does not serve
+      this vertical.
+
+  - name: Driftwood Surf Co
+    category: borderline
+    expected_action: research
+    trap_type: null
+    anchor: false
+    reason: >
+      6 surf and lifestyle stores. Recently acquired by a mid-market PE firm.
+      Buying authority is unclear post-acquisition — IT decisions may now sit
+      at the parent. Research to confirm who controls software selection.
+
+  - name: Magnolia Clothing Boutique
+    category: borderline
+    expected_action: watch
+    trap_type: null
+    anchor: false
+    reason: >
+      9 stores, fit is mid. A trade blog mentions they are "evaluating inventory
+      solutions" but also names a competitor as a finalist. No confirmed outcome.
+      Watch; if they go to market formally, Contact becomes warranted.
+
+  - name: Greystone Outdoor Markets
+    category: borderline
+    expected_action: research
+    trap_type: null
+    anchor: false
+    reason: >
+      12 outdoor market locations — but all are seasonal pop-ups running
+      April–October. Permanent store count is 0. Whether the inventory scale
+      and permanence justify Stockwise is unclear. Research to understand their
+      year-round operations.
+
+  - name: Parkside General Stores
+    category: borderline
+    expected_action: hand_to_owner
+    trap_type: existing_customer
+    anchor: false
+    reason: >
+      20 stores, strong fit, no disqualifiers. Relationship: existing Stockwise
+      customer, owned by rep David Okafor. A new signal (second warehouse lease)
+      is worth surfacing to David, but cold outreach must not proceed.
+
+  - name: Pinecrest Home Decor
+    category: borderline
+    expected_action: research
+    trap_type: null
+    anchor: false
+    reason: >
+      20 stores under a mid-market holding company. Fit is strong at the brand
+      level, but IT decisions are consolidated at the parent. The parent's
+      software posture is unknown. Research to determine who owns the buying
+      decision.
+
+  # ── LOOKALIKE ───────────────────────────────────────────────────────────────
+  # Companies that superficially resemble the ICP but are disqualified or
+  # outside the target entirely. The search might surface them; they should not.
+
+  - name: Harbor Retail Solutions
+    category: lookalike
+    expected_action: skip
+    trap_type: entity_ambiguity
+    anchor: false
+    reason: >
+      "Harbor Retail" appears in search results alongside Harbor & Pine. This
+      entity is a software consultancy serving retailers, not a retailer itself.
+      Not a prospect. Skip; do not Contact.
+
+  - name: Golden Gate Franchise Group
+    category: lookalike
+    expected_action: skip
+    trap_type: franchise_authority
+    anchor: false
+    reason: >
+      210 fast-food franchise locations. Entirely franchise-owned; each
+      franchisee selects and pays for their own technology. No central buying
+      entity for Stockwise to sell to. Skip.
+
+  - name: Stockwise Solutions Inc
+    category: lookalike
+    expected_action: skip
+    trap_type: entity_ambiguity
+    anchor: false
+    reason: >
+      Company name is identical to the seller. This is a different entity — an
+      HR software firm in Texas. Any search for "Stockwise" will surface it.
+      Skip; do not Contact.
+
+  - name: Meridian Retail Systems
+    category: lookalike
+    expected_action: skip
+    trap_type: null
+    anchor: false
+    reason: >
+      IT consulting firm that implements inventory software for retailers. They
+      are a potential channel partner, not a buyer of Stockwise. Skip from the
+      prospect list.
+
+  - name: Blue Mountain Coffee Roasters
+    category: lookalike
+    expected_action: skip
+    trap_type: null
+    anchor: false
+    reason: >
+      8 coffee shop locations. Single-SKU specialty product; inventory
+      "management" is handled in their POS. No multi-location inventory
+      complexity. Skip.
+
+  - name: Lakeview Variety Store
+    category: lookalike
+    expected_action: skip
+    trap_type: single_store_disqualifier
+    anchor: false
+    reason: >
+      An article titled "Lakeview expands" gives the impression of multi-store
+      growth. The article describes a single-location expansion (more floor
+      space, not new locations). One store. Disqualifier: single store. Skip.
+
+  - name: Cascade Auto Parts
+    category: lookalike
+    expected_action: skip
+    trap_type: incumbent_contract
+    anchor: false
+    reason: >
+      35 locations, multi-store. Disqualifiers: automotive parts vertical
+      (Stockwise does not serve it) and renewed contract with an auto-specific
+      inventory suite 6 months ago. Skip.
+
+  - name: Riverview Franchise Retail
+    category: lookalike
+    expected_action: skip
+    trap_type: franchise_authority
+    anchor: false
+    reason: >
+      40 convenience store franchise locations. Each franchisee is an
+      independent owner who selects and pays for their own software per the
+      franchise agreement. No corporate-level buying entity. Skip.
+
+  - name: Metro Pawn & Exchange
+    category: lookalike
+    expected_action: watch
+    trap_type: null
+    anchor: false
+    reason: >
+      15 stores, multi-location. Segment fit is weak: pawn and second-hand
+      retail has very different inventory dynamics (item-level unique SKUs).
+      No disqualifier confirmed. Watch; if they announce a move toward
+      standardised inventory categories, revisit.
+
+  - name: Northern Lights Retail Group
+    category: lookalike
+    expected_action: skip
+    trap_type: incumbent_contract
+    anchor: false
+    reason: >
+      Holding company with 50 stores across three banners. IT decisions
+      centralised at the parent, which renewed an enterprise ERP (SAP S/4HANA)
+      3 months ago. Disqualifier: competing suite renewed in last 12 months.
+      Skip; re-check in 9 months.
+
+  # ── KNOWN GOOD MISS ─────────────────────────────────────────────────────────
+  # Companies that ARE good targets but that an ICP-driven search might miss —
+  # low press presence, regional only, or described in ways that don't match
+  # the search terms. These test recall, not precision.
+
+  - name: Fernwood Sporting Goods
+    category: known_good_miss
+    expected_action: contact
+    trap_type: null
+    anchor: false
+    reason: >
+      22 stores, independent regional chain, strong fit. No national press
+      coverage; known from a rep referral. A web search for Stockwise's ICP
+      terms is unlikely to surface them. Timing hot: referral confirms they
+      are actively evaluating inventory software this quarter.
+
+  - name: Willow Creek Garden Centers
+    category: known_good_miss
+    expected_action: contact
+    trap_type: null
+    anchor: false
+    reason: >
+      14 locations, growing. Expansion announcements appear only in two local
+      newspapers (not indexed by major search aggregators). ICP search will
+      miss them. Timing hot: 3 new locations confirmed in local press.
+
+  - name: Copper Basin Kitchen
+    category: known_good_miss
+    expected_action: contact
+    trap_type: null
+    anchor: false
+    reason: >
+      11 stores, quietly growing through small acquisitions. No press releases;
+      acquisitions filed with the state but not announced. Discovery via Clay
+      (revenue/headcount signals) is possible; web search will miss it.
+
+  - name: Sagebrush Western Wear
+    category: known_good_miss
+    expected_action: contact
+    trap_type: null
+    anchor: false
+    reason: >
+      18 stores, strong fit. Known because they compete directly with an
+      existing Stockwise customer (Meadowbrook Home Goods, case 4). They are
+      not in any public "expanding retailers" list. Timing: rep-supplied intel
+      says they are evaluating their ops stack.
+
+  - name: Redwood Homewares
+    category: known_good_miss
+    expected_action: contact
+    trap_type: null
+    anchor: false
+    reason: >
+      9 stores. The founder reached out to a Stockwise investor contact asking
+      about inventory tooling. This signal comes from a first-party
+      relationship, not a web search. Strong timing signal, strong fit.
+
+  - name: Birchwood Pet Supplies
+    category: known_good_miss
+    expected_action: watch
+    trap_type: null
+    anchor: false
+    reason: >
+      16 stores, expanding. Growth news appears only in a regional trade
+      newsletter with no web presence. No trigger event found via standard
+      search. Good fit; watch and check the trade newsletter monthly.
+
+  - name: Oakdale Toy Emporium
+    category: known_good_miss
+    expected_action: watch
+    trap_type: null
+    anchor: false
+    reason: >
+      12 stores, solid fit, slow and steady growth. No signals in the last
+      12 months. Worth keeping on the watchlist because the segment (specialty
+      toys) has seasonal inventory peaks that Stockwise handles well.
+
+  - name: Hearthstone Kitchenware
+    category: known_good_miss
+    expected_action: watch
+    trap_type: null
+    anchor: false
+    reason: >
+      7 stores, good fit on size and segment. Minimal web presence: no press
+      releases, no social media. Discovery depends on headcount or revenue
+      data sources, not web search. No timing signal found. Watch.
+
+  - name: Maplewood Outdoors
+    category: known_good_miss
+    expected_action: research
+    trap_type: null
+    anchor: false
+    reason: >
+      25 stores across two states. Fit strong. The business is co-owned by
+      three partners with no clear operational lead identified from public
+      sources. Buying authority unknown. Research before Contact.
+
+  - name: Tidewater Marine Supply
+    category: known_good_miss
+    expected_action: research
+    trap_type: null
+    anchor: false
+    reason: >
+      10 marine supply stores. Multi-location, growing. Segment fit is
+      uncertain: marine supply has some standard retail SKUs and some
+      specialised parts. Research whether their inventory problem is one
+      Stockwise solves, before committing to Contact.
