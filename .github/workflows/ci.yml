@@ -1,0 +1,91 @@
+# Checks for every pull request and every branch push (main deploys separately in deploy-mule.yml).
+# No secrets are used here: nothing is published, deployed, or sent.
+name: CI
+
+# When it runs.
+on:
+  # Every pull request into main.
+  pull_request:
+    # Only PRs that target main.
+    branches: [main]
+  # Pushes to any branch except main (main is covered by deploy-mule.yml).
+  push:
+    # Skip main here.
+    branches-ignore: [main]
+
+# Least privilege: read the code only.
+permissions:
+  # Read the repository contents.
+  contents: read
+
+# A newer push to the same branch cancels the older run (safe: this workflow changes nothing).
+concurrency:
+  # One lane per branch or PR.
+  group: ci-${{ github.ref }}
+  # Cancel the superseded run.
+  cancel-in-progress: true
+
+# Shared settings.
+env:
+  # Same DataWeave CLI as the deploy workflow.
+  DW_CLI_VERSION: "2.12.3"
+  # Its published SHA-256 (linux x86_64 zip); a changed download fails the build.
+  DW_CLI_SHA256: "e99fc66ca7922e7ba8a780ef24557fff3367ce129460e778d58ed05ae1b4950c"
+  # Tells scripts/verify.sh it is in CI, where a skipped gate counts as a failure.
+  CI: "true"
+
+jobs:
+  # One job: the same gates /aria-verify runs locally.
+  verify:
+    # Display name.
+    name: Verify (hooks, canary, DataWeave, web types)
+    # GitHub-hosted Linux runner.
+    runs-on: ubuntu-latest
+    # Stop runaway jobs.
+    timeout-minutes: 20
+    steps:
+      # Get the code.
+      - name: Check out
+        # Official checkout action.
+        uses: actions/checkout@v4
+      # Node for the web type check.
+      - name: Set up Node 20
+        # Official Node setup action.
+        uses: actions/setup-node@v4
+        # Its settings.
+        with:
+          # Same major version as the local Mac.
+          node-version: "20"
+          # Cache npm downloads.
+          cache: npm
+          # Cache key file.
+          cache-dependency-path: aria-web/package-lock.json
+      # Web dependencies, exactly as locked.
+      - name: Install web dependencies
+        # Inside the web app folder.
+        working-directory: aria-web
+        # Clean install from package-lock.json.
+        run: npm ci --no-audit --no-fund
+      # The DataWeave CLI for the offline DW tests.
+      - name: Install DataWeave CLI
+        # Bash with fail-fast options (no tracing).
+        shell: bash
+        # Download, check the hash, unpack, point the tests at it.
+        run: |
+          # Stop on any error.
+          set -euo pipefail
+          # Official release asset.
+          curl -fsSL -o "$RUNNER_TEMP/dw.zip" "https://github.com/mulesoft/data-weave-cli/releases/download/v${DW_CLI_VERSION}/dw-cli-${DW_CLI_VERSION}-linux-x86_64.zip"
+          # Refuse a file with the wrong hash.
+          echo "${DW_CLI_SHA256}  $RUNNER_TEMP/dw.zip" | sha256sum -c -
+          # Unpack into a temp folder.
+          unzip -q "$RUNNER_TEMP/dw.zip" -d "$RUNNER_TEMP/dw"
+          # The CLI finds its libs through DW_HOME.
+          echo "DW_HOME=$RUNNER_TEMP/dw" >> "$GITHUB_ENV"
+          # The tests use this binary.
+          echo "ARIA_DW_BIN=$RUNNER_TEMP/dw/bin/dw" >> "$GITHUB_ENV"
+      # All gates in one table; the step fails if any gate fails or is skipped.
+      # (The Mule package gate needs the Exchange login, so it stays in deploy-mule.yml for now.)
+      - name: Run verification gates
+        # The same script as /aria-verify.
+        run: bash scripts/verify.sh hooks canary dw web
