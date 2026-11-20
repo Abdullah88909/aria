@@ -1027,3 +1027,5 @@ check('0.9.3 search: "education" maps to Clay education industries (not ignored)
 sE = run('icp-score.dwl', uni("Arizona State University", "asu.edu"), {'icp': icp_edu})
 check('0.9.3 score: type "college/university/school" in a profile matches Clay\'s "Educational"', sE['score'] == 100 and [b['points'] for b in sE['breakdown']] == [50, 50])
 print('RESULT:', 'ALL PASS' if not fails else f'{len(fails)} FAILED: {fails}')
+# The exit code is what CI reads (it never reads the words above): 0 = all passed, 1 = something failed.
+sys.exit(1 if fails else 0)

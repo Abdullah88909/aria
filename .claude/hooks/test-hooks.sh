@@ -5,8 +5,13 @@
 # Stop on unset variables.
 set -u
 
-# Repo root and hooks folder.
-root="$(cd "$(dirname "$0")/../.." && pwd)"
+# Run against a throwaway copy of the hooks, so a real build-mode lock (.claude/state/loop)
+# in the repo cannot change the results, and the tests never touch the real state file.
+real="$(cd "$(dirname "$0")/../.." && pwd)"
+root="$(mktemp -d)"
+mkdir -p "$root/.claude" && cp -R "$real/.claude/hooks" "$root/.claude/hooks"
+# Remove the throwaway copy when the script ends.
+trap 'rm -rf "$root"' EXIT
 hooks="$root/.claude/hooks"
 # The hooks read CLAUDE_PROJECT_DIR; point it at this repo.
 export CLAUDE_PROJECT_DIR="$root"
@@ -43,11 +48,10 @@ expect 2 "build loop: sed -i on CI blocked" guard-bash.sh "$(bash_cmd 'sed -i ""
 expect 0 "build loop: reading a spec allowed" guard-bash.sh "$(bash_cmd 'grep -n AC- specs/current/discover.md')"
 unset ARIA_LOOP
 # --- The state file switches build mode on too.
-mkdir -p "$root/.claude/state"; had_state=0; [ -f "$root/.claude/state/loop" ] && had_state=1 && cp "$root/.claude/state/loop" "$root/.claude/state/loop.bak"
-echo build > "$root/.claude/state/loop"
+mkdir -p "$root/.claude/state" && echo build > "$root/.claude/state/loop"
 expect 2 "state file build mode: spec edit blocked" guard-goalposts.sh "$(edit specs/AC-001.md)"
-# Put the state file back the way it was.
-if [ "$had_state" = 1 ]; then mv "$root/.claude/state/loop.bak" "$root/.claude/state/loop"; else rm -f "$root/.claude/state/loop"; fi
+# Switch the throwaway copy back to no loop for the cases below.
+rm -f "$root/.claude/state/loop"
 
 # --- Bash guard: destructive and non-dev commands.
 expect 2 "force push blocked" guard-bash.sh "$(bash_cmd 'git push --force origin chore/harness')"
