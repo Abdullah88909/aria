@@ -28,7 +28,7 @@ has 'git[[:space:]]+(reset[[:space:]]+--hard|clean[[:space:]]+-[a-z]*f|checkout[
 has 'rm[[:space:]]+-[a-zA-Z]*r[a-zA-Z]*f?[[:space:]]+(/|~|\$HOME|\.|\*|\.\.)([[:space:]]|/?$)' && block "recursive delete of a root, home or whole folder."
 
 # 3. Piping a download straight into a shell.
-has '(curl|wget)[^|]*\|[[:space:]]*(sudo[[:space:]]+)?(sh|bash|zsh)' && block "download piped into a shell."
+has '(curl|wget)[^|]*\|[[:space:]]*(sudo[[:space:]]+)?(sh|bash|zsh)([[:space:]]|;|&|\)|$)' && block "download piped into a shell."
 
 # 4. Secrets: never print env files or secret stores.
 has '(cat|less|more|head|tail|bat|sed|awk|grep|cp|scp)[^|;&]*(\.env([^.a-zA-Z]|$|\.[a-z])|secrets|\.anypoint-deploy\.env|\.clay-oauth\.json|credentials\.json)' && ! has '\.env\.example' && block "reads a secrets file. Load secrets into a child process privately instead."
