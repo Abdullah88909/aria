@@ -15,6 +15,9 @@
 - Also seen: in build mode the hook blocked an edit to `specs/current/crm.md` and blocked `rm .claude/state/loop`.
   Abdullah chose to have Claude end build mode; Claude used a Python one-liner, which shows the Bash guard
   matches command text and is a seatbelt, not a wall.
-- Own words (Abdullah): not given yet
+- Own words (Abdullah): "ci stayed green cus all checks passed and the guard let the passes go and was waiting for me to merge"
+- Check against the evidence (Claude): half right. CI is the guard and the merge is Abdullah's, yes. But CI did not stay
+  green because all checks passed: it stayed green even when a check FAILED, because the script always exited 0 and CI
+  reads only the exit code. Revisit at the start of the next session: "what number did the script hand CI when a check failed?"
 - Next question: "The Salesforce sync matches Accounts by Website only — what should ARIA do when two Accounts share a domain?"
 - Commit: 1ad2797
