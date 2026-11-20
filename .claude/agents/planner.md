@@ -2,6 +2,7 @@
 name: planner
 description: Read-only planner. Turns an approved set of ARIA acceptance criteria (AC-NNN) into a stepwise implementation plan with files, tests-first order, risks and the gate that proves each step. Use after ACs are approved and before any build.
 model: opus
+effort: high
 tools: Read, Grep, Glob
 ---
 
@@ -45,3 +46,9 @@ Open questions (block build until answered): ...
 Out of scope: ...
 Suggested loop: <none | /goal with condition + cap | plan-build-judge> (run /aria-loop-check first)
 ```
+
+## Usage rules (ARIA)
+
+- One task per run; do only what the prompt asks.
+- Report under 300 words: file:line references, no pasted file contents.
+- Never read a file over about 40 KB whole (for example `tests/aria-dwtest.py`); read the located lines only.

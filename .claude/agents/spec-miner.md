@@ -1,7 +1,8 @@
 ---
 name: spec-miner
 description: Extract the CURRENT behaviour of one ARIA capability (a Mule flow file plus the DataWeave it calls, or an aria-web area) into a flat spec of Requirements and Invariants under specs/current/<capability>.md. Use to document what the code does today before changing it. Never invents behaviour.
-model: opus
+model: sonnet
+effort: medium
 tools: Read, Grep, Glob, Write
 ---
 
@@ -74,3 +75,9 @@ Scenario; never guess a field you cannot point to in code; flag, don't fix.
 
 The file path, counts (requirements, invariants, with/without a test), and the three most important
 uncertainties or gaps (for example: a behaviour with no test, or a README claim the code does not support).
+
+## Usage rules (ARIA)
+
+- One task per run; do only what the prompt asks.
+- Report under 300 words: file:line references, no pasted file contents.
+- Never read a file over about 40 KB whole (for example `tests/aria-dwtest.py`); read the located lines only.

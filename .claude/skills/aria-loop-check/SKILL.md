@@ -1,6 +1,8 @@
 ---
 name: aria-loop-check
 description: Review a proposed /goal, /loop, /schedule or plan-build-judge loop against the five loop failure modes and ARIA's red lines before it runs. Use whenever someone is about to start a loop, or asks whether a loop is safe.
+model: sonnet
+effort: medium
 ---
 
 # aria-loop-check

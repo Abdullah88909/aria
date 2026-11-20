@@ -1,6 +1,8 @@
 ---
 name: aria-verify
 description: Run every ARIA verification gate (hook tests, exit-code canary, DataWeave checks, web type check, Mule package) and report one PASS/FAIL/SKIP table. Use after any change, before opening a PR, and as the judge of a /goal or build loop.
+model: haiku
+effort: low
 ---
 
 # aria-verify

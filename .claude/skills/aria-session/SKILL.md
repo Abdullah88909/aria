@@ -2,6 +2,8 @@
 name: aria-session
 description: Open or close an ARIA learning session. Open = one seller question, one concept in plain words, and Abdullah's own prediction before any evidence. Close = the evidence, Abdullah's own-words explanation, and the next question, saved to docs/learning/. Use at the start and end of each piece of work, or when Abdullah says "let's start" or "wrap up".
 disable-model-invocation: true
+model: sonnet
+effort: medium
 ---
 
 # aria-session

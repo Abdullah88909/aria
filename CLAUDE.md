@@ -56,10 +56,29 @@ Never change system Java; set `JAVA_HOME` per command.
   Every loop needs a machine-decidable done condition, a turn cap and a judge it cannot edit.
 - **Deterministic checks first,** model judges only for what tests cannot decide.
 
+## Model routing and usage rules (plan §B4a)
+
+Cheapest model that is good enough; Opus only for judgment.
+
+| Work | Model / effort | Set in |
+|---|---|---|
+| Main build session | Sonnet / medium | `.claude/settings.json` `"model": "sonnet"` |
+| Design (ADRs, product decisions, hard debugging) | Opus / high | `/model opus` for that session, then back |
+| Codebase search | Haiku / low | `.claude/agents/Explore.md` (overrides the built-in Explore) |
+| `aria-verify` | Haiku / low | skill frontmatter |
+| `aria-spec`, `aria-loop-check`, `aria-session` | Sonnet / medium | skill frontmatter |
+| `spec-miner`, `silent-failure-hunter` (and later reviewers, `builder`) | Sonnet / medium | agent frontmatter |
+| `planner` (and later `security-reviewer`, `claim-judge`) | Opus / high | agent frontmatter |
+
+1. One task per session. Start a new session rather than stretching a long one; `/compact` at phase boundaries.
+2. Subagent reports stay under 300 words, with file:line references and no pasted file contents.
+3. Never read a file over about 40 KB whole (`tests/aria-dwtest.py` is ~150 KB); read the located lines.
+4. Check `/usage` at the end of each session and note the top cost in the `docs/learning/` entry.
+
 ## Skills and agents
 
 Skills: `aria-verify`, `aria-spec`, `aria-session`, `aria-loop-check`.
-Agents: `spec-miner` (writes `specs/current/` only), `planner` (read-only),
+Agents: `Explore` (Haiku search), `spec-miner` (writes `specs/current/` only), `planner` (read-only),
 `silent-failure-hunter` (read-only; the exit-code bug is its archetype).
 Several are adapted from ECC (github.com/affaan-m/ECC, MIT); ECC itself is not installed.
 

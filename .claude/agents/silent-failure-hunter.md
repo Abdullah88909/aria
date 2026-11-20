@@ -2,6 +2,7 @@
 name: silent-failure-hunter
 description: Read-only review for silent failures in ARIA — swallowed errors, fake-green tests, fallbacks that hide a failed provider call, error handlers that return 200, missing exit codes. Use on a PR diff or a flow before trusting its output.
 model: sonnet
+effort: medium
 tools: Read, Grep, Glob
 ---
 
@@ -41,3 +42,9 @@ Salesforce writes, Object Store writers), review those locations first, then wid
 For each finding: `file:line` · severity (high / medium / low) · what fails silently · what the user
 would wrongly believe · the smallest fix. End with the count per severity. If you find nothing in an
 area, say which areas you checked.
+
+## Usage rules (ARIA)
+
+- One task per run; do only what the prompt asks.
+- Report under 300 words: file:line references, no pasted file contents.
+- Never read a file over about 40 KB whole (for example `tests/aria-dwtest.py`); read the located lines only.

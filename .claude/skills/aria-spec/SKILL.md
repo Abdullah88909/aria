@@ -1,6 +1,8 @@
 ---
 name: aria-spec
 description: Turn an ARIA feature request or weak point into numbered acceptance criteria (AC-NNN) with scenario, action, expected result, must-not, verification and priority, written to specs/. Use before building any new behaviour, or when a request is ambiguous or touches CRM writes, email, secrets or external APIs.
+model: sonnet
+effort: medium
 ---
 
 # aria-spec
