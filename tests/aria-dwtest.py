@@ -1232,6 +1232,75 @@ rl_ea = signal_check(rl_signals, account_domain='ridgeline.com', account_name='R
 rl_result = run_fixture(icp_score('A', 75), sig_summary(1), 'ran', 'none', rl_ea)
 check('signal check: Ridgeline auto-watch', rl_result['action'] == 'watch')
 
+# ================= Phase 2 — Disqualifiers and trigger hypotheses (AC-022–025) =================
+# Minimal YAML loader (no PyYAML dependency) for config/sellers/*.yml.
+# Handles: top-level keys, string list items, and {key: val, key2: val2} object list items.
+def load_yaml(path):
+    result = {}
+    key = None; items = []; obj = None
+    for raw in open(path):
+        line = raw.rstrip()
+        if not line.strip() or line.strip().startswith('#'):
+            continue
+        indent = len(line) - len(line.lstrip())
+        s = line.strip()
+        if indent == 0 and s.endswith(':'):
+            if obj is not None: items.append(obj); obj = None
+            if key is not None: result[key] = items
+            key = s[:-1]; items = []
+        elif s.startswith('- '):
+            if obj is not None: items.append(obj); obj = None
+            rest = s[2:].strip()
+            m = re.match(r'^(\w+):\s*(.+)$', rest)
+            if m: obj = {m.group(1): m.group(2).strip('"')}
+            else: items.append(rest.strip('"\''))
+        elif obj is not None:
+            m = re.match(r'^(\w+):\s*(.+)$', s)
+            if m: obj[m.group(1)] = m.group(2).strip('"')
+    if obj is not None: items.append(obj)
+    if key is not None: result[key] = items
+    return result
+
+def load_seller(name):
+    return load_yaml(os.path.join(REPO, 'config', 'sellers', f'{name}.yml'))
+
+def disqualifier_check(signals, seller):
+    result = run('signal-disqualifier-check.dwl',
+                 {'signals': signals, 'summary': {}},
+                 {'seller': seller})
+    return result
+
+# -- AC-022: Seller config shape --
+stockwise = load_seller('stockwise')
+check('signal check: seller config loads',
+      bool(stockwise.get('disqualifiers')) and
+      any(t.get('signal') == 'news_mentions' for t in stockwise.get('triggers', [])) and
+      any(t.get('signal') == 'hiring_surge' for t in stockwise.get('triggers', [])))
+
+# -- AC-023: Disqualifier keyword check --
+dc_hit = disqualifier_check(
+    [mk_signal('news_mentions', 'Clearfield Tools announces layoffs amid restructuring efforts', age_days=5)],
+    stockwise)
+check('signal check: disqualifier keyword detected', any(e['type'] == 'disqualifier_hit' for e in dc_hit['evidence_against']))
+
+dc_miss = disqualifier_check(
+    [mk_signal('news_mentions', 'Clearfield Tools opens new distribution center in the midwest', age_days=5)],
+    stockwise)
+check('signal check: no disqualifier keyword', not any(e['type'] == 'disqualifier_hit' for e in dc_miss['evidence_against']))
+
+# -- AC-024: Full pipeline disqualifier skip --
+cf_signals = [mk_signal('news_mentions', 'Clearfield Tools announces layoffs amid restructuring efforts', age_days=5)]
+cf_dc = disqualifier_check(cf_signals, stockwise)
+cf_result = run_fixture(icp_score('A', 80), sig_summary(7), 'ran', 'none', cf_dc['evidence_against'])
+check('signal check: Clearfield Tools disqualifier skip', cf_result['action'] == 'skip')
+
+# -- AC-025: Trigger hypothesis match --
+th_result = disqualifier_check(
+    [mk_signal('news_mentions', 'Harbor Pine expanding new locations in the midwest', age_days=5)],
+    stockwise)
+check('signal check: trigger hypothesis matched',
+      any(t.get('signal') == 'news_mentions' for t in th_result.get('matched_triggers', [])))
+
 print('RESULT:', 'ALL PASS' if not fails else f'{len(fails)} FAILED: {fails}')
 # The exit code is what CI reads (it never reads the words above): 0 = all passed, 1 = something failed.
 sys.exit(1 if fails else 0)

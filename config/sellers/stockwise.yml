@@ -1,0 +1,18 @@
+# Stockwise seller config — disqualifiers and trigger hypotheses.
+# disqualifiers: keyword list; any match in a signal passage → disqualifier_hit → Skip.
+# triggers: signal-type/hypothesis pairs; a match annotates the evidence with the business reason.
+
+disqualifiers:
+  - layoffs
+  - "lay off"
+  - "laying off"
+  - "hiring freeze"
+  - restructuring
+  - bankruptcy
+  - "chapter 11"
+
+triggers:
+  - signal: news_mentions
+    hypothesis: "new locations -> inventory spread across sites"
+  - signal: hiring_surge
+    hypothesis: "hiring growth -> capacity expansion signal"
