@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Epoch__c</fullName>
+    <label>Epoch</label>
+    <required>false</required>
+    <!-- Increments on each new draft for the same domain+recipient (content change only) -->
+    <type>Number</type>
+    <precision>18</precision>
+    <scale>0</scale>
+    <unique>false</unique>
+    <externalId>false</externalId>
+</CustomField>

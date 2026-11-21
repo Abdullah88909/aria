@@ -37,6 +37,17 @@
         <viewAllRecords>false</viewAllRecords>
     </objectPermissions>
 
+    <!-- ARIA_Outreach__c: full CRUD -->
+    <objectPermissions>
+        <allowCreate>true</allowCreate>
+        <allowDelete>false</allowDelete>
+        <allowEdit>true</allowEdit>
+        <allowRead>true</allowRead>
+        <modifyAllRecords>false</modifyAllRecords>
+        <object>ARIA_Outreach__c</object>
+        <viewAllRecords>false</viewAllRecords>
+    </objectPermissions>
+
     <!-- Account: read only -->
     <objectPermissions>
         <allowCreate>false</allowCreate>

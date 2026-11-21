@@ -107,8 +107,84 @@
                         </div>
                     </div>
                 </template>
+
+                <!-- AC-051: Approve & Send section — shown when action is Contact and a draft exists. -->
+                <template if:true={showOutreachSection}>
+                    <div class="slds-box slds-m-top_medium">
+                        <h3 class="slds-text-heading_small slds-m-bottom_small">Email Draft</h3>
+                        <!-- Draft summary so the rep can review before approving or sending. -->
+                        <p>
+                            <strong>To:</strong> {outreach.Recipient__c}
+                        </p>
+                        <p>
+                            <strong>Subject:</strong> {outreach.Subject__c}
+                        </p>
+                        <p class="slds-text-body_small slds-text-color_weak slds-m-top_x-small">
+                            {outreachBodyTruncated}
+                        </p>
+                        <div class="slds-m-top_x-small">
+                            <span class="slds-badge">{outreach.Status__c}</span>
+                        </div>
+                        <div class="slds-m-top_small">
+                            <!-- Approve: visible only when status is Draft. -->
+                            <template if:true={canApprove}>
+                                <lightning-button
+                                    label="Approve"
+                                    variant="brand"
+                                    disabled={outreachBusy}
+                                    onclick={handleApprove}>
+                                </lightning-button>
+                            </template>
+                            <!-- Send: visible only when status is Approved; opens confirmation modal. -->
+                            <template if:true={canDispatch}>
+                                <lightning-button
+                                    label="Send"
+                                    variant="brand"
+                                    class="slds-m-left_small"
+                                    disabled={outreachBusy}
+                                    onclick={handleSendClick}>
+                                </lightning-button>
+                            </template>
+                        </div>
+                    </div>
+                </template>
+
             </template>
 
         </div>
     </lightning-card>
+
+    <!-- AC-051: Send confirmation modal — shown after clicking Send. -->
+    <template if:true={confirmModalOpen}>
+        <!-- Backdrop covers the page while the modal is open. -->
+        <div class="slds-backdrop slds-backdrop_open"></div>
+        <div role="dialog" aria-modal="true" class="slds-modal slds-fade-in-open">
+            <div class="slds-modal__container">
+                <header class="slds-modal__header">
+                    <h2 class="slds-modal__title slds-text-heading_medium">Confirm Send</h2>
+                </header>
+                <div class="slds-modal__content slds-p-around_medium">
+                    <!-- Recipient visible in the modal so the rep confirms the right address. -->
+                    <p>Send this draft to <strong>{outreach.Recipient__c}</strong>?</p>
+                    <p class="slds-text-color_weak slds-text-body_small slds-m-top_x-small">
+                        This action cannot be undone.
+                    </p>
+                </div>
+                <footer class="slds-modal__footer">
+                    <lightning-button
+                        label="Cancel"
+                        disabled={outreachBusy}
+                        onclick={handleConfirmCancel}>
+                    </lightning-button>
+                    <lightning-button
+                        label="Send Now"
+                        variant="brand"
+                        class="slds-m-left_small"
+                        disabled={outreachBusy}
+                        onclick={handleConfirmSend}>
+                    </lightning-button>
+                </footer>
+            </div>
+        </div>
+    </template>
 </template>

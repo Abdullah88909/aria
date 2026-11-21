@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Approval_Hash__c</fullName>
+    <label>Approval Hash</label>
+    <required>false</required>
+    <!-- Hash at time of approval — must match Draft_Hash__c to dispatch -->
+    <type>Text</type>
+    <length>64</length>
+    <unique>false</unique>
+    <caseSensitive>false</caseSensitive>
+    <externalId>false</externalId>
+</CustomField>

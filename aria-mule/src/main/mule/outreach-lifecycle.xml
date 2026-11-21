@@ -1,0 +1,651 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- outreach-lifecycle.xml (Phase 4) The outreach send pipeline. -->
+<!-- Flows: save (persist draft + create Gmail draft), approve (idempotent hash+epoch bind), -->
+<!-- dispatch (claim → drafts.send → Delivered/Failed/Unknown), reconcile (Unknown TTL resolution), -->
+<!-- reply-match (Replied via Gmail threadId polling). -->
+<!-- Red lines: allowlist enforced before every Gmail send; never reads secrets; aria-dev org only. -->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core         http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http         http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/ee/core      http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+        http://www.mulesoft.org/schema/mule/salesforce   http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd">
+
+  <!-- Gmail API HTTPS connector (OAuth 2.0 bearer token from property gmail.accessToken). -->
+  <http:request-config name="ARIA_Gmail_HTTP" responseTimeout="30000">
+    <!-- gmail.googleapis.com base host. -->
+    <http:request-connection protocol="HTTPS" host="gmail.googleapis.com" port="443" />
+  </http:request-config>
+
+  <!-- ═══════════════════════════════════════════════════════════════════
+       aria-outreach-save-http  POST /api/v1/outreach/save
+       Persists a guardrail-passed draft: creates a Gmail draft and
+       upserts ARIA_Outreach__c. Voids any Approved record for the
+       same domain+recipient when content has changed (AC-040, AC-041).
+       ═══════════════════════════════════════════════════════════════════ -->
+  <flow name="aria-outreach-save-http">
+    <!-- Breadcrumb for error logs. -->
+    <set-variable variableName="step" value="outreach_save_validate" />
+    <!-- Log start only — no subject, body or recipient text. -->
+    <logger level="INFO" message='#[output text/plain --- "ARIA outreach save received, correlation_id=" ++ correlationId]' />
+
+    <!-- 1. Validate the request body. -->
+    <ee:transform>
+      <ee:variables>
+        <!-- vars.outreachSaveRequest = {ok, subject, body, domain, recipient, correlationId, message?}. -->
+        <ee:set-variable variableName="outreachSaveRequest" resource="dw/outreach-save-validate.dwl" />
+      </ee:variables>
+    </ee:transform>
+
+    <!-- Reject bad requests immediately. -->
+    <choice>
+      <when expression="#[not vars.outreachSaveRequest.ok]">
+        <!-- 400 Bad Request. -->
+        <set-variable variableName="httpStatus" value="#[400]" />
+        <set-payload value="#[output application/json --- {error: 'INVALID_REQUEST', message: vars.outreachSaveRequest.message, correlation_id: correlationId}]" />
+      </when>
+
+      <otherwise>
+        <!-- 2. Allowlist check — refuse before creating any Gmail draft (AC-048). -->
+        <set-variable variableName="step" value="outreach_save_allowlist" />
+        <ee:transform>
+          <ee:variables>
+            <!-- vars.outreachAllowlist = {ok} or {ok: false, error, recipient_domain}. -->
+            <ee:set-variable variableName="outreachAllowlist"><![CDATA[%dw 2.0
+output application/json
+---
+do {
+  // Re-use dispatch-validate logic inline to avoid a flow-ref just for this check
+  var allowed = ((p('outreach.testInboxes') default "") splitBy ",") map trim($) filter ($ != "")
+  var r = trim(vars.outreachSaveRequest.recipient default "")
+  var parts = r splitBy "@"
+  var domain = if (sizeOf(parts) > 1) parts[1] else ""
+  ---
+  if (allowed contains r) {ok: true}
+  else {ok: false, error: "RECIPIENT_NOT_ALLOWED", recipient_domain: domain}
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+
+        <choice>
+          <when expression="#[not vars.outreachAllowlist.ok]">
+            <!-- 403: not in test-inbox allowlist. -->
+            <set-variable variableName="httpStatus" value="#[403]" />
+            <set-payload value="#[output application/json --- {error: 'RECIPIENT_NOT_ALLOWED', recipient_domain: vars.outreachAllowlist.recipient_domain, correlation_id: correlationId}]" />
+          </when>
+
+          <otherwise>
+            <!-- 3. Compute hash from subject + body. -->
+            <ee:transform>
+              <ee:variables>
+                <!-- vars.outreachHash = {hash, subject_trimmed, body_trimmed}. -->
+                <ee:set-variable variableName="outreachHash" resource="dw/outreach-hash.dwl" />
+              </ee:variables>
+            </ee:transform>
+
+            <!-- 4. Query Salesforce for the most recent Draft/Approved record for this domain+recipient. -->
+            <set-variable variableName="step" value="outreach_save_sf_query" />
+            <salesforce:query config-ref="ARIA_Salesforce" target="outreachExisting">
+              <!-- Find the most recent non-terminal record to compare epoch and content. -->
+              <salesforce:salesforce-query>SELECT Id, Status__c, Draft_Hash__c, Epoch__c, Subject__c, Draft_Text__c, Recipient__c FROM ARIA_Outreach__c WHERE Domain__c = :domain AND Recipient__c = :recipient AND Status__c IN ('Draft', 'Approved') ORDER BY Epoch__c DESC LIMIT 1</salesforce:salesforce-query>
+              <!-- Bound parameters — no string-built SOQL. -->
+              <salesforce:parameters>#[output application/java --- {domain: vars.outreachSaveRequest.domain, recipient: vars.outreachSaveRequest.recipient}]</salesforce:parameters>
+            </salesforce:query>
+
+            <!-- 5. Compute epoch: bump if content changed, same if not (AC-041). -->
+            <ee:transform>
+              <ee:variables>
+                <!-- vars.outreachEpoch = {changed, epoch}. -->
+                <ee:set-variable variableName="outreachEpoch"><![CDATA[%dw 2.0
+output application/json
+---
+{
+  changed: (vars.outreachHash.hash != (vars.outreachExisting[0].Draft_Hash__c default "")),
+  epoch: if (vars.outreachHash.hash != (vars.outreachExisting[0].Draft_Hash__c default ""))
+           ((vars.outreachExisting[0].Epoch__c default 0) as Number) + 1
+         else
+           ((vars.outreachExisting[0].Epoch__c default 0) as Number)
+}]]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+
+            <!-- 6. Void existing Approved records for this domain+recipient when content changed (AC-041). -->
+            <choice>
+              <when expression="#[vars.outreachEpoch.changed and sizeOf(vars.outreachExisting filter ($.Status__c == 'Approved')) > 0]">
+                <!-- Update status to Voided for all Approved records at this domain+recipient. -->
+                <set-variable variableName="step" value="outreach_save_void_approvals" />
+                <salesforce:update config-ref="ARIA_Salesforce" type="ARIA_Outreach__c">
+                  <!-- Mark every Approved record as Voided. -->
+                  <salesforce:records>#[output application/java --- (vars.outreachExisting filter ($.Status__c == 'Approved')) map {Id: $.Id, Status__c: 'Voided'}]</salesforce:records>
+                </salesforce:update>
+              </when>
+              <otherwise>
+                <!-- No approvals to void, or content unchanged. -->
+                <logger level="DEBUG" message='#[output text/plain --- "ARIA outreach save: no approvals voided, correlation_id=" ++ correlationId]' />
+              </otherwise>
+            </choice>
+
+            <!-- 7. Build Gmail draft request body (RFC 2822 → base64url). -->
+            <set-variable variableName="step" value="outreach_save_gmail_draft" />
+            <set-variable variableName="gmailSender" value="#[p('gmail.senderEmail') default 'me']" />
+            <ee:transform>
+              <ee:message>
+                <!-- payload = {message: {raw: "base64url..."}} for Gmail API. -->
+                <ee:set-payload resource="dw/outreach-gmail-draft-request.dwl" />
+              </ee:message>
+            </ee:transform>
+
+            <!-- 8. POST to Gmail API: create a draft in the rep's inbox (AC-040). -->
+            <http:request config-ref="ARIA_Gmail_HTTP" method="POST" path="/gmail/v1/users/me/drafts">
+              <!-- Bearer token from protected property — never logged. -->
+              <http:headers>#[output application/java --- {"Authorization": "Bearer " ++ (p('gmail.accessToken') default '')}]</http:headers>
+            </http:request>
+
+            <!-- 9. Store Gmail draft ID and message ID from the API response. -->
+            <set-variable variableName="gmailDraftId" value="#[payload.id]" />
+            <set-variable variableName="gmailMessageId" value="#[payload.message.id default null]" />
+
+            <!-- 10. Upsert ARIA_Outreach__c (Correlation_Id__c as external ID — no duplicate on retry). -->
+            <set-variable variableName="step" value="outreach_save_sf_upsert" />
+            <salesforce:upsert config-ref="ARIA_Salesforce" objectType="ARIA_Outreach__c" externalIdFieldName="Correlation_Id__c">
+              <!-- One record keyed on Correlation_Id__c. -->
+              <salesforce:records>#[output application/java --- [{
+                Correlation_Id__c: vars.outreachSaveRequest.correlationId,
+                Status__c:         'Draft',
+                Subject__c:        vars.outreachSaveRequest.subject,
+                Draft_Text__c:     vars.outreachSaveRequest.body,
+                Draft_Hash__c:     vars.outreachHash.hash,
+                Epoch__c:          vars.outreachEpoch.epoch,
+                Domain__c:         vars.outreachSaveRequest.domain,
+                Recipient__c:      vars.outreachSaveRequest.recipient,
+                Gmail_Draft_Id__c: vars.gmailDraftId
+              }]]</salesforce:records>
+            </salesforce:upsert>
+
+            <!-- 11. Return 201 Created with the new record's identifiers. -->
+            <set-variable variableName="httpStatus" value="#[201]" />
+            <set-payload value="#[output application/json --- {
+              id:             payload[0].id default null,
+              hash:           vars.outreachHash.hash,
+              epoch:          vars.outreachEpoch.epoch,
+              gmail_draft_id: vars.gmailDraftId,
+              correlation_id: vars.outreachSaveRequest.correlationId
+            }]" />
+          </otherwise>
+        </choice>
+      </otherwise>
+    </choice>
+
+    <!-- Catch all errors; log step and type only — no content, no recipient. -->
+    <error-handler>
+      <on-error-continue type="ANY">
+        <logger level="ERROR" message='#[output text/plain --- "ARIA outreach save error, step=" ++ (vars.step default "unknown") ++ ", type=" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+        <set-variable variableName="httpStatus" value="#[500]" />
+        <set-payload value="#[output application/json --- {error: 'INTERNAL_ERROR', step: vars.step default 'unknown', correlation_id: correlationId}]" />
+      </on-error-continue>
+    </error-handler>
+  </flow>
+
+  <!-- ═══════════════════════════════════════════════════════════════════
+       aria-outreach-approve-http  POST /api/v1/outreach/approve
+       Idempotent approval: binds to the exact hash+epoch stored on the
+       Draft record. Second call with same id returns already_approved.
+       Rejects Voided, Delivered, Failed records (AC-042).
+       ═══════════════════════════════════════════════════════════════════ -->
+  <flow name="aria-outreach-approve-http">
+    <set-variable variableName="step" value="outreach_approve_validate" />
+    <logger level="INFO" message='#[output text/plain --- "ARIA outreach approve received, correlation_id=" ++ correlationId]' />
+
+    <!-- 1. id is required. -->
+    <choice>
+      <when expression="#[payload.id == null or isEmpty(trim((payload.id default '') as String))]">
+        <!-- 400: no record id. -->
+        <set-variable variableName="httpStatus" value="#[400]" />
+        <set-payload value="#[output application/json --- {error: 'INVALID_REQUEST', message: 'Field id is required.', correlation_id: correlationId}]" />
+      </when>
+
+      <otherwise>
+        <!-- 2. Fetch the record by Id. -->
+        <set-variable variableName="step" value="outreach_approve_sf_query" />
+        <salesforce:query config-ref="ARIA_Salesforce" target="outreachRecord">
+          <salesforce:salesforce-query>SELECT Id, Status__c, Draft_Hash__c, Epoch__c, Approval_Hash__c, Approval_Epoch__c FROM ARIA_Outreach__c WHERE Id = :id LIMIT 1</salesforce:salesforce-query>
+          <salesforce:parameters>#[output application/java --- {id: payload.id as String}]</salesforce:parameters>
+        </salesforce:query>
+
+        <choice>
+          <!-- Record not found. -->
+          <when expression="#[isEmpty(vars.outreachRecord)]">
+            <set-variable variableName="httpStatus" value="#[404]" />
+            <set-payload value="#[output application/json --- {error: 'NOT_FOUND', correlation_id: correlationId}]" />
+          </when>
+
+          <!-- Already approved with the same hash: idempotent response (AC-042). -->
+          <when expression="#[vars.outreachRecord[0].Status__c == 'Approved' and vars.outreachRecord[0].Approval_Hash__c == vars.outreachRecord[0].Draft_Hash__c]">
+            <!-- 200 no-op — no Salesforce write. -->
+            <set-payload value="#[output application/json --- {approved: true, already_approved: true, correlation_id: correlationId}]" />
+          </when>
+
+          <!-- Terminal or in-flight state: cannot approve. -->
+          <when expression="#[not (['Draft'] contains vars.outreachRecord[0].Status__c)]">
+            <!-- 422: Voided, Delivered, Failed, Claimed, Dispatching, Replied. -->
+            <set-variable variableName="httpStatus" value="#[422]" />
+            <set-payload value="#[output application/json --- {error: 'INVALID_STATE', current_status: vars.outreachRecord[0].Status__c, correlation_id: correlationId}]" />
+          </when>
+
+          <!-- Valid Draft: bind hash+epoch and approve (AC-042). -->
+          <otherwise>
+            <set-variable variableName="step" value="outreach_approve_sf_update" />
+            <salesforce:update config-ref="ARIA_Salesforce" type="ARIA_Outreach__c">
+              <!-- Status → Approved; bind the hash and epoch at this moment. -->
+              <salesforce:records>#[[{
+                Id:               vars.outreachRecord[0].Id,
+                Status__c:        'Approved',
+                Approval_Hash__c: vars.outreachRecord[0].Draft_Hash__c,
+                Approval_Epoch__c: vars.outreachRecord[0].Epoch__c,
+                Approved_By__c:   (payload.approvedBy default null),
+                Approved_At__c:   now()
+              }]]</salesforce:records>
+            </salesforce:update>
+            <!-- 200 Approved. -->
+            <set-payload value="#[output application/json --- {approved: true, already_approved: false, correlation_id: correlationId}]" />
+          </otherwise>
+        </choice>
+      </otherwise>
+    </choice>
+
+    <error-handler>
+      <on-error-continue type="ANY">
+        <logger level="ERROR" message='#[output text/plain --- "ARIA outreach approve error, step=" ++ (vars.step default "unknown") ++ ", type=" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+        <set-variable variableName="httpStatus" value="#[500]" />
+        <set-payload value="#[output application/json --- {error: 'INTERNAL_ERROR', step: vars.step default 'unknown', correlation_id: correlationId}]" />
+      </on-error-continue>
+    </error-handler>
+  </flow>
+
+  <!-- ═══════════════════════════════════════════════════════════════════
+       aria-outreach-dispatch-http  POST /api/v1/outreach/dispatch
+       Claims the record (concurrent-dispatch lock), calls Gmail
+       drafts.send, then writes Delivered or Failed. If the Salesforce
+       write fails after Gmail accepted, writes Unknown (AC-043–045, 048).
+       ═══════════════════════════════════════════════════════════════════ -->
+  <flow name="aria-outreach-dispatch-http">
+    <set-variable variableName="step" value="outreach_dispatch_validate" />
+    <logger level="INFO" message='#[output text/plain --- "ARIA outreach dispatch received, correlation_id=" ++ correlationId]' />
+
+    <!-- 1. id is required. -->
+    <choice>
+      <when expression="#[payload.id == null or isEmpty(trim((payload.id default '') as String))]">
+        <set-variable variableName="httpStatus" value="#[400]" />
+        <set-payload value="#[output application/json --- {error: 'INVALID_REQUEST', message: 'Field id is required.', correlation_id: correlationId}]" />
+      </when>
+
+      <otherwise>
+        <!-- 2. Fetch the record by Id. -->
+        <set-variable variableName="step" value="outreach_dispatch_sf_query" />
+        <salesforce:query config-ref="ARIA_Salesforce" target="outreachRecord">
+          <salesforce:salesforce-query>SELECT Id, Status__c, Gmail_Draft_Id__c, Recipient__c, Approval_Hash__c, Draft_Hash__c FROM ARIA_Outreach__c WHERE Id = :id LIMIT 1</salesforce:salesforce-query>
+          <salesforce:parameters>#[output application/java --- {id: payload.id as String}]</salesforce:parameters>
+        </salesforce:query>
+
+        <choice>
+          <!-- Not found. -->
+          <when expression="#[isEmpty(vars.outreachRecord)]">
+            <set-variable variableName="httpStatus" value="#[404]" />
+            <set-payload value="#[output application/json --- {error: 'NOT_FOUND', correlation_id: correlationId}]" />
+          </when>
+
+          <!-- Already claimed or beyond: concurrent-dispatch lock (AC-043). -->
+          <when expression="#[not (['Approved'] contains vars.outreachRecord[0].Status__c)]">
+            <!-- 409: another worker already claimed this record. -->
+            <set-variable variableName="httpStatus" value="#[409]" />
+            <set-payload value="#[output application/json --- {error: 'ALREADY_CLAIMED', current_status: vars.outreachRecord[0].Status__c, correlation_id: correlationId}]" />
+          </when>
+
+          <otherwise>
+            <!-- 3. Allowlist check before any Gmail call (AC-048). -->
+            <set-variable variableName="step" value="outreach_dispatch_allowlist" />
+            <ee:transform>
+              <ee:variables>
+                <ee:set-variable variableName="dispatchAllowlist"><![CDATA[%dw 2.0
+output application/json
+---
+do {
+  var allowed = ((p('outreach.testInboxes') default "") splitBy ",") map trim($) filter ($ != "")
+  var r = trim(vars.outreachRecord[0].Recipient__c default "")
+  var parts = r splitBy "@"
+  var domain = if (sizeOf(parts) > 1) parts[1] else ""
+  ---
+  if (allowed contains r) {ok: true}
+  else {ok: false, error: "RECIPIENT_NOT_ALLOWED", recipient_domain: domain}
+}]]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+
+            <choice>
+              <when expression="#[not vars.dispatchAllowlist.ok]">
+                <!-- 403: allowlist blocks this address. -->
+                <set-variable variableName="httpStatus" value="#[403]" />
+                <set-payload value="#[output application/json --- {error: 'RECIPIENT_NOT_ALLOWED', recipient_domain: vars.dispatchAllowlist.recipient_domain, correlation_id: correlationId}]" />
+              </when>
+
+              <otherwise>
+                <!-- 4. Claim the record — prevents concurrent dispatch (AC-043). -->
+                <set-variable variableName="step" value="outreach_dispatch_claim" />
+                <salesforce:update config-ref="ARIA_Salesforce" type="ARIA_Outreach__c">
+                  <!-- Status → Claimed; stamp the start time for reconciliation TTL. -->
+                  <salesforce:records>#[[{Id: vars.outreachRecord[0].Id, Status__c: 'Claimed', Dispatching_At__c: now()}]]</salesforce:records>
+                </salesforce:update>
+
+                <!-- 5. Call Gmail API: drafts.send sends the saved draft from the rep's account. -->
+                <set-variable variableName="step" value="outreach_dispatch_gmail_send" />
+                <try>
+                  <!-- POST /gmail/v1/users/me/drafts/send with the draft id. -->
+                  <http:request config-ref="ARIA_Gmail_HTTP" method="POST" path="/gmail/v1/users/me/drafts/send">
+                    <http:body>#[output application/json --- {id: vars.outreachRecord[0].Gmail_Draft_Id__c}]</http:body>
+                    <!-- Bearer token — never logged. -->
+                    <http:headers>#[output application/java --- {"Authorization": "Bearer " ++ (p('gmail.accessToken') default '')}]</http:headers>
+                  </http:request>
+
+                  <!-- Gmail accepted: store message_id and thread_id. -->
+                  <set-variable variableName="gmailMessageId" value="#[payload.id]" />
+                  <set-variable variableName="gmailThreadId" value="#[payload.threadId default null]" />
+
+                  <!-- 6. Try to write Delivered to Salesforce (AC-044). -->
+                  <set-variable variableName="step" value="outreach_dispatch_sf_delivered" />
+                  <try>
+                    <salesforce:update config-ref="ARIA_Salesforce" type="ARIA_Outreach__c">
+                      <!-- Status → Delivered; stamp time and store IDs for reply matching. -->
+                      <salesforce:records>#[[{
+                        Id:                     vars.outreachRecord[0].Id,
+                        Status__c:              'Delivered',
+                        Provider_Message_Id__c: vars.gmailMessageId,
+                        Thread_Id__c:           vars.gmailThreadId,
+                        Delivered_At__c:        now()
+                      }]]</salesforce:records>
+                    </salesforce:update>
+                    <!-- 200: email sent and recorded. -->
+                    <set-payload value="#[output application/json --- {status: 'delivered', message_id: vars.gmailMessageId, thread_id: vars.gmailThreadId, correlation_id: correlationId}]" />
+
+                    <!-- Salesforce write failed after Gmail accepted: set Unknown (AC-045). -->
+                    <error-handler>
+                      <on-error-continue type="ANY">
+                        <logger level="ERROR" message='#[output text/plain --- "ARIA outreach dispatch: SF Delivered write failed after Gmail send, setting Unknown, correlation_id=" ++ correlationId]' />
+                        <!-- Compensating write: preserve message_id for reconciliation. -->
+                        <try>
+                          <salesforce:update config-ref="ARIA_Salesforce" type="ARIA_Outreach__c">
+                            <!-- Status → Unknown; keep message_id so reconciliation can resolve it (AC-046). -->
+                            <salesforce:records>#[[{Id: vars.outreachRecord[0].Id, Status__c: 'Unknown', Provider_Message_Id__c: vars.gmailMessageId, Thread_Id__c: (vars.gmailThreadId default null)}]]</salesforce:records>
+                          </salesforce:update>
+                          <error-handler>
+                            <on-error-continue type="ANY">
+                              <!-- Even the Unknown write failed: log message_id for manual recovery. -->
+                              <logger level="ERROR" message='#[output text/plain --- "ARIA outreach dispatch: Unknown compensating write also failed, message_id=" ++ (vars.gmailMessageId default "none") ++ ", correlation_id=" ++ correlationId]' />
+                            </on-error-continue>
+                          </error-handler>
+                        </try>
+                        <!-- 202: sent but state unconfirmed — reconciliation will resolve (AC-045). -->
+                        <set-variable variableName="httpStatus" value="#[202]" />
+                        <set-payload value="#[output application/json --- {status: 'unknown', message_id: vars.gmailMessageId, correlation_id: correlationId}]" />
+                      </on-error-continue>
+                    </error-handler>
+                  </try>
+
+                  <!-- Gmail send failed: write Failed status (AC-044). -->
+                  <error-handler>
+                    <on-error-continue type="ANY">
+                      <set-variable variableName="step" value="outreach_dispatch_gmail_failed" />
+                      <logger level="WARN" message='#[output text/plain --- "ARIA outreach dispatch: Gmail send failed, type=" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+                      <!-- Record the failure. -->
+                      <try>
+                        <salesforce:update config-ref="ARIA_Salesforce" type="ARIA_Outreach__c">
+                          <!-- Status → Failed; store error code (AC-044). -->
+                          <salesforce:records>#[[{Id: vars.outreachRecord[0].Id, Status__c: 'Failed', Provider_Error__c: error.errorType.identifier}]]</salesforce:records>
+                        </salesforce:update>
+                        <error-handler>
+                          <on-error-continue type="ANY">
+                            <logger level="ERROR" message='#[output text/plain --- "ARIA outreach dispatch: Failed write also failed, correlation_id=" ++ correlationId]' />
+                          </on-error-continue>
+                        </error-handler>
+                      </try>
+                      <!-- 502: Gmail rejected the send. -->
+                      <set-variable variableName="httpStatus" value="#[502]" />
+                      <set-payload value="#[output application/json --- {error: 'GMAIL_SEND_FAILED', correlation_id: correlationId}]" />
+                    </on-error-continue>
+                  </error-handler>
+                </try>
+              </otherwise>
+            </choice>
+          </otherwise>
+        </choice>
+      </otherwise>
+    </choice>
+
+    <error-handler>
+      <on-error-continue type="ANY">
+        <logger level="ERROR" message='#[output text/plain --- "ARIA outreach dispatch error, step=" ++ (vars.step default "unknown") ++ ", type=" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+        <set-variable variableName="httpStatus" value="#[500]" />
+        <set-payload value="#[output application/json --- {error: 'INTERNAL_ERROR', step: vars.step default 'unknown', correlation_id: correlationId}]" />
+      </on-error-continue>
+    </error-handler>
+  </flow>
+
+  <!-- ═══════════════════════════════════════════════════════════════════
+       aria-outreach-reconcile-http  POST /api/v1/outreach/reconcile
+       Resolves Unknown/Claimed/Dispatching records by TTL (AC-046, AC-049).
+       Gmail accepted = Provider_Message_Id__c set → Delivered after TTL.
+       No message_id after crash TTL → Failed. Never calls Gmail send.
+       Also triggered on a Mule scheduler (every 15 min).
+       ═══════════════════════════════════════════════════════════════════ -->
+  <flow name="aria-outreach-reconcile-http">
+    <set-variable variableName="step" value="outreach_reconcile_query" />
+    <logger level="INFO" message='#[output text/plain --- "ARIA outreach reconcile started, correlation_id=" ++ correlationId]' />
+
+    <!-- 1. Compute TTL cutoff timestamps. -->
+    <ee:transform>
+      <ee:variables>
+        <!-- vars.reconcileCutoffs = {ttlCutoff, crashCutoff} as ISO-8601 strings for SOQL. -->
+        <ee:set-variable variableName="reconcileCutoffs"><![CDATA[%dw 2.0
+output application/json
+---
+{
+  // TTL from property (default 30 min): records with message_id older than this → Delivered
+  ttlCutoff: ((now() - (("PT" ++ (p('outreach.reconcileTtlMinutes') default "30")) ++ "M") as Period)
+              as String {format: "yyyy-MM-dd'T'HH:mm:ssX"}),
+  // Crash TTL (10 min): records with no message_id stuck in Claimed/Dispatching → Failed
+  crashCutoff: ((now() - |PT10M|) as String {format: "yyyy-MM-dd'T'HH:mm:ssX"})
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+
+    <!-- 2. Query all stale Unknown/Claimed/Dispatching records. -->
+    <salesforce:query config-ref="ARIA_Salesforce" target="staleRecords">
+      <!-- Limit 50 per run; next scheduled run picks up the rest. -->
+      <salesforce:salesforce-query>SELECT Id, Status__c, Provider_Message_Id__c, Dispatching_At__c FROM ARIA_Outreach__c WHERE Status__c IN ('Unknown', 'Claimed', 'Dispatching') AND Dispatching_At__c != null ORDER BY Dispatching_At__c ASC LIMIT 50</salesforce:salesforce-query>
+    </salesforce:query>
+
+    <!-- 3. Separate into Delivered candidates (has message_id + past TTL) and Failed candidates (no message_id + past crash TTL). -->
+    <ee:transform>
+      <ee:variables>
+        <!-- vars.toDeliver: records that Gmail accepted and TTL has elapsed. -->
+        <ee:set-variable variableName="toDeliver"><![CDATA[%dw 2.0
+output application/java
+---
+(vars.staleRecords default []) filter (
+  ($.Provider_Message_Id__c != null and $.Provider_Message_Id__c != "")
+  and ($.Dispatching_At__c as String) < vars.reconcileCutoffs.ttlCutoff
+) map {Id: $.Id, Status__c: 'Delivered', Delivered_At__c: now()}]]></ee:set-variable>
+        <!-- vars.toFail: records stuck with no message_id past crash TTL. -->
+        <ee:set-variable variableName="toFail"><![CDATA[%dw 2.0
+output application/java
+---
+(vars.staleRecords default []) filter (
+  ($.Provider_Message_Id__c == null or $.Provider_Message_Id__c == "")
+  and ($.Dispatching_At__c as String) < vars.reconcileCutoffs.crashCutoff
+) map {Id: $.Id, Status__c: 'Failed', Provider_Error__c: 'RECONCILE_NO_MESSAGE_ID'}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+
+    <!-- 4. Bulk-update Delivered candidates (never calls Gmail send — AC-046). -->
+    <choice>
+      <when expression="#[not isEmpty(vars.toDeliver)]">
+        <set-variable variableName="step" value="outreach_reconcile_sf_delivered" />
+        <salesforce:update config-ref="ARIA_Salesforce" type="ARIA_Outreach__c">
+          <salesforce:records>#[vars.toDeliver]</salesforce:records>
+        </salesforce:update>
+      </when>
+      <otherwise>
+        <logger level="DEBUG" message="ARIA outreach reconcile: no Delivered candidates this run." />
+      </otherwise>
+    </choice>
+
+    <!-- 5. Bulk-update Failed candidates. -->
+    <choice>
+      <when expression="#[not isEmpty(vars.toFail)]">
+        <set-variable variableName="step" value="outreach_reconcile_sf_failed" />
+        <salesforce:update config-ref="ARIA_Salesforce" type="ARIA_Outreach__c">
+          <salesforce:records>#[vars.toFail]</salesforce:records>
+        </salesforce:update>
+      </when>
+      <otherwise>
+        <logger level="DEBUG" message="ARIA outreach reconcile: no Failed candidates this run." />
+      </otherwise>
+    </choice>
+
+    <!-- 6. Return summary. -->
+    <set-payload value="#[output application/json --- {
+      reconciled: sizeOf(vars.staleRecords default []),
+      resolved: (vars.toDeliver default []) map {id: $.Id, new_status: 'Delivered'}
+             ++ (vars.toFail default []) map {id: $.Id, new_status: 'Failed'},
+      correlation_id: correlationId
+    }]" />
+
+    <error-handler>
+      <on-error-continue type="ANY">
+        <logger level="ERROR" message='#[output text/plain --- "ARIA outreach reconcile error, step=" ++ (vars.step default "unknown") ++ ", type=" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+        <set-variable variableName="httpStatus" value="#[500]" />
+        <set-payload value="#[output application/json --- {error: 'INTERNAL_ERROR', step: vars.step default 'unknown', correlation_id: correlationId}]" />
+      </on-error-continue>
+    </error-handler>
+  </flow>
+
+  <!-- Scheduler: run reconciliation every 15 minutes automatically. -->
+  <flow name="aria-outreach-reconcile-scheduler">
+    <!-- Fixed 15-min interval — no network, no secrets needed; just reads/writes SF. -->
+    <scheduler>
+      <scheduling-strategy>
+        <fixed-frequency frequency="15" timeUnit="MINUTES" />
+      </scheduling-strategy>
+    </scheduler>
+    <!-- Delegate to the HTTP flow logic (reuses all error handling). -->
+    <flow-ref name="aria-outreach-reconcile-http" />
+  </flow>
+
+  <!-- ═══════════════════════════════════════════════════════════════════
+       aria-outreach-reply-match-http  POST /api/v1/outreach/reply-match
+       Polls Gmail threads for Delivered records; sets Replied when a
+       reply exists in the thread. Stores snippet (≤280 chars, AC-047).
+       ═══════════════════════════════════════════════════════════════════ -->
+  <flow name="aria-outreach-reply-match-http">
+    <set-variable variableName="step" value="outreach_reply_match_query" />
+    <logger level="INFO" message='#[output text/plain --- "ARIA outreach reply-match started, correlation_id=" ++ correlationId]' />
+
+    <!-- 1. Query Delivered records with Thread_Id__c set and not yet Replied. -->
+    <salesforce:query config-ref="ARIA_Salesforce" target="deliveredRecords">
+      <!-- Limit 20 per run to stay within Gmail API rate limits. -->
+      <salesforce:salesforce-query>SELECT Id, Thread_Id__c, Provider_Message_Id__c FROM ARIA_Outreach__c WHERE Status__c = 'Delivered' AND Thread_Id__c != null AND Replied_At__c = null ORDER BY Delivered_At__c ASC LIMIT 20</salesforce:salesforce-query>
+    </salesforce:query>
+
+    <!-- 2. Collect records where a reply was found. -->
+    <set-variable variableName="replied" value="#[[]]" />
+
+    <!-- 3. For each Delivered record, check the Gmail thread for a reply. -->
+    <foreach collection="#[vars.deliveredRecords]">
+      <set-variable variableName="step" value="outreach_reply_match_gmail" />
+      <try>
+        <!-- GET /gmail/v1/users/me/threads/{threadId}?format=metadata -->
+        <http:request config-ref="ARIA_Gmail_HTTP" method="GET"
+                      path="#['/gmail/v1/users/me/threads/' ++ payload.Thread_Id__c ++ '?format=metadata']">
+          <http:headers>#[output application/java --- {"Authorization": "Bearer " ++ (p('gmail.accessToken') default '')}]</http:headers>
+        </http:request>
+
+        <!-- Thread has > 1 message means a reply arrived. -->
+        <choice>
+          <when expression="#[sizeOf(payload.messages default []) > 1]">
+            <!-- Extract snippet from the last message (the reply). -->
+            <ee:transform>
+              <ee:variables>
+                <!-- vars.replySnippet: Gmail's snippet field, truncated to 280 chars. -->
+                <ee:set-variable variableName="replySnippet"><![CDATA[%dw 2.0
+output application/json
+---
+// Gmail snippet is already plain text; truncate to 280 chars (AC-047)
+(payload.messages[-1].snippet default "") [0 to 279]]]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+            <!-- Accumulate this record for a bulk SF update. -->
+            <set-variable variableName="replied" value="#[vars.replied + [{
+              Id:              vars.rootMessage.Id,
+              Status__c:       'Replied',
+              Replied_At__c:   now(),
+              Reply_Snippet__c: vars.replySnippet
+            }]]" />
+          </when>
+          <otherwise>
+            <!-- No reply yet — skip. -->
+            <logger level="DEBUG" message='#[output text/plain --- "ARIA reply-match: no reply yet for thread " ++ payload.id]' />
+          </otherwise>
+        </choice>
+
+        <error-handler>
+          <on-error-continue type="ANY">
+            <!-- Log thread ID only — no message content. -->
+            <logger level="WARN" message='#[output text/plain --- "ARIA reply-match: Gmail thread lookup failed, type=" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+          </on-error-continue>
+        </error-handler>
+      </try>
+    </foreach>
+
+    <!-- 4. Bulk-update Replied records. -->
+    <choice>
+      <when expression="#[not isEmpty(vars.replied)]">
+        <set-variable variableName="step" value="outreach_reply_match_sf_update" />
+        <salesforce:update config-ref="ARIA_Salesforce" type="ARIA_Outreach__c">
+          <salesforce:records>#[output application/java --- vars.replied]</salesforce:records>
+        </salesforce:update>
+      </when>
+      <otherwise>
+        <logger level="DEBUG" message="ARIA outreach reply-match: no replies found this run." />
+      </otherwise>
+    </choice>
+
+    <!-- 5. Return summary. -->
+    <set-payload value="#[output application/json --- {
+      checked:  sizeOf(vars.deliveredRecords default []),
+      replied:  sizeOf(vars.replied default []),
+      correlation_id: correlationId
+    }]" />
+
+    <error-handler>
+      <on-error-continue type="ANY">
+        <logger level="ERROR" message='#[output text/plain --- "ARIA outreach reply-match error, step=" ++ (vars.step default "unknown") ++ ", type=" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+        <set-variable variableName="httpStatus" value="#[500]" />
+        <set-payload value="#[output application/json --- {error: 'INTERNAL_ERROR', step: vars.step default 'unknown', correlation_id: correlationId}]" />
+      </on-error-continue>
+    </error-handler>
+  </flow>
+
+  <!-- Scheduler: poll for replies every 15 minutes. -->
+  <flow name="aria-outreach-reply-match-scheduler">
+    <scheduler>
+      <scheduling-strategy>
+        <fixed-frequency frequency="15" timeUnit="MINUTES" />
+      </scheduling-strategy>
+    </scheduler>
+    <flow-ref name="aria-outreach-reply-match-http" />
+  </flow>
+
+</mule>
