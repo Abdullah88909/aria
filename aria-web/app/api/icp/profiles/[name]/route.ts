@@ -1,6 +1,6 @@
 // GET / PUT / DELETE /api/icp/profiles/{name} -> aria-mule /api/v1/icp/profiles/{name}.
-// PUT body: {"icp": {...}} in the icp.json layout. "default" is read-only (Mule refuses PUT/DELETE).
-import { PROFILE_NAME_RE, RESERVED_PROFILE_NAMES } from "@/lib/icp";
+// PUT body: {"icp": {...}} in the icp.json layout. No names are reserved after AC-026.
+import { PROFILE_NAME_RE } from "@/lib/icp";
 import { ariaRequest, isSampleRequest, respond, sampleJson } from "@/lib/server/aria";
 import { sampleProfileDelete, sampleProfileGet, sampleProfilePut } from "@/lib/server/sample";
 import { asObject, badRequest, readJson } from "@/lib/server/validate";
@@ -33,8 +33,6 @@ export async function GET(req: Request, ctx: Ctx) {
 export async function PUT(req: Request, ctx: Ctx) {
   const name = await nameFrom(ctx);
   if (!name) return badRequest(BAD_NAME);
-  // The built-in ICP can't be changed; say so without a round trip to Mule.
-  if (RESERVED_PROFILE_NAMES.includes(name)) return badRequest({ error: "ICP_PROFILE_RESERVED", message: "That name is reserved. Save your profile under another name." });
   const body = asObject(await readJson(req));
   const icp = asObject(body?.icp) ?? body;
   if (!icp) return badRequest({ error: "INVALID_REQUEST", message: 'Send JSON like {"icp": {...}}.' });
@@ -48,8 +46,6 @@ export async function PUT(req: Request, ctx: Ctx) {
 export async function DELETE(req: Request, ctx: Ctx) {
   const name = await nameFrom(ctx);
   if (!name) return badRequest(BAD_NAME);
-  // The built-in ICP can't be changed; say so without a round trip to Mule.
-  if (RESERVED_PROFILE_NAMES.includes(name)) return badRequest({ error: "ICP_PROFILE_RESERVED", message: "That name is reserved. Save your profile under another name." });
   if (isSampleRequest(req)) {
     const s = await sampleProfileDelete(name);
     return sampleJson(s.body, s.status);

@@ -11,8 +11,8 @@ export const WEIGHTS_NOTE =
 // Shown when a criterion's weight is 0 (Mule 0.7.6 uses this wording in the score breakdown too).
 export const NOT_WEIGHTED_LABEL = "Not weighted";
 
-// Mule treats these names as the built-in icp.json: read-only.
-export const RESERVED_PROFILE_NAMES = ["default", "likely-mulesoft-buyer"];
+// No names are reserved (AC-026): "default" and "likely-mulesoft-buyer" are ordinary profile names.
+export const RESERVED_PROFILE_NAMES: string[] = [];
 
 // The seven criteria Mule's icp-validate.dwl knows how to score (max 7).
 export type CriterionId = "employees" | "industry" | "revenue" | "funding" | "region" | "tech_stack" | "company_type";

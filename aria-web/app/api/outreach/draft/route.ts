@@ -21,7 +21,7 @@ export async function POST(req: Request) {
   const profile = opt(body?.profile, 40);
   const out = {
     domain,
-    ...(profile && profile !== "default" ? { profile } : {}),
+    ...(profile ? { profile } : {}),
     ...(opt(body?.persona, 80) ? { persona: opt(body?.persona, 80) } : {}),
     ...(opt(body?.seller, 800) ? { seller: opt(body?.seller, 800) } : {}),
     tone: ["concise", "warm", "direct"].includes(String(body?.tone)) ? String(body?.tone) : "concise",

@@ -13,7 +13,6 @@ import { PageHeader } from "@/components/page-header";
 import { DomainInput } from "@/components/domain-input";
 import { CompanyLogo } from "@/components/company-logo";
 import { NoProfileState, ProfileSelect, usePreferredProfile, useProfiles, userProfiles } from "@/components/profile-select";
-import { RESERVED_PROFILE_NAMES } from "@/lib/icp";
 import { ErrorState, LoadingState } from "@/components/states";
 import { ScoreBar, SignalChip, TierBadge, VerdictPill } from "@/components/signals";
 import { verdictFor } from "@/lib/verdict";
@@ -67,7 +66,7 @@ function Accounts() {
       return;
     }
     const saved = loadRun();
-    if (saved && !RESERVED_PROFILE_NAMES.includes(saved.profile)) {
+    if (saved) {
       setRun(saved);
       setDomains(saved.score.results.map((r) => r.domain));
       setProfile(urlProfile || saved.profile);
@@ -89,7 +88,7 @@ function Accounts() {
   async function runScore(list: string[], prof: string, prevRun: AccountsRun | null) {
     if (!list.length) return;
     // Re-scoring with a different profile keeps the previous scores to compare against.
-    if (prevRun && prevRun.profile !== prof && !RESERVED_PROFILE_NAMES.includes(prevRun.profile)) {
+    if (prevRun && prevRun.profile !== prof) {
       setCompare({
         profile: prevRun.profile,
         scores: Object.fromEntries(prevRun.score.results.map((r) => [r.domain, r.score])),
@@ -99,7 +98,7 @@ function Accounts() {
     setError(null);
     setSignalsError(null);
     setScoringAt(Date.now());
-    const r = await api<ScoreResponse>("/api/icp/score", { method: "POST", body: { domains: list, ...(prof !== "default" ? { profile: prof } : {}) } });
+    const r = await api<ScoreResponse>("/api/icp/score", { method: "POST", body: { domains: list, ...(prof ? { profile: prof } : {}) } });
     setScoringAt(null);
     if (!r.ok) return setError(r.error);
     const next: AccountsRun = { profile: prof, score: r.data, signals: {}, sample: r.sample, at: Date.now() };
