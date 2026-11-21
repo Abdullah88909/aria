@@ -43,7 +43,7 @@ function Detail() {
   async function fetchScore(profile: string) {
     setScoreErr(null);
     setScoreAt(Date.now());
-    const r = await api<ScoreResponse>("/api/icp/score", { method: "POST", body: { domains: [domain], ...(profile !== "default" ? { profile } : {}) } });
+    const r = await api<ScoreResponse>("/api/icp/score", { method: "POST", body: { domains: [domain], ...(profile ? { profile } : {}) } });
     setScoreAt(null);
     if (!r.ok) return setScoreErr(r.error);
     setRow(r.data.results[0] ?? null);
@@ -76,7 +76,7 @@ function Detail() {
         setSigNote(run.signalsDataNote ?? null);
       } else void fetchSignals();
     } else {
-      void fetchScore(params.get("profile") || "default");
+      void fetchScore(params.get("profile") || "");
       void fetchSignals();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -92,7 +92,7 @@ function Detail() {
       {scoreAt ? (
         <LoadingState steps={["Looking up the company in Clay…", "Scoring against the ICP…"]} startedAt={scoreAt} stepMs={9000} />
       ) : scoreErr ? (
-        <ErrorState error={scoreErr} onRetry={() => fetchScore(params.get("profile") || "default")} />
+        <ErrorState error={scoreErr} onRetry={() => fetchScore(params.get("profile") || "")} />
       ) : row ? (
         <Card className="p-5">
           <div className="flex flex-wrap items-start justify-between gap-4">
@@ -135,7 +135,7 @@ function Detail() {
               <MessageSquare className="h-3.5 w-3.5" />
               Ask ARIA about this account
             </Link>
-            <WatchButton domain={domain} profile={meta?.profile && meta.profile !== "default" ? meta.profile : null} />
+            <WatchButton domain={domain} profile={meta?.profile || null} />
           </div>
         </Card>
       ) : null}
@@ -242,7 +242,7 @@ function Detail() {
         </Card>
       </div>
       {/* Engage: grounded email -> guardrail -> human approval -> Salesforce. Only for companies ARIA could verify. */}
-      {row && !row.error ? <EngagePanel domain={domain} profile={meta?.profile && meta.profile !== "default" ? meta.profile : null} /> : null}
+      {row && !row.error ? <EngagePanel domain={domain} profile={meta?.profile || null} /> : null}
 
       {meta?.correlation_id ? <p className="font-mono text-[11px] text-zinc-600">score correlation {meta.correlation_id}</p> : null}
     </div>

@@ -17,7 +17,8 @@ export async function POST(req: Request) {
   const outreach = o && typeof o.subject === "string" && typeof o.body === "string" && o.subject.trim() && o.body.trim()
     ? { subject: o.subject.trim().slice(0, 255), body: o.body.trim().slice(0, 5000) }
     : undefined;
-  const profile = typeof body?.profile === "string" && body.profile !== "default" ? body.profile : undefined;
+  // No reserved names after AC-026; pass profile through as-is.
+  const profile = typeof body?.profile === "string" && body.profile.trim() ? body.profile.trim() : undefined;
   if (isSampleRequest(req)) {
     await sleep(1200);
     return sampleJson({
