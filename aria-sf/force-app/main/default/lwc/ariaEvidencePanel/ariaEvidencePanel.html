@@ -1,0 +1,114 @@
+<template>
+    <lightning-card title="ARIA Decision" icon-name="standard:opportunity">
+        <div class="slds-p-around_medium">
+
+            <!-- AC-038: empty state -->
+            <template if:false={hasRecommendation}>
+                <p class="slds-text-color_weak">No ARIA analysis yet for this account.</p>
+            </template>
+
+            <!-- AC-034: four readings and action -->
+            <template if:true={hasRecommendation}>
+                <div class="slds-grid slds-wrap slds-gutters_small slds-m-bottom_medium">
+                    <div class="slds-col slds-size_1-of-2">
+                        <span class="slds-badge">Fit: {fitLabel}</span>
+                    </div>
+                    <div class="slds-col slds-size_1-of-2">
+                        <span class="slds-badge">Timing: {timingLabel}</span>
+                    </div>
+                    <div class="slds-col slds-size_1-of-2">
+                        <span class="slds-badge">Evidence Coverage: {coverageLabel}</span>
+                    </div>
+                    <div class="slds-col slds-size_1-of-2">
+                        <span class="slds-badge">Relationship: {relationshipLabel}</span>
+                    </div>
+                </div>
+
+                <div class="slds-m-bottom_small">
+                    <span class="slds-badge slds-badge_inverse slds-text-title_bold">
+                        Action: {actionLabel}
+                    </span>
+                    <span class="slds-m-left_x-small slds-text-color_weak slds-text-body_small">
+                        {runAtFormatted}
+                    </span>
+                </div>
+
+                <!-- AC-035: evidence items -->
+                <h3 class="slds-text-heading_small slds-m-top_medium slds-m-bottom_x-small">
+                    Evidence
+                </h3>
+                <template if:true={evidenceItems.length}>
+                    <ul class="slds-list_dotted">
+                        <template for:each={evidenceItems} for:item="item">
+                            <li key={item.Id} class="slds-m-bottom_x-small">
+                                <strong>{item.Entity__c}</strong>
+                                &nbsp;·&nbsp;{item.itemTypeLabel}
+                                &nbsp;·&nbsp;
+                                <span class={item.isFailed}>{item.verificationLabel}</span>
+                                <template if:true={item.Event_Date__c}>
+                                    &nbsp;· {item.Event_Date__c}
+                                </template>
+                                <p class="slds-text-body_small slds-text-color_weak">
+                                    {item.passageTruncated}
+                                </p>
+                                <template if:true={item.hasSource}>
+                                    <a href={item.Source_URL__c} target="_blank">Source</a>
+                                    &nbsp;·&nbsp;
+                                </template>
+                                <button
+                                    class="slds-button slds-button_reset slds-text-color_weak"
+                                    data-item-id={item.Id}
+                                    onclick={handleCorrectClick}>Correct</button>
+                            </li>
+                        </template>
+                    </ul>
+                </template>
+
+                <!-- AC-036: corrections ledger -->
+                <template if:true={hasCorrections}>
+                    <h3 class="slds-text-heading_small slds-m-top_medium slds-m-bottom_x-small">
+                        Corrections
+                    </h3>
+                    <ul class="slds-list_dotted">
+                        <template for:each={corrections} for:item="cor">
+                            <li key={cor.Id} class="slds-m-bottom_x-small">
+                                <strong>{cor.transition}</strong>
+                                &nbsp;· {cor.correctedByName} · {cor.correctedAtFormatted}
+                                <p class="slds-text-body_small">{cor.Reason__c}</p>
+                            </li>
+                        </template>
+                    </ul>
+                </template>
+
+                <!-- AC-037: correction form -->
+                <template if:true={correctionFormOpen}>
+                    <div class="slds-box slds-m-top_medium">
+                        <h4 class="slds-text-heading_small slds-m-bottom_small">
+                            Submit Correction
+                        </h4>
+                        <lightning-textarea
+                            label="Reason (required)"
+                            value={correctionReason}
+                            onchange={handleReasonChange}>
+                        </lightning-textarea>
+                        <div class="slds-m-top_small">
+                            <lightning-button
+                                label="Submit"
+                                variant="brand"
+                                disabled={submitting}
+                                onclick={handleSubmitCorrection}>
+                            </lightning-button>
+                            <lightning-button
+                                label="Cancel"
+                                class="slds-m-left_small"
+                                disabled={submitting}
+                                onclick={handleCancelCorrection}>
+                            </lightning-button>
+                        </div>
+                    </div>
+                </template>
+            </template>
+
+        </div>
+    </lightning-card>
+</template>

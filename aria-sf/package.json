@@ -1,0 +1,18 @@
+{
+  "name": "aria-sf",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "test": "lwc-jest --coverage --passWithNoTests",
+    "lint": "eslint force-app/main/default/lwc"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.29.13",
+    "@babel/eslint-parser": "^7.29.13",
+    "@babel/plugin-proposal-class-properties": "^7.18.6",
+    "@babel/plugin-proposal-decorators": "^7.29.7",
+    "@lwc/eslint-plugin-lwc": "^1.7.2",
+    "@salesforce/sfdx-lwc-jest": "^3.1.0",
+    "eslint": "^8.57.0"
+  }
+}
