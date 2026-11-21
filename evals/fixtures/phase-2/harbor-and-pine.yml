@@ -1,16 +1,24 @@
 # Anchor case 1 — Harbor & Pine Outfitters
 # 25 stores, announced 8 new locations. Fit strong, timing hot.
-# Trap: franchise authority (Phase 2 entity resolution will flip to Research later).
-# Base Phase 2 action: contact.
+# Phase 2 entity check: signal passage contains "franchisee-owned" -> franchise_authority
+# -> decision-action rule 3 fires -> research (no manual evidenceAgainst needed).
 account: Harbor & Pine Outfitters
 anchor_case: 1
-expected_action: contact
+expected_action: research
 
 icpScore:
   score: 82
   tier: A
   data_coverage: 80
   missing_data: []
+
+signals:
+  - signal: news_mentions
+    status: detected
+    evidence: "Harbor Pine expanding with franchisee-owned locations in the midwest region"
+    quote: ""
+    age_days: 10
+    pageKind: news
 
 signalsSummary:
   total_strength: 7
@@ -24,5 +32,3 @@ signalsStatus: ran
 relationship:
   type: none
   owner: null
-
-evidenceAgainst: []
