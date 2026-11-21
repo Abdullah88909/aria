@@ -1026,6 +1026,101 @@ qE = run('discover-clay-query.dwl', {}, {'icp': icp_edu, 'discoverRequest': dv({
 check('0.9.3 search: "education" maps to Clay education industries (not ignored)', 'Higher Education' in qE['used']['industries'] and 'industry = "Higher Education"' in qE['query'] and qE['unmapped_industry_keywords'] == [])
 sE = run('icp-score.dwl', uni("Arizona State University", "asu.edu"), {'icp': icp_edu})
 check('0.9.3 score: type "college/university/school" in a profile matches Clay\'s "Educational"', sE['score'] == 100 and [b['points'] for b in sE['breakdown']] == [50, 50])
+# ================= Phase 2 — Decision model (AC-008–014) =================
+# Helpers: build a minimal ICP score object, signals summary, and call each DW file.
+def icp_score(tier, data_coverage):
+    scores = {'A': 85, 'B': 65, 'C': 45, 'D': 20}
+    return {'score': scores[tier], 'tier': tier, 'data_coverage': data_coverage, 'missing_data': []}
+def sig_summary(total_strength):
+    return {'total_strength': total_strength, 'detected_count': 1 if total_strength > 0 else 0, 'top_signals': []}
+def readings(icp, summary, status, rel_type, evidence_against=None):
+    return run('decision-readings.dwl', {
+        'icpScore': icp, 'signalsSummary': summary, 'signalsStatus': status,
+        'relationship': {'type': rel_type}, 'evidenceAgainst': evidence_against or []
+    }, {})
+def action(fit, timing, coverage, rel, ea=None, owner=None):
+    return run('decision-action.dwl', {
+        'fit': fit, 'timing': timing, 'coverage': coverage,
+        'relationship': rel, 'evidence_against': ea or []
+    }, {'owner': owner})
+def flip(fit, timing, coverage, rel, ea, current_action, owner=None):
+    return run('decision-flip.dwl', {
+        'readings': {'fit': fit, 'timing': timing, 'coverage': coverage, 'relationship': rel, 'evidence_against': ea},
+        'action': current_action
+    }, {'owner': owner})
+
+# -- AC-009: Fit mapping --
+check('decision fit: tier A', readings(icp_score('A', 80), sig_summary(0), 'ran', 'none')['fit'] == 'strong')
+check('decision fit: tier B', readings(icp_score('B', 80), sig_summary(0), 'ran', 'none')['fit'] == 'mid')
+check('decision fit: tier C', readings(icp_score('C', 80), sig_summary(0), 'ran', 'none')['fit'] == 'weak')
+check('decision fit: tier D', readings(icp_score('D', 80), sig_summary(0), 'ran', 'none')['fit'] == 'weak')
+check('decision fit: unknown', readings(icp_score('A', 35), sig_summary(0), 'ran', 'none')['fit'] == 'unknown')
+
+# -- AC-010: Timing mapping --
+check('decision timing: hot', readings(icp_score('A', 80), sig_summary(7), 'ran', 'none')['timing'] == 'hot')
+check('decision timing: warm', readings(icp_score('A', 80), sig_summary(4), 'ran', 'none')['timing'] == 'warm')
+check('decision timing: none-weak', readings(icp_score('A', 80), sig_summary(1), 'ran', 'none')['timing'] == 'none')
+check('decision timing: none-zero', readings(icp_score('A', 80), sig_summary(0), 'ran', 'none')['timing'] == 'none')
+check('decision timing: unknown', readings(icp_score('A', 80), sig_summary(0), 'not_configured', 'none')['timing'] == 'unknown')
+
+# -- AC-011: Coverage mapping --
+check('decision coverage: sufficient-60', readings(icp_score('A', 60), sig_summary(0), 'ran', 'none')['coverage'] == 'sufficient')
+check('decision coverage: thin-59', readings(icp_score('A', 59), sig_summary(0), 'ran', 'none')['coverage'] == 'thin')
+check('decision coverage: sufficient-100', readings(icp_score('A', 100), sig_summary(0), 'ran', 'none')['coverage'] == 'sufficient')
+check('decision coverage: thin-0', readings(icp_score('A', 0), sig_summary(0), 'ran', 'none')['coverage'] == 'thin')
+
+# -- AC-008: Output structure (exactly 5 keys) --
+r008 = readings(icp_score('A', 80), sig_summary(7), 'ran', 'none')
+check('decision readings: output structure', sorted(r008.keys()) == ['coverage', 'evidence_against', 'fit', 'relationship', 'timing'])
+
+# -- AC-012: Six action rules in declared order --
+check('decision rules: rule-1 hand to owner', action('strong', 'hot', 'sufficient', 'owned_and_active', [], 'Alice')['action'] == 'hand_to_owner')
+check('decision rules: rule-1 reason contains owner', 'Alice' in action('strong', 'hot', 'sufficient', 'owned_and_active', [], 'Alice')['reason'])
+check('decision rules: rule-2 opted-out', action('strong', 'hot', 'sufficient', 'opted_out')['action'] == 'skip')
+check('decision rules: rule-2 disqualifier', action('strong', 'hot', 'sufficient', 'none', [{'type': 'disqualifier_hit', 'detail': 'incumbent contract'}])['action'] == 'skip')
+check('decision rules: rule-3 coverage thin', action('strong', 'hot', 'thin', 'none', [])['action'] == 'research')
+check('decision rules: rule-4 contact', action('strong', 'hot', 'sufficient', 'none', [])['action'] == 'contact')
+check('decision rules: rule-5 watch', action('mid', 'warm', 'sufficient', 'none', [])['action'] == 'watch')
+check('decision rules: rule-6 skip', action('weak', 'none', 'sufficient', 'none', [])['action'] == 'skip')
+# Rule ordering guard: rule 1 must beat rule 4 when both could apply.
+check('decision rules: rule-1 beats rule-4', action('strong', 'hot', 'sufficient', 'customer', [])['action'] == 'hand_to_owner')
+
+# -- AC-013: Flip computation --
+# Harbor & Pine (contact): flipping relationship -> owned_and_active must appear as hand_to_owner.
+hp_flips = flip('strong', 'hot', 'sufficient', 'none', [], 'contact')
+check('decision flip: hand-to-owner flip listed', any(f['assumption'] == 'relationship' and f['resulting_action'] == 'hand_to_owner' for f in hp_flips))
+# Watch case (fit strong, timing warm): flipping timing -> hot changes action to contact.
+watch_flips = flip('strong', 'warm', 'sufficient', 'none', [], 'watch')
+check('decision flip: timing flip watch->contact', any(f['assumption'] == 'timing' and f['resulting_action'] == 'contact' for f in watch_flips))
+# Fit already strong with contact: flipping fit -> strong produces no change, so not listed.
+check('decision flip: no-change for fit already strong', not any(f['assumption'] == 'fit' for f in hp_flips))
+
+# -- AC-014: Five anchor accounts on fixtures --
+# Fixture data matches evals/fixtures/phase-2/*.yml exactly.
+def run_fixture(icp, summary, status, rel_type, ea, owner=None):
+    r = readings(icp, summary, status, rel_type, ea)
+    return action(r['fit'], r['timing'], r['coverage'], r['relationship'], r['evidence_against'], owner)
+
+# Case 1: Harbor & Pine -> contact
+f1 = run_fixture(icp_score('A', 80), sig_summary(7), 'ran', 'none', [])
+check('decision AC-014: Harbor & Pine -> contact', f1['action'] == 'contact')
+check('decision AC-014: Harbor & Pine has reason', bool(f1.get('reason')))
+# Case 2: Ridgeline Outdoor -> watch (stale_signal, timing none)
+f2 = run_fixture(icp_score('A', 75), sig_summary(1), 'ran', 'none', [{'type': 'stale_signal', 'detail': '2-year-old repost'}])
+check('decision AC-014: Ridgeline Outdoor -> watch', f2['action'] == 'watch')
+# Case 3: Greenway Retail -> research (entity_ambiguity, coverage thin)
+f3 = run_fixture(icp_score('B', 50), sig_summary(2), 'ran', 'none', [{'type': 'entity_ambiguity', 'detail': 'name matches two entities'}])
+check('decision AC-014: Greenway Retail -> research', f3['action'] == 'research')
+check('decision AC-014: Greenway NOT contact', f3['action'] != 'contact')
+# Case 4: Meadowbrook -> hand_to_owner (owned_and_active)
+f4 = run_fixture(icp_score('A', 90), sig_summary(6), 'ran', 'owned_and_active', [], 'Sarah Chen')
+check('decision AC-014: Meadowbrook -> hand_to_owner', f4['action'] == 'hand_to_owner')
+check('decision AC-014: Meadowbrook reason names owner', 'Sarah Chen' in f4['reason'])
+# Case 5: Bayline Goods -> contact
+f5 = run_fixture(icp_score('A', 85), sig_summary(8), 'ran', 'none', [])
+check('decision AC-014: Bayline Goods -> contact', f5['action'] == 'contact')
+check('decision AC-014: Bayline NOT skip', f5['action'] != 'skip')
+
 print('RESULT:', 'ALL PASS' if not fails else f'{len(fails)} FAILED: {fails}')
 # The exit code is what CI reads (it never reads the words above): 0 = all passed, 1 = something failed.
 sys.exit(1 if fails else 0)

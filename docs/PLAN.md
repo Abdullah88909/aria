@@ -63,6 +63,10 @@ Plus an **evidence-against** list (renewed incumbent contract, hiring freeze or 
 - **Absence is three outcomes, shown differently:** source unavailable (unknown), searched and found nothing (not found), affirmative evidence against (negative).
 - **Signal families** (handoff §4): active buying projects, business changes, technology and hiring, relationship and first-party (CRM history, inbound, demo request), evidence against. Drop the misleading "tech_gaps" name ("enterprise tools in use"); show traffic and headcount honestly as "no source" rather than as signals.
 - **Seller-specific interpretation:** the ICP gains **trigger hypotheses** ("new store openings → inventory spread across locations") and **disqualifiers**. The AI's job narrows to: does this verified event match one of *this seller's* triggers, and why. That's what makes the same event matter to one seller and not another.
+- **Planned data source additions (Phase 6+, add only where the eval shows a gap):**
+  - *Career-page full fetch:* Tavily finds the career-page URL; fetching the page gives job count, open roles, locations, and seniority level — far stronger hiring signals than a snippet. No ToS issue (public pages).
+  - *Crunchbase API:* funding rounds, valuation, investor names, and firmographics for private companies where Clay data is stale or missing.
+  Add these after Phase 6 identifies which specific gaps caused the most wrong decisions; do not add speculatively.
 
 ## A6. Buyers
 
@@ -108,7 +112,7 @@ Plus an **evidence-against** list (renewed incumbent contract, hiring freeze or 
 
 | Keep (already built) | Change | Add | Cut or defer |
 |---|---|---|---|
-| ICP propose + validate + deterministic scoring; quote verifier; outreach guardrail; MCP gate; watchlist; CI to CloudHub | 10-label verdict → 4 readings + action; snippet verification → passage + entity + date; self-declared claims → sentence-level check; aria-web → dev/demo console | Relationship read; assumption ledger; trigger hypotheses and disqualifiers; outreach lifecycle and send; inbound and crossover; outcomes; eval set; Salesforce objects and LWC | Contact databases and scraping; autonomous sending; HubSpot; multi-tenant and billing; Data 360 and Agent Fabric (until an identity or governance problem is observed) |
+| ICP propose + validate + deterministic scoring; quote verifier; outreach guardrail; MCP gate; watchlist; CI to CloudHub | 10-label verdict → 4 readings + action; snippet verification → passage + entity + date; self-declared claims → sentence-level check; aria-web → dev/demo console | Relationship read; assumption ledger; trigger hypotheses and disqualifiers; outreach lifecycle and send; inbound and crossover; outcomes; eval set; Salesforce objects and LWC; career-page full fetch (Phase 6+); Crunchbase API for funding and firmographics (Phase 6+) | Contact databases and scraping; autonomous sending; HubSpot; multi-tenant and billing; Data 360 and Agent Fabric (until an identity or governance problem is observed) |
 
 ## A13. Product decisions to confirm in Phase 1 (with a recommended answer)
 

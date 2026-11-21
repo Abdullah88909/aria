@@ -1,0 +1,29 @@
+# Anchor case 2 — Ridgeline Outdoor Co
+# Good fit: 20 stores, independent chain. Expansion article is a 2-year-old repost.
+# stale_signal in evidence_against; timing is none (strength 1 — the repost, not a fresh event).
+# Action: watch (fit strong, timing not hot).
+account: Ridgeline Outdoor Co
+anchor_case: 2
+expected_action: watch
+
+icpScore:
+  score: 78
+  tier: A
+  data_coverage: 75
+  missing_data: []
+
+signalsSummary:
+  total_strength: 1
+  detected_count: 1
+  top_signals:
+    - news_mentions
+
+signalsStatus: ran
+
+relationship:
+  type: none
+  owner: null
+
+evidenceAgainst:
+  - type: stale_signal
+    detail: "expansion article is a 2-year-old repost; event date predates publication date by 26 months"

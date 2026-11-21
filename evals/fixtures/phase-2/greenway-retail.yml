@@ -1,0 +1,31 @@
+# Anchor case 3 — Greenway Retail Group
+# Name matches a 14-store US chain (good fit) AND a UK holding company in a different sector.
+# Entity ambiguity: coverage thin because entity cannot be confirmed.
+# Action: research (coverage thin + buying authority unclear from entity_ambiguity).
+account: Greenway Retail Group
+anchor_case: 3
+expected_action: research
+
+icpScore:
+  score: 55
+  tier: B
+  data_coverage: 50
+  missing_data:
+    - store_count
+    - country
+
+signalsSummary:
+  total_strength: 2
+  detected_count: 1
+  top_signals:
+    - news_mentions
+
+signalsStatus: ran
+
+relationship:
+  type: none
+  owner: null
+
+evidenceAgainst:
+  - type: entity_ambiguity
+    detail: "company name matches both a 14-store US chain and a UK holding company in a different sector"
