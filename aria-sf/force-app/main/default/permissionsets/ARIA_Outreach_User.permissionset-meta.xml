@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
+    <description>Grants sales reps Read+Edit on ARIA_Outreach__c for the outreach lifecycle workflow.</description>
+    <hasActivationRequired>false</hasActivationRequired>
+    <label>ARIA Outreach User</label>
+
+    <!-- ARIA_Outreach__c: full CRUD (rep creates via Mule, edits status, reads history) -->
+    <objectPermissions>
+        <allowCreate>true</allowCreate>
+        <allowDelete>false</allowDelete>
+        <allowEdit>true</allowEdit>
+        <allowRead>true</allowRead>
+        <modifyAllRecords>false</modifyAllRecords>
+        <object>ARIA_Outreach__c</object>
+        <viewAllRecords>false</viewAllRecords>
+    </objectPermissions>
+</PermissionSet>

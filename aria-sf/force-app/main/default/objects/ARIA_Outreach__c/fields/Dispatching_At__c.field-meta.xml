@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Dispatching_At__c</fullName>
+    <label>Dispatching At</label>
+    <required>false</required>
+    <!-- Set when Status moves to Claimed — start of reconciliation TTL window -->
+    <type>DateTime</type>
+</CustomField>

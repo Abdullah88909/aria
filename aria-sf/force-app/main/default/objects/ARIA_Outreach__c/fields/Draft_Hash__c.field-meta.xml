@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Draft_Hash__c</fullName>
+    <label>Draft Hash</label>
+    <required>false</required>
+    <!-- sha256(subject + newline + body, UTF-8, hex) — ties approval to exact draft text -->
+    <type>Text</type>
+    <length>64</length>
+    <unique>false</unique>
+    <caseSensitive>false</caseSensitive>
+    <externalId>false</externalId>
+</CustomField>

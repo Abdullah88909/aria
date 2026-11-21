@@ -3,6 +3,9 @@ import AriaEvidencePanel from 'c/ariaEvidencePanel';
 import { registerApexTestWireAdapter } from '@salesforce/sfdx-lwc-jest';
 import getLatestRecommendation from '@salesforce/apex/ARIAEvidencePanelController.getLatestRecommendation';
 import submitCorrection from '@salesforce/apex/ARIAEvidencePanelController.submitCorrection';
+import getLatestOutreach from '@salesforce/apex/ARIAEvidencePanelController.getLatestOutreach';
+import approveOutreach from '@salesforce/apex/ARIAEvidencePanelController.approveOutreach';
+import dispatchOutreach from '@salesforce/apex/ARIAEvidencePanelController.dispatchOutreach';
 
 jest.mock(
     '@salesforce/apex/ARIAEvidencePanelController.getLatestRecommendation',
@@ -14,8 +17,24 @@ jest.mock(
     () => { return { default: jest.fn() }; },
     { virtual: true }
 );
+jest.mock(
+    '@salesforce/apex/ARIAEvidencePanelController.getLatestOutreach',
+    () => { return { default: jest.fn() }; },
+    { virtual: true }
+);
+jest.mock(
+    '@salesforce/apex/ARIAEvidencePanelController.approveOutreach',
+    () => { return { default: jest.fn() }; },
+    { virtual: true }
+);
+jest.mock(
+    '@salesforce/apex/ARIAEvidencePanelController.dispatchOutreach',
+    () => { return { default: jest.fn() }; },
+    { virtual: true }
+);
 
-const getRecAdapter = registerApexTestWireAdapter(getLatestRecommendation);
+const getRecAdapter      = registerApexTestWireAdapter(getLatestRecommendation);
+const getOutreachAdapter = registerApexTestWireAdapter(getLatestOutreach);
 
 const MOCK_REC = {
     Id: 'a01000000000001AAA',
@@ -41,6 +60,20 @@ const MOCK_REC = {
     ],
     Corrections__r: []
 };
+
+const MOCK_OUTREACH_DRAFT = {
+    Id: 'out000000000001AAA',
+    Status__c: 'Draft',
+    Subject__c: 'Why Harbor & Pine should try Aria',
+    Draft_Text__c: 'Hi Sarah, I wanted to reach out about ARIA.',
+    Recipient__c: 'sarah@harborandpine.com',
+    Domain__c: 'harborandpine.com',
+    Epoch__c: 1
+};
+
+const MOCK_OUTREACH_APPROVED = Object.assign({}, MOCK_OUTREACH_DRAFT, {
+    Status__c: 'Approved'
+});
 
 function createComponent() {
     const el = createElement('c-aria-evidence-panel', { is: AriaEvidencePanel });
@@ -195,4 +228,148 @@ test('showsErrorToastOnFailure', async () => {
     // Form should still be open after failure
     const stillOpen = el.shadowRoot.querySelector('lightning-textarea');
     expect(stillOpen).not.toBeNull();
+});
+
+// AC-051: outreach section shown when Action=Contact and a draft exists
+test('showsOutreachSection_whenContactActionAndDraftExists', async () => {
+    const el = createComponent();
+    getRecAdapter.emit(MOCK_REC);
+    getOutreachAdapter.emit(MOCK_OUTREACH_DRAFT);
+    await Promise.resolve();
+
+    const text = el.shadowRoot.textContent;
+    expect(text).toContain('Email Draft');
+    expect(text).toContain('sarah@harborandpine.com');
+    expect(text).toContain('Why Harbor & Pine should try Aria');
+});
+
+// AC-051: outreach section hidden when no outreach record exists
+test('hidesOutreachSection_whenNoOutreach', async () => {
+    const el = createComponent();
+    getRecAdapter.emit(MOCK_REC);
+    getOutreachAdapter.emit(null);
+    await Promise.resolve();
+
+    const text = el.shadowRoot.textContent;
+    expect(text).not.toContain('Email Draft');
+});
+
+// AC-051: outreach section hidden when action is not Contact
+test('hidesOutreachSection_whenActionIsNotContact', async () => {
+    const researchRec = Object.assign({}, MOCK_REC, { Action__c: 'Research' });
+    const el = createComponent();
+    getRecAdapter.emit(researchRec);
+    getOutreachAdapter.emit(MOCK_OUTREACH_DRAFT);
+    await Promise.resolve();
+
+    const text = el.shadowRoot.textContent;
+    expect(text).not.toContain('Email Draft');
+});
+
+// AC-051: Approve button shown when status is Draft; calls approveOutreach on click
+test('approveButton_visibleWhenDraft_callsApex', async () => {
+    approveOutreach.mockResolvedValue('{"approved":true}');
+
+    const el = createComponent();
+    getRecAdapter.emit(MOCK_REC);
+    getOutreachAdapter.emit(MOCK_OUTREACH_DRAFT);
+    await Promise.resolve();
+
+    const approveBtn = Array.from(
+        el.shadowRoot.querySelectorAll('lightning-button')
+    ).find(b => b.label === 'Approve');
+    expect(approveBtn).not.toBeNull();
+
+    // Send button must NOT be visible for a Draft record
+    const sendBtn = Array.from(
+        el.shadowRoot.querySelectorAll('lightning-button')
+    ).find(b => b.label === 'Send');
+    expect(sendBtn).toBeUndefined();
+
+    approveBtn.click();
+    await Promise.resolve();
+
+    expect(approveOutreach).toHaveBeenCalledWith(
+        expect.objectContaining({ outreachId: MOCK_OUTREACH_DRAFT.Id })
+    );
+});
+
+// AC-051: Send button shown when status is Approved; click opens confirmation modal
+test('sendButton_visibleWhenApproved_opensModal', async () => {
+    const el = createComponent();
+    getRecAdapter.emit(MOCK_REC);
+    getOutreachAdapter.emit(MOCK_OUTREACH_APPROVED);
+    await Promise.resolve();
+
+    // Approve button must NOT be visible for an Approved record
+    const approveBtn = Array.from(
+        el.shadowRoot.querySelectorAll('lightning-button')
+    ).find(b => b.label === 'Approve');
+    expect(approveBtn).toBeUndefined();
+
+    const sendBtn = Array.from(
+        el.shadowRoot.querySelectorAll('lightning-button')
+    ).find(b => b.label === 'Send');
+    expect(sendBtn).not.toBeNull();
+
+    sendBtn.click();
+    await Promise.resolve();
+
+    // Modal should now be visible with recipient shown
+    const modalText = el.shadowRoot.textContent;
+    expect(modalText).toContain('Confirm Send');
+    expect(modalText).toContain('sarah@harborandpine.com');
+});
+
+// AC-051: modal Cancel closes modal without calling dispatch
+test('confirmModal_cancelClosesWithoutDispatch', async () => {
+    const el = createComponent();
+    getRecAdapter.emit(MOCK_REC);
+    getOutreachAdapter.emit(MOCK_OUTREACH_APPROVED);
+    await Promise.resolve();
+
+    const sendBtn = Array.from(
+        el.shadowRoot.querySelectorAll('lightning-button')
+    ).find(b => b.label === 'Send');
+    sendBtn.click();
+    await Promise.resolve();
+
+    const cancelBtn = Array.from(
+        el.shadowRoot.querySelectorAll('lightning-button')
+    ).find(b => b.label === 'Cancel');
+    expect(cancelBtn).not.toBeNull();
+    cancelBtn.click();
+    await Promise.resolve();
+
+    // Modal gone; dispatchOutreach never called
+    expect(el.shadowRoot.textContent).not.toContain('Confirm Send');
+    expect(dispatchOutreach).not.toHaveBeenCalled();
+});
+
+// AC-051: modal Send Now calls dispatchOutreach and closes modal on success
+test('confirmModal_sendNow_callsDispatchAndClosesModal', async () => {
+    dispatchOutreach.mockResolvedValue('{"dispatched":true}');
+
+    const el = createComponent();
+    getRecAdapter.emit(MOCK_REC);
+    getOutreachAdapter.emit(MOCK_OUTREACH_APPROVED);
+    await Promise.resolve();
+
+    const sendBtn = Array.from(
+        el.shadowRoot.querySelectorAll('lightning-button')
+    ).find(b => b.label === 'Send');
+    sendBtn.click();
+    await Promise.resolve();
+
+    const sendNowBtn = Array.from(
+        el.shadowRoot.querySelectorAll('lightning-button')
+    ).find(b => b.label === 'Send Now');
+    expect(sendNowBtn).not.toBeNull();
+    sendNowBtn.click();
+    await new Promise(r => setTimeout(r, 10));
+
+    expect(dispatchOutreach).toHaveBeenCalledWith(
+        expect.objectContaining({ outreachId: MOCK_OUTREACH_APPROVED.Id })
+    );
+    expect(el.shadowRoot.textContent).not.toContain('Confirm Send');
 });

@@ -1314,6 +1314,44 @@ for old in ['default', 'likely-mulesoft-buyer']:
 pl26 = run('icp-profiles-list.dwl', {}, {'savedList': [], 'icpDefault': ICP, 'maxProfiles': 20})
 check('AC-026-04: profiles list has no built-in entry', 'default' not in pl26)
 
+# ================= Phase 4: Outreach lifecycle =================
+
+# AC-040 / AC-041: outreach-hash — sha256(subject + "\n" + body, UTF-8, hex)
+h1 = run('outreach-hash.dwl', {'subject': 'Hello world', 'body': 'Test body'}, {})
+check('AC-040: outreach-hash: returns 64-char lowercase hex', len(h1['hash']) == 64 and h1['hash'] == h1['hash'].lower())
+h2 = run('outreach-hash.dwl', {'subject': 'Hello world', 'body': 'Test body'}, {})
+check('AC-040: outreach-hash: same input → same hash', h1['hash'] == h2['hash'])
+h3 = run('outreach-hash.dwl', {'subject': 'Hello world', 'body': 'Different body'}, {})
+check('AC-040: outreach-hash: different body → different hash', h1['hash'] != h3['hash'])
+h4 = run('outreach-hash.dwl', {'subject': '  Hello world  ', 'body': '  Test body  '}, {})
+check('AC-041: outreach-hash: whitespace-padded input → same hash as trimmed', h1['hash'] == h4['hash'])
+check('AC-040: outreach-hash: subject_trimmed and body_trimmed returned', h1['subject_trimmed'] == 'Hello world' and h1['body_trimmed'] == 'Test body')
+
+# AC-040 / AC-041: outreach-epoch — epoch assignment and change detection
+e_new = run('outreach-epoch.dwl', {'newSubject': 'Sub', 'newBody': 'Body', 'newRecipient': 'a@b.com'}, {})
+check('AC-040: outreach-epoch: first draft (no existing) → changed=true, epoch=1', e_new['changed'] is True and e_new['epoch'] == 1)
+e_same = run('outreach-epoch.dwl', {'newSubject': 'Sub', 'newBody': 'Body', 'newRecipient': 'a@b.com', 'existingSubject': 'Sub', 'existingBody': 'Body', 'existingRecipient': 'a@b.com', 'existingEpoch': 1}, {})
+check('AC-041: outreach-epoch: identical content → changed=false, epoch unchanged', e_same['changed'] is False and e_same['epoch'] == 1)
+e_ws = run('outreach-epoch.dwl', {'newSubject': '  Sub  ', 'newBody': 'Body', 'newRecipient': 'a@b.com', 'existingSubject': 'Sub', 'existingBody': 'Body', 'existingRecipient': 'a@b.com', 'existingEpoch': 1}, {})
+check('AC-041: outreach-epoch: whitespace-only change → changed=false, no epoch bump', e_ws['changed'] is False and e_ws['epoch'] == 1)
+e_body = run('outreach-epoch.dwl', {'newSubject': 'Sub', 'newBody': 'New body', 'newRecipient': 'a@b.com', 'existingSubject': 'Sub', 'existingBody': 'Body', 'existingRecipient': 'a@b.com', 'existingEpoch': 1}, {})
+check('AC-041: outreach-epoch: body change → changed=true, epoch bumped to 2', e_body['changed'] is True and e_body['epoch'] == 2)
+e_rcpt = run('outreach-epoch.dwl', {'newSubject': 'Sub', 'newBody': 'Body', 'newRecipient': 'new@b.com', 'existingSubject': 'Sub', 'existingBody': 'Body', 'existingRecipient': 'a@b.com', 'existingEpoch': 3}, {})
+check('AC-041: outreach-epoch: recipient change → changed=true, epoch bumped to 4', e_rcpt['changed'] is True and e_rcpt['epoch'] == 4)
+
+# AC-048: outreach-dispatch-validate — allowlist check
+dv_ok = run('outreach-dispatch-validate.dwl', {'recipient': 'inbox1@gmail.com'}, {'outreachTestInboxes': 'inbox1@gmail.com, inbox2@gmail.com'})
+check('AC-048: dispatch-validate: address in allowlist → ok=true', dv_ok['ok'] is True)
+dv_ok2 = run('outreach-dispatch-validate.dwl', {'recipient': 'inbox2@gmail.com'}, {'outreachTestInboxes': 'inbox1@gmail.com, inbox2@gmail.com'})
+check('AC-048: dispatch-validate: second inbox in allowlist → ok=true', dv_ok2['ok'] is True)
+dv_bad = run('outreach-dispatch-validate.dwl', {'recipient': 'real@prospect.com'}, {'outreachTestInboxes': 'inbox1@gmail.com, inbox2@gmail.com'})
+check('AC-048: dispatch-validate: address not in allowlist → ok=false, RECIPIENT_NOT_ALLOWED', dv_bad['ok'] is False and dv_bad['error'] == 'RECIPIENT_NOT_ALLOWED')
+check('AC-048: dispatch-validate: error exposes domain only, not full address', dv_bad.get('recipient_domain') == 'prospect.com' and 'real' not in str(dv_bad))
+dv_empty = run('outreach-dispatch-validate.dwl', {'recipient': 'inbox1@gmail.com'}, {'outreachTestInboxes': ''})
+check('AC-048: dispatch-validate: empty allowlist blocks everything', dv_empty['ok'] is False)
+dv_ws = run('outreach-dispatch-validate.dwl', {'recipient': '  inbox1@gmail.com  '}, {'outreachTestInboxes': 'inbox1@gmail.com'})
+check('AC-048: dispatch-validate: whitespace in recipient is trimmed', dv_ws['ok'] is True)
+
 print('RESULT:', 'ALL PASS' if not fails else f'{len(fails)} FAILED: {fails}')
 # The exit code is what CI reads (it never reads the words above): 0 = all passed, 1 = something failed.
 sys.exit(1 if fails else 0)

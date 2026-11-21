@@ -3,6 +3,9 @@ import { refreshApex } from '@salesforce/apex';
 import { ShowToastEvent } from 'lightning/platformShowToastEvent';
 import getLatestRecommendation from '@salesforce/apex/ARIAEvidencePanelController.getLatestRecommendation';
 import submitCorrection from '@salesforce/apex/ARIAEvidencePanelController.submitCorrection';
+import getLatestOutreach from '@salesforce/apex/ARIAEvidencePanelController.getLatestOutreach';
+import approveOutreach from '@salesforce/apex/ARIAEvidencePanelController.approveOutreach';
+import dispatchOutreach from '@salesforce/apex/ARIAEvidencePanelController.dispatchOutreach';
 
 const FIT_LABELS          = { strong: 'Strong', mid: 'Mid', weak: 'Weak', unknown: 'Unknown' };
 const TIMING_LABELS       = { hot: 'Hot', warm: 'Warm', none: 'None', unknown: 'Unknown' };
@@ -14,7 +17,8 @@ const RELATIONSHIP_LABELS = {
 const VERIFICATION_LABELS = {
     verified: 'Verified', unverified: 'Unverified', failed: 'Failed', unknown: 'Unknown'
 };
-const PASSAGE_MAX = 200;
+const PASSAGE_MAX      = 200;
+const DRAFT_BODY_MAX   = 300;
 
 export default class AriaEvidencePanel extends LightningElement {
     @api recordId;
@@ -25,11 +29,21 @@ export default class AriaEvidencePanel extends LightningElement {
     @track correctionStatus   = 'failed';
     @track submitting         = false;
 
+    // Outreach section state (AC-051)
+    @track outreachBusy    = false;
+    @track confirmModalOpen = false;
+
     _wiredResult;
+    _outreachResult;
 
     @wire(getLatestRecommendation, { accountId: '$recordId' })
     wiredRec(result) {
         this._wiredResult = result;
+    }
+
+    @wire(getLatestOutreach, { accountId: '$recordId' })
+    wiredOutreach(result) {
+        this._outreachResult = result;
     }
 
     get recommendation() {
@@ -108,6 +122,38 @@ export default class AriaEvidencePanel extends LightningElement {
         return this.corrections.length > 0;
     }
 
+    // AC-051: outreach record from the wire result.
+    get outreach() {
+        return (this._outreachResult && this._outreachResult.data)
+            ? this._outreachResult.data
+            : null;
+    }
+
+    // AC-051: show section only when action is Contact and a draft exists.
+    get showOutreachSection() {
+        return this.recommendation
+            && this.recommendation.Action__c === 'Contact'
+            && this.outreach !== null;
+    }
+
+    // AC-051: Approve button active only when draft is in Draft state.
+    get canApprove() {
+        return this.outreach && this.outreach.Status__c === 'Draft';
+    }
+
+    // AC-051: Send button active only when draft is Approved.
+    get canDispatch() {
+        return this.outreach && this.outreach.Status__c === 'Approved';
+    }
+
+    // AC-051: truncated body preview in the outreach section.
+    get outreachBodyTruncated() {
+        var text = (this.outreach && this.outreach.Draft_Text__c) || '';
+        return text.length > DRAFT_BODY_MAX
+            ? text.substring(0, DRAFT_BODY_MAX) + '\u2026'
+            : text;
+    }
+
     handleCorrectClick(event) {
         this.selectedItemId     = event.currentTarget.dataset.itemId;
         this.correctionReason   = '';
@@ -156,6 +202,55 @@ export default class AriaEvidencePanel extends LightningElement {
         .finally(function() {
             self.submitting = false;
         });
+    }
+
+    // AC-051: Approve — calls Mule approve endpoint, then refreshes the outreach wire.
+    handleApprove() {
+        this.outreachBusy = true;
+        var self = this;
+        approveOutreach({ outreachId: this.outreach.Id })
+            .then(function() {
+                return refreshApex(self._outreachResult);
+            })
+            .then(function() {
+                self._toast('success', 'Draft approved.');
+            })
+            .catch(function() {
+                self._toast('error', 'Could not approve draft. Please try again.');
+            })
+            .finally(function() {
+                self.outreachBusy = false;
+            });
+    }
+
+    // AC-051: Send click — open the confirmation modal; no action yet.
+    handleSendClick() {
+        this.confirmModalOpen = true;
+    }
+
+    // AC-051: Modal cancel — close without dispatching.
+    handleConfirmCancel() {
+        this.confirmModalOpen = false;
+    }
+
+    // AC-051: Modal confirm — calls Mule dispatch endpoint; closes modal on success.
+    handleConfirmSend() {
+        this.outreachBusy = true;
+        var self = this;
+        dispatchOutreach({ outreachId: this.outreach.Id })
+            .then(function() {
+                self.confirmModalOpen = false;
+                return refreshApex(self._outreachResult);
+            })
+            .then(function() {
+                self._toast('success', 'Email sent.');
+            })
+            .catch(function() {
+                self._toast('error', 'Could not send email. Please try again.');
+            })
+            .finally(function() {
+                self.outreachBusy = false;
+            });
     }
 
     _toast(variant, message) {

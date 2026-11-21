@@ -75,6 +75,29 @@
         <!-- Run the outreach flow (outreach.xml). -->
         <flow-ref name="aria-outreach-draft-http" />
       </when>
+      <!-- POST /api/v1/outreach/save (Phase 4): persist a guardrail-passed draft and create a Gmail draft (outreach-lifecycle.xml). -->
+      <when expression="#[attributes.method == 'POST' and attributes.requestPath == '/api/v1/outreach/save']">
+        <!-- Run the save-draft flow (outreach-lifecycle.xml). -->
+        <flow-ref name="aria-outreach-save-http" />
+      </when>
+      <!-- POST /api/v1/outreach/approve (Phase 4): idempotent approval bound to hash+epoch (outreach-lifecycle.xml). -->
+      <when expression="#[attributes.method == 'POST' and attributes.requestPath == '/api/v1/outreach/approve']">
+        <!-- Run the approve flow (outreach-lifecycle.xml). -->
+        <flow-ref name="aria-outreach-approve-http" />
+      </when>
+      <!-- POST /api/v1/outreach/dispatch (Phase 4): claim → Gmail drafts.send → Delivered/Failed/Unknown (outreach-lifecycle.xml). -->
+      <when expression="#[attributes.method == 'POST' and attributes.requestPath == '/api/v1/outreach/dispatch']">
+        <!-- Run the dispatch flow (outreach-lifecycle.xml). -->
+        <flow-ref name="aria-outreach-dispatch-http" />
+      </when>
+      <!-- POST /api/v1/outreach/reconcile (Phase 4): resolve Unknown/stale records by TTL (outreach-lifecycle.xml). -->
+      <when expression="#[attributes.method == 'POST' and attributes.requestPath == '/api/v1/outreach/reconcile']">
+        <flow-ref name="aria-outreach-reconcile-http" />
+      </when>
+      <!-- POST /api/v1/outreach/reply-match (Phase 4): poll Gmail threads for replies (outreach-lifecycle.xml). -->
+      <when expression="#[attributes.method == 'POST' and attributes.requestPath == '/api/v1/outreach/reply-match']">
+        <flow-ref name="aria-outreach-reply-match-http" />
+      </when>
       <!-- GET /api/v1/crm/status (0.8.0 Sync): is Salesforce connected? (crm.xml). -->
       <when expression="#[attributes.method == 'GET' and attributes.requestPath == '/api/v1/crm/status']">
         <!-- Run the status flow (crm.xml). -->

@@ -27,6 +27,84 @@ public with sharing class ARIAEvidencePanelController {
         return recs.isEmpty() ? null : recs[0];
     }
 
+    // Returns the most recent Draft or Approved outreach record for the Account's domain (AC-051).
+    // Derives the domain from Account.Website by stripping protocol and www prefix.
+    @AuraEnabled(cacheable=true)
+    public static ARIA_Outreach__c getLatestOutreach(Id accountId) {
+        List<Account> accs = [SELECT Website FROM Account WHERE Id = :accountId LIMIT 1];
+        if (accs.isEmpty() || String.isBlank(accs[0].Website)) {
+            return null;
+        }
+
+        // Strip protocol and www to match the domain stored in ARIA_Outreach__c.Domain__c.
+        String domain = accs[0].Website.toLowerCase()
+            .removeStart('https://')
+            .removeStart('http://')
+            .removeStart('www.');
+        // Strip any path after the hostname.
+        if (domain.contains('/')) {
+            domain = domain.substringBefore('/');
+        }
+        domain = domain.trim();
+        if (String.isBlank(domain)) {
+            return null;
+        }
+
+        List<ARIA_Outreach__c> records = [
+            SELECT Id, Status__c, Subject__c, Draft_Text__c,
+                   Recipient__c, Domain__c, Epoch__c,
+                   Draft_Hash__c, Approved_At__c, Approved_By__c
+            FROM   ARIA_Outreach__c
+            WHERE  Domain__c = :domain
+            AND    Status__c IN ('Draft', 'Approved')
+            ORDER BY Epoch__c DESC NULLS LAST, CreatedDate DESC
+            LIMIT  1
+        ];
+        return records.isEmpty() ? null : records[0];
+    }
+
+    // Calls Mule POST /api/v1/outreach/approve for the given record (AC-051).
+    // Passes the approving user's Id so Mule can write Approved_By__c.
+    // Requires Named Credential ARIA_Mule configured in Setup → Named Credentials.
+    @AuraEnabled
+    public static String approveOutreach(Id outreachId) {
+        HttpRequest req = new HttpRequest();
+        req.setEndpoint('callout:ARIA_Mule/api/v1/outreach/approve');
+        req.setMethod('POST');
+        req.setHeader('Content-Type', 'application/json');
+        req.setTimeout(30000);
+        // Serialize so values are properly escaped — never string-build JSON manually.
+        req.setBody(JSON.serialize(new Map<String, Object>{
+            'id'         => String.valueOf(outreachId),
+            'approvedBy' => UserInfo.getUserId()
+        }));
+        HttpResponse res = new Http().send(req);
+        if (res.getStatusCode() == 200) {
+            return res.getBody();
+        }
+        throw new AuraHandledException('Approve failed (' + res.getStatusCode() + ').');
+    }
+
+    // Calls Mule POST /api/v1/outreach/dispatch for the given record (AC-051).
+    // Mule claims the record, calls Gmail drafts.send, and writes Delivered/Failed/Unknown.
+    // Requires Named Credential ARIA_Mule configured in Setup → Named Credentials.
+    @AuraEnabled
+    public static String dispatchOutreach(Id outreachId) {
+        HttpRequest req = new HttpRequest();
+        req.setEndpoint('callout:ARIA_Mule/api/v1/outreach/dispatch');
+        req.setMethod('POST');
+        req.setHeader('Content-Type', 'application/json');
+        req.setTimeout(30000);
+        req.setBody(JSON.serialize(new Map<String, Object>{
+            'id' => String.valueOf(outreachId)
+        }));
+        HttpResponse res = new Http().send(req);
+        if (res.getStatusCode() == 200) {
+            return res.getBody();
+        }
+        throw new AuraHandledException('Dispatch failed (' + res.getStatusCode() + ').');
+    }
+
     // Inserts a Correction and updates the Recommendation's Action in one transaction.
     // On any failure the savepoint rolls everything back (AC-039).
     @AuraEnabled

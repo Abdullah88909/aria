@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Gmail_Draft_Id__c</fullName>
+    <label>Gmail Draft ID</label>
+    <required>false</required>
+    <!-- ID returned by Gmail API drafts.create — used by dispatch to call drafts.send -->
+    <type>Text</type>
+    <length>255</length>
+    <unique>false</unique>
+    <caseSensitive>true</caseSensitive>
+    <externalId>false</externalId>
+</CustomField>
