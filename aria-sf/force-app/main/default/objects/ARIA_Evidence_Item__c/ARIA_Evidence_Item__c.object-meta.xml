@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <deploymentStatus>Deployed</deploymentStatus>
+    <description>One fact or inference behind an ARIA recommendation. Master-detail child of ARIA_Recommendation__c — deleted when the parent is deleted.</description>
+    <enableActivities>false</enableActivities>
+    <enableBulkApi>true</enableBulkApi>
+    <enableFeeds>false</enableFeeds>
+    <enableHistory>false</enableHistory>
+    <enableReports>true</enableReports>
+    <enableSearch>false</enableSearch>
+    <enableSharing>true</enableSharing>
+    <enableStreamingApi>true</enableStreamingApi>
+    <label>ARIA Evidence Item</label>
+    <nameField>
+        <label>Evidence Item Name</label>
+        <type>AutoNumber</type>
+        <displayFormat>EVI-{0000}</displayFormat>
+    </nameField>
+    <pluralLabel>ARIA Evidence Items</pluralLabel>
+    <searchLayouts/>
+    <sharingModel>ControlledByParent</sharingModel>
+</CustomObject>

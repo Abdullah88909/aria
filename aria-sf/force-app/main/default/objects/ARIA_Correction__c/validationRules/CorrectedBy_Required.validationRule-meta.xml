@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ValidationRule xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>CorrectedBy_Required</fullName>
+    <active>true</active>
+    <!-- User lookups cannot use deleteConstraint, so required is enforced here -->
+    <errorConditionFormula>ISNULL(Corrected_By__c)</errorConditionFormula>
+    <errorMessage>Corrected By is required. A correction must be attributed to a user.</errorMessage>
+</ValidationRule>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Timing__c</fullName>
+    <label>Timing</label>
+    <required>false</required>
+    <type>Picklist</type>
+    <valueSet>
+        <valueSetDefinition>
+            <sorted>false</sorted>
+            <value><fullName>hot</fullName><default>false</default><label>Hot</label></value>
+            <value><fullName>warm</fullName><default>false</default><label>Warm</label></value>
+            <value><fullName>none</fullName><default>false</default><label>None</label></value>
+            <value><fullName>unknown</fullName><default>false</default><label>Unknown</label></value>
+        </valueSetDefinition>
+    </valueSet>
+</CustomField>

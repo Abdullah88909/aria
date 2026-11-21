@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Corrected_By__c</fullName>
+    <label>Corrected By</label>
+    <referenceTo>User</referenceTo>
+    <relationshipLabel>ARIA Corrections</relationshipLabel>
+    <relationshipName>ARIA_Corrections</relationshipName>
+    <!-- User lookups cannot use deleteConstraint; required enforced by validation rule -->
+    <required>false</required>
+    <type>Lookup</type>
+</CustomField>

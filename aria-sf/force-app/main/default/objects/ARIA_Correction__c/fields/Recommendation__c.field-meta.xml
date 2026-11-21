@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Recommendation__c</fullName>
+    <label>Recommendation</label>
+    <referenceTo>ARIA_Recommendation__c</referenceTo>
+    <relationshipLabel>Corrections</relationshipLabel>
+    <relationshipName>Corrections</relationshipName>
+    <!-- master-detail enforces required parent and cascades deletes -->
+    <relationshipOrder>0</relationshipOrder>
+    <reparentableMasterDetail>false</reparentableMasterDetail>
+    <type>MasterDetail</type>
+    <writeRequiresMasterRead>false</writeRequiresMasterRead>
+</CustomField>
