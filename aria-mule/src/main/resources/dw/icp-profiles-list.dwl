@@ -5,8 +5,6 @@ output application/json
 var saved = ((vars.savedList default []) as Array) orderBy ((e) -> e.name)
 ---
 {
-  // The built-in default (from icp.json); it cannot be changed or deleted.
-  "default": {name: "default", icp_name: vars.icpDefault.name default null, icp_version: vars.icpDefault.version default null, read_only: true},
   // Saved custom profiles.
   profiles: saved,
   // How many are saved.

@@ -65,19 +65,6 @@
             <!-- 400 INVALID_PROFILE_NAME. -->
             <set-variable variableName="icpResolve" value="#[{ok: false, status: 400, error: 'INVALID_PROFILE_NAME', message: 'A profile name is 2-40 lower-case letters, digits or hyphens, starting with a letter or digit.'}]" />
           </when>
-          <!-- "default" or "likely-mulesoft-buyer": the built-in icp.json. -->
-          <when expression="#[vars.profileCheck.isDefault]">
-            <!-- Load icp.json (see dw/icp-load.dwl). -->
-            <ee:transform>
-              <!-- Save as one variable. -->
-              <ee:variables>
-                <!-- vars.icp becomes the default ICP. -->
-                <ee:set-variable variableName="icp" resource="dw/icp-load.dwl" />
-              </ee:variables>
-            </ee:transform>
-            <!-- Marked as the default. -->
-            <set-variable variableName="icpProfile" value="default" />
-          </when>
           <!-- A saved name: read it from the profile store. -->
           <otherwise>
             <!-- Read the saved JSON text, or '' if there is none. -->
@@ -111,18 +98,10 @@
           </otherwise>
         </choice>
       </when>
-      <!-- Neither: the built-in default ICP. -->
+      <!-- Neither an inline ICP nor a profile name: refuse. No built-in default exists (AC-026). -->
       <otherwise>
-        <!-- Load icp.json (see dw/icp-load.dwl). -->
-        <ee:transform>
-          <!-- Save as one variable. -->
-          <ee:variables>
-            <!-- vars.icp becomes the default ICP. -->
-            <ee:set-variable variableName="icp" resource="dw/icp-load.dwl" />
-          </ee:variables>
-        </ee:transform>
-        <!-- Marked as the default. -->
-        <set-variable variableName="icpProfile" value="default" />
+        <!-- 400 ICP_REQUIRED. Nothing is scored, cached or charged. -->
+        <set-variable variableName="icpResolve" value="#[{ok: false, status: 400, error: 'ICP_REQUIRED', message: 'Name a saved profile (profile) or send a custom ICP (icp). There is no built-in default.'}]" />
       </otherwise>
     </choice>
   </flow>
@@ -385,14 +364,6 @@ output application/java
         </ee:variables>
       </ee:transform>
     </foreach>
-    <!-- The default ICP, for its name and version. -->
-    <ee:transform>
-      <!-- Save as one variable. -->
-      <ee:variables>
-        <!-- vars.icpDefault becomes icp.json. -->
-        <ee:set-variable variableName="icpDefault" resource="dw/icp-load.dwl" />
-      </ee:variables>
-    </ee:transform>
     <!-- The most profiles allowed. -->
     <set-variable variableName="maxProfiles" value="#[20]" />
     <!-- Build the list (see dw/icp-profiles-list.dwl). -->
@@ -418,7 +389,7 @@ output application/java
   </flow>
 
   <!-- aria-icp-profile-http: GET, PUT or DELETE /api/v1/icp/profiles/{name}. PUT body = an ICP like icp.json (or {"icp": {...}}). -->
-  <!-- "default" and "likely-mulesoft-buyer" are reserved: GET shows icp.json; PUT and DELETE are refused. -->
+  <!-- No name is reserved (AC-026): default and likely-mulesoft-buyer are ordinary names. -->
   <flow name="aria-icp-profile-http">
     <!-- No listener here: main.xml sends these routes here (so Client ID Enforcement applies). -->
     <!-- Check the name from the URL (see dw/icp-profile-name.dwl). -->
@@ -439,18 +410,6 @@ output application/java
         <set-variable variableName="httpStatus" value="#[400]" />
         <!-- Explain the rule. -->
         <set-payload value="#[output application/json --- {error: 'INVALID_PROFILE_NAME', message: 'A profile name is 2-40 lower-case letters, digits or hyphens, starting with a letter or digit.', correlation_id: correlationId}]" />
-      </when>
-      <!-- GET the reserved default: show icp.json. -->
-      <when expression="#[attributes.method == 'GET' and vars.profileCheck.isDefault]">
-        <!-- Show the default ICP (read-only). -->
-        <set-payload value="#[output application/json --- {name: 'default', read_only: true, icp: readUrl('classpath://icp.json', 'application/json'), correlation_id: correlationId}]" />
-      </when>
-      <!-- PUT or DELETE the reserved default: refused. -->
-      <when expression="#[vars.profileCheck.isDefault]">
-        <!-- Answer 400. -->
-        <set-variable variableName="httpStatus" value="#[400]" />
-        <!-- Explain. -->
-        <set-payload value="#[output application/json --- {error: 'ICP_PROFILE_RESERVED', message: 'default and likely-mulesoft-buyer are the built-in ICP and cannot be changed or deleted. Save your ICP under another name.', correlation_id: correlationId}]" />
       </when>
       <!-- GET a saved profile. -->
       <when expression="#[attributes.method == 'GET']">

@@ -9,7 +9,7 @@ Abdullah approves acceptance criteria and merges every PR. No loop does either.
 |---|---|---|---|---|
 | 0 | Workspace and harness | Merged | `chore/harness` | #1 |
 | 1 | Discovery and decisions (no product code) | Not started | `docs/phase-1-discovery` | — |
-| 2 | Decision model and trust fixes | Not started | — | — |
+| 2 | Decision model and trust fixes | Merged | `docs/phase-2-decision-model` | #7, #8, #9 |
 | 3 | Salesforce-native layer | Not started | — | — |
 | 4 | Outreach lifecycle | Not started | — | — |
 | 5 | Inbound and crossover | Not started | — | — |

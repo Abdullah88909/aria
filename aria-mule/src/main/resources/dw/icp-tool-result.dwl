@@ -9,7 +9,7 @@ var p = a.profile default {}
 var s = vars.icpScore
 ---
 // Clay has no company for this domain: say so plainly, with no score.
-if (not (p.found default false)) {domain: a.domain, found: false, score: null, tier: null, message: if (p.match_warning != null) "Clay returned a different company for this domain, so it was not scored." else "Clay has no company for this domain, so it cannot be scored.", (match_warning: p.match_warning) if (p.match_warning != null), icp_name: vars.icp.name default null, icp_version: vars.icp.version default null, icp_profile: vars.icpProfile default "default", sources: []}
+if (not (p.found default false)) {domain: a.domain, found: false, score: null, tier: null, message: if (p.match_warning != null) "Clay returned a different company for this domain, so it was not scored." else "Clay has no company for this domain, so it cannot be scored.", (match_warning: p.match_warning) if (p.match_warning != null), icp_name: vars.icp.name default null, icp_version: vars.icp.version default null, icp_profile: vars.icpProfile default null, sources: []}
 // Scored: score, tier, why, what is missing, plus the key facts used.
 else {
   // The domain scored.
@@ -31,7 +31,7 @@ else {
   // ICP name.
   icp_name: s.icp_name,
   // Which ICP: "default", "inline" or a saved profile name.
-  icp_profile: vars.icpProfile default "default",
+  icp_profile: vars.icpProfile default null,
   // Key profile facts the score used.
   company: {name: p.name, size: p.size, "type": p."type", industry: p.industry, location: p.location, country: p.country, annual_revenue: p.annual_revenue, total_funding_usd: p.total_funding_usd, linkedin_url: p.linkedin_url},
   // Where the data came from.

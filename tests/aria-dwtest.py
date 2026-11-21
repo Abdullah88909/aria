@@ -421,7 +421,7 @@ check('ICP: not an object / no criteria / no name rejected', iv('oops')['ok'] is
 pn = lambda name=None, attrs=None: run('icp-profile-name.dwl', {}, {'profileName': name} if name is not None else {}, attrs=attrs)
 check('profile name: tidied and allowed', pn(' Fintech-Banks ') == {'ok': True, 'name': 'fintech-banks', 'isDefault': False})
 check('profile name: too short / bad chars / too long / leading hyphen rejected', [pn(n)['ok'] for n in ['a', 'bad name!', 'x' * 41, '-abc', '../etc', '']] == [False] * 6)
-check('profile name: default names reserved', pn('default')['isDefault'] is True and pn('Likely-MuleSoft-Buyer')['isDefault'] is True)
+check('AC-026-05: default names are ordinary names (not reserved)', pn('default')['isDefault'] is False and pn('Likely-MuleSoft-Buyer')['isDefault'] is False)
 check('profile name from the URL path', pn(attrs={'requestPath': '/api/v1/icp/profiles/fintech', 'method': 'GET'}) == {'ok': True, 'name': 'fintech', 'isDefault': False} and pn(attrs={'requestPath': '/api/v1/icp/profiles/a/b'})['ok'] is False)
 saved = json.dumps({'icp': fv['icp'], 'saved_at': '2026-11-13T22:00:00Z'})
 check('stored profile read back / garbage -> null', run('icp-read-stored.dwl', {}, {'storedProfile': saved})['icp']['name'] == 'Fintech platforms' and run('icp-read-stored.dwl', {}, {'storedProfile': '{oops'}) is None and run('icp-read-stored.dwl', {}, {'storedProfile': ''}) is None)
@@ -433,15 +433,15 @@ rows = addrow(addrow(addrow([], 'zeta', saved), 'broken', 'oops'), 'fintech', sa
 check('0.7.5: add-row adds readable profiles and skips broken ones', [r['name'] for r in rows] == ['zeta', 'fintech'] and rows[1]['icp_name'] == 'Fintech platforms' and rows[1]['saved_at'] == '2026-11-13T22:00:00Z')
 check('0.7.5: icp.xml lists profiles by key, not retrieve-all', 'os:retrieve-all-keys objectStore="ARIA_ICP_Profiles" target="profileKeys"' in open(REPO + '/aria-mule/src/main/mule/icp.xml').read() and '<os:retrieve-all objectStore="ARIA_ICP_Profiles"' not in open(REPO + '/aria-mule/src/main/mule/icp.xml').read())
 pl = run('icp-profiles-list.dwl', {}, {'savedList': rows, 'icpDefault': ICP, 'maxProfiles': 20})
-check('profiles list: default read-only + saved sorted, broken skipped', pl['default'] == {'name': 'default', 'icp_name': 'Likely MuleSoft buyer', 'icp_version': ICP['version'], 'read_only': True} and [p['name'] for p in pl['profiles']] == ['fintech', 'zeta'] and pl['count'] == 2 and pl['max'] == 20)
+check('AC-026-04: profiles list has no built-in entry; saved sorted, broken skipped', 'default' not in pl and [p['name'] for p in pl['profiles']] == ['fintech', 'zeta'] and pl['count'] == 2 and pl['max'] == 20)
 prow = run('icp-add-result.dwl', {}, {'icpResults': [], 'account': a_ok, 'icpScore': fs, 'icp': fv['icp'], 'icpProfile': 'fintech'})[0]
 drow = run('icp-add-result.dwl', {}, {'icpResults': [], 'account': acx(lookupDomain='down.com', clayError='timeout', clayStatus=None), 'icpScore': None, 'icp': ICP})[0]
-check('ICP echo: every row has icp_name / icp_version / icp_profile (default when none)', prow['icp_name'] == 'Fintech platforms' and prow['icp_version'] == 'fin-1' and prow['icp_profile'] == 'fintech' and prow['score'] == 100 and drow['icp_name'] == 'Likely MuleSoft buyer' and drow['icp_profile'] == 'default')
+check('ICP echo: every row has icp_name / icp_version / icp_profile (null when none, AC-026)', prow['icp_name'] == 'Fintech platforms' and prow['icp_version'] == 'fin-1' and prow['icp_profile'] == 'fintech' and prow['score'] == 100 and drow['icp_profile'] is None)
 pbr = run('icp-batch-response.dwl', {}, {'icpResults': [prow], 'icp': fv['icp'], 'icpProfile': 'fintech'})
 check('ICP echo: batch response names the ICP and profile', pbr['icp_name'] == 'Fintech platforms' and pbr['icp_version'] == 'fin-1' and pbr['icp_profile'] == 'fintech')
 ptool = run('icp-tool-result.dwl', {}, {'account': a_ok, 'icpScore': fs, 'icp': fv['icp'], 'icpProfile': 'fintech'})
 check('ICP echo: tool result names the ICP, version and profile', ptool['icp_name'] == 'Fintech platforms' and ptool['icp_version'] == 'fin-1' and ptool['icp_profile'] == 'fintech' and ptool['score'] == 100)
-check('ICP default fallback: tool result says default when no profile', run('icp-tool-result.dwl', {}, {'account': a_ok, 'icpScore': ss, 'icp': ICP})['icp_profile'] == 'default')
+check('AC-026: tool result has no default label when no profile is named', run('icp-tool-result.dwl', {}, {'account': a_ok, 'icpScore': ss, 'icp': ICP})['icp_profile'] is None)
 check('batch body passes icp/profile through for checking', bv({'domains': ['stripe.com'], 'profile': 'fintech'})['profile'] == 'fintech' and bv({'domains': ['stripe.com'], 'icp': FIN})['icp']['name'] == 'Fintech platforms')
 check('allowlist: icp_score profile ok (lower-cased), bad profile rejected, absent profile unchanged', ic([{'id': 'i1', 'name': 'icp_score', 'input': {'domain': 'stripe.com', 'profile': 'FinTech'}}]) == {'ok': True, 'calls': [{'id': 'i1', 'name': 'icp_score', 'query': 'stripe.com', 'profile': 'fintech'}]} and ic([{'id': 'i1', 'name': 'icp_score', 'input': {'domain': 'stripe.com', 'profile': 'bad name!'}}])['error'] == 'TOOL_INPUT_INVALID' and ic([{'id': 'i1', 'name': 'icp_score', 'input': {'domain': 'stripe.com', 'profile': 5}}])['error'] == 'TOOL_INPUT_INVALID')
 check('icp_score tool schema has optional profile', 'profile' in r_on['tools'][2]['input_schema']['properties'] and r_on['tools'][2]['input_schema']['required'] == ['domain'])
@@ -1300,6 +1300,19 @@ th_result = disqualifier_check(
     stockwise)
 check('signal check: trigger hypothesis matched',
       any(t.get('signal') == 'news_mentions' for t in th_result.get('matched_triggers', [])))
+
+# -- AC-026: no built-in default ICP profile --
+# The decision lives in the Mule flow (icp.xml), so these checks read that file; the scripts are run directly.
+xml26 = open(REPO + '/aria-mule/src/main/mule/icp.xml').read()
+check('AC-026-01: no profile -> 400 ICP_REQUIRED in the flow', "status: 400, error: 'ICP_REQUIRED'" in xml26)
+check('AC-026-02: the built-in profile branch is gone from the flow', 'vars.profileCheck.isDefault' not in xml26)
+check('AC-026-03: unknown profile -> 404 ICP_PROFILE_NOT_FOUND in the flow', "status: 404, error: 'ICP_PROFILE_NOT_FOUND'" in xml26)
+check('AC-026-04: icp.json is not loaded as a profile or fallback', 'dw/icp-load.dwl' not in xml26 and 'classpath://icp.json' not in xml26)
+for old in ['default', 'likely-mulesoft-buyer']:
+    p05 = run('icp-profile-name.dwl', {}, {'profileName': old})
+    check(f'AC-026-05: "{old}" is an ordinary, valid name', p05['ok'] is True and p05['isDefault'] is False)
+pl26 = run('icp-profiles-list.dwl', {}, {'savedList': [], 'icpDefault': ICP, 'maxProfiles': 20})
+check('AC-026-04: profiles list has no built-in entry', 'default' not in pl26)
 
 print('RESULT:', 'ALL PASS' if not fails else f'{len(fails)} FAILED: {fails}')
 # The exit code is what CI reads (it never reads the words above): 0 = all passed, 1 = something failed.

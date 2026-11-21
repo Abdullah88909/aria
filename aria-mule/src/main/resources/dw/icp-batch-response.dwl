@@ -16,7 +16,7 @@ var scored = (results map ((r, i) -> {d: r.domain, s: r.score, i: i})) filter ((
   // The ICP's name.
   icp_name: vars.icp.name default null,
   // Which ICP: "default", "inline" or a saved profile name.
-  icp_profile: vars.icpProfile default "default",
+  icp_profile: vars.icpProfile default null,
   // Reminder that Clay data can be stale.
   data_note: vars.icp.data_note default null,
   // Trace ID for support.
