@@ -1121,6 +1121,117 @@ f5 = run_fixture(icp_score('A', 85), sig_summary(8), 'ran', 'none', [])
 check('decision AC-014: Bayline Goods -> contact', f5['action'] == 'contact')
 check('decision AC-014: Bayline NOT skip', f5['action'] != 'skip')
 
+# ================= Phase 2 — Entity/event checks (AC-015–021) =================
+# Helpers: build a minimal signal dict and call signal-event-check.dwl.
+def mk_signal(name, evidence, quote='', age_days=None, page_kind='news', status='detected'):
+    s = {'signal': name, 'status': status, 'evidence': evidence, 'quote': quote, 'pageKind': page_kind}
+    if age_days is not None:
+        s['age_days'] = age_days
+    return s
+
+def signal_check(signals, account_domain='', account_name='', account_country=''):
+    result = run('signal-event-check.dwl',
+                 {'signals': signals, 'summary': {}},
+                 {'account': {'domain': account_domain, 'name': account_name, 'country': account_country}})
+    return result.get('evidence_against', [])
+
+# -- AC-015: Entity name check --
+# Passage with no reference to account domain root or name word -> entity_ambiguity.
+ea015_mismatch = signal_check(
+    [mk_signal('news_mentions', 'Widgets Corp announces expansion of its network to new markets', age_days=10)],
+    account_domain='greenway.com', account_name='Greenway Retail', account_country='United States')
+check('signal check: entity name mismatch', any(e['type'] == 'entity_ambiguity' for e in ea015_mismatch))
+# Passage containing the domain root -> no entity_ambiguity.
+ea015_match = signal_check(
+    [mk_signal('news_mentions', 'Greenway Retail opens new locations in the northeast region', age_days=10)],
+    account_domain='greenway.com', account_name='Greenway Retail', account_country='United States')
+check('signal check: entity name match', not any(e['type'] == 'entity_ambiguity' for e in ea015_match))
+
+# -- AC-016: Franchise keyword check --
+# Passage contains franchise keyword -> franchise_authority; entity name also present so entity check passes.
+ea016_hit = signal_check(
+    [mk_signal('news_mentions', 'Harbor Pine expanding with franchisee-owned locations in the midwest', age_days=10)],
+    account_domain='harbor.com', account_name='Harbor Pine', account_country='United States')
+check('signal check: franchise keyword detected', any(e['type'] == 'franchise_authority' for e in ea016_hit))
+# Passage with no franchise keywords -> no franchise_authority.
+ea016_miss = signal_check(
+    [mk_signal('news_mentions', 'Harbor Pine expanding with company-owned locations in the midwest', age_days=10)],
+    account_domain='harbor.com', account_name='Harbor Pine', account_country='United States')
+check('signal check: no franchise keyword', not any(e['type'] == 'franchise_authority' for e in ea016_miss))
+
+# -- AC-017: Location mismatch check --
+# US account; passage names "british" with no mention of United States -> entity_ambiguity.
+ea017_mismatch = signal_check(
+    [mk_signal('news_mentions', 'British retailer expands its network of stores to new locations', age_days=10)],
+    account_domain='greenway.com', account_name='Greenway Retail', account_country='United States')
+check('signal check: location mismatch', any(e['type'] == 'entity_ambiguity' and 'location mismatch' in e.get('detail', '') for e in ea017_mismatch))
+# Expansion context: both countries in passage -> no flag.
+ea017_expansion = signal_check(
+    [mk_signal('news_mentions', 'British retailer expands its United States operations to new locations', age_days=10)],
+    account_domain='greenway.com', account_name='Greenway Retail', account_country='United States')
+check('signal check: expansion mention no flag', not any(e.get('detail', '').startswith('location mismatch') for e in ea017_expansion))
+# Unknown country (empty string) -> no flag.
+ea017_no_country = signal_check(
+    [mk_signal('news_mentions', 'British retailer expands its network of stores to new locations', age_days=10)],
+    account_domain='greenway.com', account_name='Greenway Retail', account_country='')
+check('signal check: unknown country no flag', not any(e.get('detail', '').startswith('location mismatch') for e in ea017_no_country))
+
+# -- AC-018: Stale publication check --
+# (a) News signal with age_days > 180 -> stale_signal.
+ea018_age_news = signal_check(
+    [mk_signal('news_mentions', 'Ridgeline Outdoor expands store count', age_days=200)],
+    account_domain='ridgeline.com', account_name='Ridgeline Outdoor', account_country='United States')
+check('signal check: stale age news', any(e['type'] == 'stale_signal' for e in ea018_age_news))
+# (b) Hiring signal from own career page with age_days > 180 -> stale_signal.
+ea018_own_site = signal_check(
+    [mk_signal('hiring_surge', 'Ridgeline Outdoor is hiring retail associates', age_days=200, page_kind='own site')],
+    account_domain='ridgeline.com', account_name='Ridgeline Outdoor', account_country='United States')
+check('signal check: stale own-site hiring', any(e['type'] == 'stale_signal' for e in ea018_own_site))
+# (c) Repost keyword in passage -> stale_signal (regardless of age).
+ea018_repost = signal_check(
+    [mk_signal('news_mentions', 'Ridgeline Outdoor expansion — originally published in 2022', age_days=30)],
+    account_domain='ridgeline.com', account_name='Ridgeline Outdoor', account_country='United States')
+check('signal check: repost keyword', any(e['type'] == 'stale_signal' for e in ea018_repost))
+# (d) Undated news signal (age_days absent) -> stale_signal.
+ea018_undated = signal_check(
+    [mk_signal('news_mentions', 'Ridgeline Outdoor opens new locations')],
+    account_domain='ridgeline.com', account_name='Ridgeline Outdoor', account_country='United States')
+check('signal check: undated news signal', any(e['type'] == 'stale_signal' for e in ea018_undated))
+# Job-board hiring listing with age_days > 730 -> no stale flag (live by nature).
+ea018_job_board = signal_check(
+    [mk_signal('hiring_surge', 'Ridgeline Outdoor retail associate openings', age_days=730, page_kind='job posting')],
+    account_domain='ridgeline.com', account_name='Ridgeline Outdoor', account_country='United States')
+check('signal check: job-board hiring no stale flag', not any(e['type'] == 'stale_signal' for e in ea018_job_board))
+
+# -- AC-019: Syndication dedup --
+# Two signals with >70% word overlap -> second marked syndicated_copy.
+dup_passage = 'Harbor Pine expands new retail locations across southeast markets'
+ea019_dup = signal_check(
+    [mk_signal('news_mentions', dup_passage, age_days=10),
+     mk_signal('news_mentions', dup_passage + ' for regional growth', age_days=10)],
+    account_domain='harbor.com', account_name='Harbor Pine', account_country='United States')
+check('signal check: syndicated copies deduped', any(e['type'] == 'syndicated_copy' for e in ea019_dup))
+# Two signals with no word overlap -> no syndicated_copy.
+ea019_distinct = signal_check(
+    [mk_signal('news_mentions', 'Harbor Pine expands retail locations southeast markets', age_days=10),
+     mk_signal('news_mentions', 'Company acquires manufacturing facility northern region next year', age_days=10)],
+    account_domain='harbor.com', account_name='Harbor Pine', account_country='United States')
+check('signal check: distinct titles kept', not any(e['type'] == 'syndicated_copy' for e in ea019_distinct))
+
+# -- AC-020: Harbor & Pine auto-research (full pipeline) --
+# Franchise keyword auto-detected -> evidence_against -> action = research (no manual evidenceAgainst needed).
+hp_signals = [mk_signal('news_mentions', 'Harbor Pine expanding with franchisee-owned locations in the midwest', age_days=10)]
+hp_ea = signal_check(hp_signals, account_domain='harborandpine.com', account_name='Harbor Pine', account_country='United States')
+hp_result = run_fixture(icp_score('A', 80), sig_summary(7), 'ran', 'none', hp_ea)
+check('signal check: Harbor & Pine auto-research', hp_result['action'] == 'research')
+
+# -- AC-021: Ridgeline auto-watch (full pipeline) --
+# Stale signal auto-detected -> evidence_against -> action = watch (no manual evidenceAgainst needed).
+rl_signals = [mk_signal('news_mentions', 'Ridgeline Outdoor expands store count', age_days=730)]
+rl_ea = signal_check(rl_signals, account_domain='ridgeline.com', account_name='Ridgeline Outdoor', account_country='United States')
+rl_result = run_fixture(icp_score('A', 75), sig_summary(1), 'ran', 'none', rl_ea)
+check('signal check: Ridgeline auto-watch', rl_result['action'] == 'watch')
+
 print('RESULT:', 'ALL PASS' if not fails else f'{len(fails)} FAILED: {fails}')
 # The exit code is what CI reads (it never reads the words above): 0 = all passed, 1 = something failed.
 sys.exit(1 if fails else 0)
