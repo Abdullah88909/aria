@@ -15,4 +15,4 @@ var row = if (not (a.ok default false)) {domain: a.domain, company: null, score:
   else {domain: a.domain, company: a.profile.name default null, score: s.score, tier: s.tier, breakdown: s.breakdown, missing_data: s.missing_data, cached: a.cached default false, (match_warning: a.profile.match_warning) if (a.profile.match_warning != null)}
 ---
 // The old list plus this row, with the ICP name, version and profile on every row.
-(vars.icpResults default []) ++ [row ++ {icp_name: vars.icp.name default null, icp_version: vars.icp.version default null, icp_profile: vars.icpProfile default "default"}]
+(vars.icpResults default []) ++ [row ++ {icp_name: vars.icp.name default null, icp_version: vars.icp.version default null, icp_profile: vars.icpProfile default null}]
