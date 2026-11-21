@@ -1,0 +1,33 @@
+# Anchor case 6 — Clearfield Tools
+# Good fit, hot timing — but signal passage contains "layoffs".
+# Phase 2 disqualifier check: signal-disqualifier-check.dwl detects "layoffs" keyword
+# -> disqualifier_hit in evidence_against -> rule 2 fires -> action: skip.
+account: Clearfield Tools
+anchor_case: 6
+expected_action: skip
+
+icpScore:
+  score: 82
+  tier: A
+  data_coverage: 80
+  missing_data: []
+
+signals:
+  - signal: news_mentions
+    status: detected
+    evidence: "Clearfield Tools announces layoffs amid restructuring efforts across retail division"
+    quote: ""
+    age_days: 5
+    pageKind: news
+
+signalsSummary:
+  total_strength: 7
+  detected_count: 1
+  top_signals:
+    - news_mentions
+
+signalsStatus: ran
+
+relationship:
+  type: none
+  owner: null
