@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Supplied_By__c</fullName>
+    <label>Supplied By</label>
+    <required>false</required>
+    <type>Picklist</type>
+    <valueSet>
+        <valueSetDefinition>
+            <sorted>false</sorted>
+            <value><fullName>source</fullName><default>false</default><label>Source</label></value>
+            <value><fullName>ai</fullName><default>false</default><label>AI</label></value>
+            <value><fullName>rep</fullName><default>false</default><label>Rep</label></value>
+        </valueSetDefinition>
+    </valueSet>
+</CustomField>

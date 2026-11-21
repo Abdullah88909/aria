@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Corrected_Evidence_Item__c</fullName>
+    <label>Corrected Evidence Item</label>
+    <!-- nullable: a correction can target a rep-entered assumption with no Evidence Item record -->
+    <referenceTo>ARIA_Evidence_Item__c</referenceTo>
+    <relationshipLabel>Corrections</relationshipLabel>
+    <relationshipName>Corrections</relationshipName>
+    <required>false</required>
+    <type>Lookup</type>
+</CustomField>

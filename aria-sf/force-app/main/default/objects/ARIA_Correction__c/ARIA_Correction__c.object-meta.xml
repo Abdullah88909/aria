@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <deploymentStatus>Deployed</deploymentStatus>
+    <description>A rep correction to an ARIA recommendation. Stores the before/after action, the corrected item, the reason, and who made the change. The original Recommendation is never edited.</description>
+    <enableActivities>false</enableActivities>
+    <enableBulkApi>true</enableBulkApi>
+    <enableFeeds>false</enableFeeds>
+    <enableHistory>false</enableHistory>
+    <enableReports>true</enableReports>
+    <enableSearch>false</enableSearch>
+    <enableSharing>true</enableSharing>
+    <enableStreamingApi>true</enableStreamingApi>
+    <label>ARIA Correction</label>
+    <nameField>
+        <label>Correction Name</label>
+        <type>AutoNumber</type>
+        <displayFormat>COR-{0000}</displayFormat>
+    </nameField>
+    <pluralLabel>ARIA Corrections</pluralLabel>
+    <searchLayouts/>
+    <sharingModel>ControlledByParent</sharingModel>
+</CustomObject>

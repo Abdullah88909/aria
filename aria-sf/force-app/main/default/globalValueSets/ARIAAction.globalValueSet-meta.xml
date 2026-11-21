@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<GlobalValueSet xmlns="http://soap.sforce.com/2006/04/metadata">
+    <customValue>
+        <fullName>Contact</fullName>
+        <default>false</default>
+        <label>Contact</label>
+    </customValue>
+    <customValue>
+        <fullName>Research</fullName>
+        <default>false</default>
+        <label>Research</label>
+    </customValue>
+    <customValue>
+        <fullName>Watch</fullName>
+        <default>false</default>
+        <label>Watch</label>
+    </customValue>
+    <customValue>
+        <fullName>Skip</fullName>
+        <default>false</default>
+        <label>Skip</label>
+    </customValue>
+    <customValue>
+        <fullName>Hand_to_owner</fullName>
+        <default>false</default>
+        <label>Hand to Owner</label>
+    </customValue>
+    <description>ARIA action values shared across Recommendation and Correction objects</description>
+    <masterLabel>ARIA Action</masterLabel>
+    <sorted>false</sorted>
+</GlobalValueSet>

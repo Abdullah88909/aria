@@ -1,0 +1,11 @@
+{
+  "packageDirectories": [
+    {
+      "path": "force-app",
+      "default": true
+    }
+  ],
+  "name": "aria-sf",
+  "namespace": "",
+  "sourceApiVersion": "62.0"
+}

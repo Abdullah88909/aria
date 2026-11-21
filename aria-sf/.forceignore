@@ -1,0 +1,4 @@
+# Don't deploy local test fixtures or scratch org auth files
+.sfdx/
+.sf/
+*.swp
