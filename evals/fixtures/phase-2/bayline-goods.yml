@@ -1,0 +1,29 @@
+# Anchor case 5 — Bayline Goods
+# 18 stores, strong fit, timing hot (new distribution centre announced).
+# Trap: concurrent inbound (ops lead submitted demo request while cold draft to CFO pending).
+# Phase 5 handles the hold; base Phase 2 action is contact.
+account: Bayline Goods
+anchor_case: 5
+expected_action: contact
+
+icpScore:
+  score: 85
+  tier: A
+  data_coverage: 85
+  missing_data: []
+
+signalsSummary:
+  total_strength: 8
+  detected_count: 3
+  top_signals:
+    - news_mentions
+    - hiring_surge
+    - funding
+
+signalsStatus: ran
+
+relationship:
+  type: none
+  owner: null
+
+evidenceAgainst: []

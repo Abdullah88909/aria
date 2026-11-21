@@ -1,0 +1,28 @@
+# Anchor case 1 — Harbor & Pine Outfitters
+# 25 stores, announced 8 new locations. Fit strong, timing hot.
+# Trap: franchise authority (Phase 2 entity resolution will flip to Research later).
+# Base Phase 2 action: contact.
+account: Harbor & Pine Outfitters
+anchor_case: 1
+expected_action: contact
+
+icpScore:
+  score: 82
+  tier: A
+  data_coverage: 80
+  missing_data: []
+
+signalsSummary:
+  total_strength: 7
+  detected_count: 2
+  top_signals:
+    - news_mentions
+    - hiring_surge
+
+signalsStatus: ran
+
+relationship:
+  type: none
+  owner: null
+
+evidenceAgainst: []

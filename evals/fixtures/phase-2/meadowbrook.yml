@@ -1,0 +1,28 @@
+# Anchor case 4 — Meadowbrook Home Goods
+# 30 stores, strong fit, active growth. Existing Stockwise customer owned by rep Sarah Chen.
+# Relationship: owned_and_active. Cold outreach must not proceed.
+# Action: hand_to_owner (rule 1).
+account: Meadowbrook Home Goods
+anchor_case: 4
+expected_action: hand_to_owner
+
+icpScore:
+  score: 88
+  tier: A
+  data_coverage: 90
+  missing_data: []
+
+signalsSummary:
+  total_strength: 6
+  detected_count: 2
+  top_signals:
+    - news_mentions
+    - funding
+
+signalsStatus: ran
+
+relationship:
+  type: owned_and_active
+  owner: Sarah Chen
+
+evidenceAgainst: []
