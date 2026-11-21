@@ -7,6 +7,5 @@
     <type>Text</type>
     <length>255</length>
     <unique>false</unique>
-    <caseSensitive>true</caseSensitive>
     <externalId>false</externalId>
 </CustomField>
