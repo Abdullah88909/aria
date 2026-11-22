@@ -132,7 +132,7 @@
         </os:store>
         <!-- HTML response — the rep closes this tab and returns to Salesforce. -->
         <set-variable variableName="httpHeaders" value="#[output application/java --- {'Content-Type': 'text/html; charset=UTF-8'}]" />
-        <set-payload value="#['<!DOCTYPE html><html><head><title>ARIA — Gmail Connected</title></head><body style=\"font-family:sans-serif;padding:40px\"><h2>✅ Gmail connected successfully!</h2><p>You can close this tab and return to Salesforce.</p><script>setTimeout(()=>window.close(),3000)</script></body></html>']" />
+        <set-payload value="#['&lt;!DOCTYPE html&gt;&lt;html&gt;&lt;head&gt;&lt;title&gt;ARIA - Gmail Connected&lt;/title&gt;&lt;/head&gt;&lt;body style=&quot;font-family:sans-serif;padding:40px&quot;&gt;&lt;h2&gt;Gmail connected successfully!&lt;/h2&gt;&lt;p&gt;You can close this tab and return to Salesforce.&lt;/p&gt;&lt;script&gt;setTimeout(function(){window.close()},3000)&lt;/script&gt;&lt;/body&gt;&lt;/html&gt;']" />
       </otherwise>
     </choice>
   </flow>
