@@ -93,7 +93,8 @@ do {
               <!-- Find the most recent non-terminal record to compare epoch and content. -->
               <salesforce:salesforce-query>SELECT Id, Status__c, Draft_Hash__c, Epoch__c, Subject__c, Draft_Text__c, Recipient__c FROM ARIA_Outreach__c WHERE Domain__c = :domain AND Recipient__c = :recipient AND Status__c IN ('Draft', 'Approved') ORDER BY Epoch__c DESC LIMIT 1</salesforce:salesforce-query>
               <!-- Bound parameters — no string-built SOQL. -->
-              <salesforce:parameters>#[output application/java --- {domain: vars.outreachSaveRequest.domain, recipient: vars.outreachSaveRequest.recipient}]</salesforce:parameters>
+              <!-- Connector v11 substitutes :param as-is; wrap in quotes so SOQL gets 'value' not value. -->
+              <salesforce:parameters>#[output application/java --- {domain: "'" ++ (vars.outreachSaveRequest.domain replace /'/  with "\\'") ++ "'", recipient: "'" ++ (vars.outreachSaveRequest.recipient replace /'/ with "\\'") ++ "'"}]</salesforce:parameters>
             </salesforce:query>
 
             <!-- 5. Compute epoch: bump if content changed, same if not (AC-041). -->
@@ -213,7 +214,8 @@ output application/json
         <set-variable variableName="step" value="outreach_approve_sf_query" />
         <salesforce:query config-ref="ARIA_Salesforce" target="outreachRecord">
           <salesforce:salesforce-query>SELECT Id, Status__c, Draft_Hash__c, Epoch__c, Approval_Hash__c, Approval_Epoch__c FROM ARIA_Outreach__c WHERE Id = :id LIMIT 1</salesforce:salesforce-query>
-          <salesforce:parameters>#[output application/java --- {id: payload.id as String}]</salesforce:parameters>
+          <!-- Connector v11 substitutes :param as-is; wrap in single quotes so SOQL gets 'id' not id. -->
+          <salesforce:parameters>#[output application/java --- {id: "'" ++ (payload.id as String) ++ "'"}]</salesforce:parameters>
         </salesforce:query>
 
         <choice>
@@ -288,7 +290,8 @@ output application/json
         <set-variable variableName="step" value="outreach_dispatch_sf_query" />
         <salesforce:query config-ref="ARIA_Salesforce" target="outreachRecord">
           <salesforce:salesforce-query>SELECT Id, Status__c, Gmail_Draft_Id__c, Recipient__c, Approval_Hash__c, Draft_Hash__c FROM ARIA_Outreach__c WHERE Id = :id LIMIT 1</salesforce:salesforce-query>
-          <salesforce:parameters>#[output application/java --- {id: payload.id as String}]</salesforce:parameters>
+          <!-- Connector v11 substitutes :param as-is; wrap in single quotes so SOQL gets 'id' not id. -->
+          <salesforce:parameters>#[output application/java --- {id: "'" ++ (payload.id as String) ++ "'"}]</salesforce:parameters>
         </salesforce:query>
 
         <choice>
