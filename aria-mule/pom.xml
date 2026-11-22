@@ -103,6 +103,10 @@
                         <properties>
                             <!-- API Autodiscovery client ID (environment credentials). -->
                             <anypoint.platform.client_id>${env.ARIA_ANYPOINT_PLATFORM_CLIENT_ID}</anypoint.platform.client_id>
+                            <!-- Phase 4b Google OAuth client ID (per-user Gmail). -->
+                            <google.clientId>${env.ARIA_GOOGLE_CLIENT_ID}</google.clientId>
+                            <!-- Phase 4b Google OAuth redirect URI. -->
+                            <google.redirectUri>${env.ARIA_GOOGLE_REDIRECT_URI}</google.redirectUri>
                             <!-- 0.8.0 Salesforce Connected App consumer key (optional; empty = Salesforce sync off). -->
                             <sf.clientId>${env.ARIA_SF_CLIENT_ID}</sf.clientId>
                             <!-- 0.8.0 Salesforce token URL, e.g. https://yourdomain.my.salesforce.com/services/oauth2/token (optional). -->
@@ -122,6 +126,8 @@
                             <search.apiKey>${env.ARIA_SEARCH_API_KEY}</search.apiKey>
                             <!-- Clay Public API key. -->
                             <clay.apiKey>${env.ARIA_CLAY_API_KEY}</clay.apiKey>
+                            <!-- Phase 4b Google OAuth client secret (protected). -->
+                            <google.clientSecret>${env.ARIA_GOOGLE_CLIENT_SECRET}</google.clientSecret>
                             <!-- 0.8.0 Salesforce Connected App consumer secret (optional). -->
                             <sf.clientSecret>${env.ARIA_SF_CLIENT_SECRET}</sf.clientSecret>
                             <!-- 0.8.0 Gmail OAuth access token (Phase 4; 1-hour TTL; replaced by per-user refresh tokens in Phase 4b). -->

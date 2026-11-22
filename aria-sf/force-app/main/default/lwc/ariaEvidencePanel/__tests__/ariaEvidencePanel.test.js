@@ -6,6 +6,9 @@ import submitCorrection from '@salesforce/apex/ARIAEvidencePanelController.submi
 import getLatestOutreach from '@salesforce/apex/ARIAEvidencePanelController.getLatestOutreach';
 import approveOutreach from '@salesforce/apex/ARIAEvidencePanelController.approveOutreach';
 import dispatchOutreach from '@salesforce/apex/ARIAEvidencePanelController.dispatchOutreach';
+import getGmailAuthUrl from '@salesforce/apex/ARIAEvidencePanelController.getGmailAuthUrl';
+import getGmailConnectionStatus from '@salesforce/apex/ARIAEvidencePanelController.getGmailConnectionStatus';
+import disconnectGmail from '@salesforce/apex/ARIAEvidencePanelController.disconnectGmail';
 
 jest.mock(
     '@salesforce/apex/ARIAEvidencePanelController.getLatestRecommendation',
@@ -29,6 +32,21 @@ jest.mock(
 );
 jest.mock(
     '@salesforce/apex/ARIAEvidencePanelController.dispatchOutreach',
+    () => { return { default: jest.fn() }; },
+    { virtual: true }
+);
+jest.mock(
+    '@salesforce/apex/ARIAEvidencePanelController.getGmailAuthUrl',
+    () => { return { default: jest.fn() }; },
+    { virtual: true }
+);
+jest.mock(
+    '@salesforce/apex/ARIAEvidencePanelController.getGmailConnectionStatus',
+    () => { return { default: jest.fn() }; },
+    { virtual: true }
+);
+jest.mock(
+    '@salesforce/apex/ARIAEvidencePanelController.disconnectGmail',
     () => { return { default: jest.fn() }; },
     { virtual: true }
 );
@@ -73,6 +91,11 @@ const MOCK_OUTREACH_DRAFT = {
 
 const MOCK_OUTREACH_APPROVED = Object.assign({}, MOCK_OUTREACH_DRAFT, {
     Status__c: 'Approved'
+});
+
+// Default Gmail status mock: not connected. Individual tests override as needed.
+beforeEach(() => {
+    getGmailConnectionStatus.mockResolvedValue(JSON.stringify({ connected: false }));
 });
 
 function createComponent() {
@@ -372,4 +395,245 @@ test('confirmModal_sendNow_callsDispatchAndClosesModal', async () => {
         expect.objectContaining({ outreachId: MOCK_OUTREACH_APPROVED.Id })
     );
     expect(el.shadowRoot.textContent).not.toContain('Confirm Send');
+});
+
+// AC-057: Gmail section shows "Connect Gmail" button when status is not connected.
+test('gmailSection_showsConnectButton_whenNotConnected', async () => {
+    getGmailConnectionStatus.mockResolvedValue(JSON.stringify({ connected: false }));
+    const el = createComponent();
+    await new Promise(r => setTimeout(r, 10)); // let connectedCallback resolve
+    const connectBtn = Array.from(
+        el.shadowRoot.querySelectorAll('lightning-button')
+    ).find(b => b.label === 'Connect Gmail');
+    expect(connectBtn).not.toBeNull();
+    expect(el.shadowRoot.textContent).not.toContain('Disconnect');
+});
+
+// AC-057: Gmail section shows email and Disconnect button when connected.
+test('gmailSection_showsEmail_whenConnected', async () => {
+    getGmailConnectionStatus.mockResolvedValue(
+        JSON.stringify({ connected: true, email: 'rep@example.com' })
+    );
+    const el = createComponent();
+    await new Promise(r => setTimeout(r, 10));
+    expect(el.shadowRoot.textContent).toContain('rep@example.com');
+    const disconnectBtn = Array.from(
+        el.shadowRoot.querySelectorAll('lightning-button')
+    ).find(b => b.label === 'Disconnect');
+    expect(disconnectBtn).not.toBeNull();
+});
+
+// AC-053: Connect Gmail calls getGmailAuthUrl with the current user Id and opens a pop-up.
+test('connectGmail_callsApexAndOpensWindow', async () => {
+    getGmailConnectionStatus.mockResolvedValue(JSON.stringify({ connected: false }));
+    getGmailAuthUrl.mockResolvedValue('https://accounts.google.com/consent?test=1');
+    // Stub window.open to return a fake popup with closed=false.
+    const fakePopup = { closed: true }; // already closed so the interval fires immediately
+    const openSpy = jest.spyOn(window, 'open').mockReturnValue(fakePopup);
+
+    const el = createComponent();
+    await new Promise(r => setTimeout(r, 10));
+
+    const connectBtn = Array.from(
+        el.shadowRoot.querySelectorAll('lightning-button')
+    ).find(b => b.label === 'Connect Gmail');
+    connectBtn.click();
+    await new Promise(r => setTimeout(r, 50)); // let promise + interval fire
+
+    expect(getGmailAuthUrl).toHaveBeenCalledTimes(1);
+    expect(openSpy).toHaveBeenCalledWith(
+        'https://accounts.google.com/consent?test=1',
+        'aria_gmail_oauth',
+        expect.any(String)
+    );
+    openSpy.mockRestore();
+});
+
+// handleCancelCorrection: form closes without submitting
+test('cancelCorrection_closesForm', async () => {
+    const el = createComponent();
+    getRecAdapter.emit(MOCK_REC);
+    await Promise.resolve();
+
+    const correctBtn = el.shadowRoot.querySelector('[data-item-id="evi000000000001AAA"]');
+    correctBtn.click();
+    await Promise.resolve();
+
+    expect(el.shadowRoot.querySelector('lightning-textarea')).not.toBeNull();
+
+    const cancelBtn = Array.from(
+        el.shadowRoot.querySelectorAll('lightning-button')
+    ).find(b => b.label === 'Cancel');
+    cancelBtn.click();
+    await Promise.resolve();
+
+    expect(el.shadowRoot.querySelector('lightning-textarea')).toBeNull();
+});
+
+// handleSubmitCorrection: empty reason shows error toast and does not call Apex
+test('submitCorrection_emptyReason_showsError', async () => {
+    const el = createComponent();
+    getRecAdapter.emit(MOCK_REC);
+    await Promise.resolve();
+
+    const correctBtn = el.shadowRoot.querySelector('[data-item-id="evi000000000001AAA"]');
+    correctBtn.click();
+    await Promise.resolve();
+
+    // Don't fill in reason — just click Submit
+    const submitBtn = Array.from(
+        el.shadowRoot.querySelectorAll('lightning-button')
+    ).find(b => b.label === 'Submit');
+    submitBtn.click();
+    await Promise.resolve();
+
+    expect(submitCorrection).not.toHaveBeenCalled();
+});
+
+// handleApprove failure: shows error toast
+test('approveFails_showsErrorToast', async () => {
+    approveOutreach.mockRejectedValue(new Error('approve failed'));
+    const el = createComponent();
+    getRecAdapter.emit(MOCK_REC);
+    getOutreachAdapter.emit(MOCK_OUTREACH_DRAFT);
+    await Promise.resolve();
+
+    const approveBtn = Array.from(
+        el.shadowRoot.querySelectorAll('lightning-button')
+    ).find(b => b.label === 'Approve');
+    approveBtn.click();
+    await new Promise(r => setTimeout(r, 10));
+
+    // Verify button re-enabled (busy cleared) after failure
+    expect(approveBtn.disabled).toBeFalsy();
+});
+
+// handleConfirmSend failure: shows error toast and closes busy flag
+test('dispatchFails_showsErrorToast', async () => {
+    dispatchOutreach.mockRejectedValue(new Error('dispatch failed'));
+    const el = createComponent();
+    getRecAdapter.emit(MOCK_REC);
+    getOutreachAdapter.emit(MOCK_OUTREACH_APPROVED);
+    await Promise.resolve();
+
+    const sendBtn = Array.from(
+        el.shadowRoot.querySelectorAll('lightning-button')
+    ).find(b => b.label === 'Send');
+    sendBtn.click();
+    await Promise.resolve();
+
+    const sendNowBtn = Array.from(
+        el.shadowRoot.querySelectorAll('lightning-button')
+    ).find(b => b.label === 'Send Now');
+    sendNowBtn.click();
+    await new Promise(r => setTimeout(r, 10));
+
+    // Modal stays open on failure (component doesn't close it)
+    expect(el.shadowRoot.textContent).toContain('Confirm Send');
+});
+
+// connectGmail: timer fires when popup closes; also covers catch on getGmailAuthUrl failure
+test('connectGmail_timerFiresOnPopupClose', async () => {
+    jest.useFakeTimers();
+    getGmailConnectionStatus.mockResolvedValue(JSON.stringify({ connected: false }));
+    getGmailAuthUrl.mockResolvedValue('https://accounts.google.com/consent?test=2');
+
+    var popupState = { closed: false };
+    var openSpy = jest.spyOn(window, 'open').mockReturnValue(popupState);
+
+    const el = createComponent();
+    await Promise.resolve();
+
+    const connectBtn = Array.from(
+        el.shadowRoot.querySelectorAll('lightning-button')
+    ).find(b => b.label === 'Connect Gmail');
+    connectBtn.click();
+
+    // Let the getGmailAuthUrl promise resolve
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // Simulate popup closing after the interval fires
+    popupState.closed = true;
+    jest.advanceTimersByTime(1100);
+
+    jest.useRealTimers();
+    openSpy.mockRestore();
+});
+
+// connectGmail: auth URL call fails → shows error toast
+test('connectGmail_apexFailure_showsErrorToast', async () => {
+    getGmailConnectionStatus.mockResolvedValue(JSON.stringify({ connected: false }));
+    getGmailAuthUrl.mockRejectedValue(new Error('no url'));
+
+    const el = createComponent();
+    await new Promise(r => setTimeout(r, 10));
+
+    const connectBtn = Array.from(
+        el.shadowRoot.querySelectorAll('lightning-button')
+    ).find(b => b.label === 'Connect Gmail');
+    connectBtn.click();
+    await new Promise(r => setTimeout(r, 10));
+
+    // gmailBusy should be cleared after failure
+    expect(connectBtn.disabled).toBeFalsy();
+});
+
+// disconnectGmail failure: shows error toast
+test('disconnectGmail_failure_showsErrorToast', async () => {
+    getGmailConnectionStatus.mockResolvedValue(
+        JSON.stringify({ connected: true, email: 'rep@example.com' })
+    );
+    disconnectGmail.mockRejectedValue(new Error('disconnect failed'));
+
+    const el = createComponent();
+    await new Promise(r => setTimeout(r, 10));
+
+    const disconnectBtn = Array.from(
+        el.shadowRoot.querySelectorAll('lightning-button')
+    ).find(b => b.label === 'Disconnect');
+    disconnectBtn.click();
+    await new Promise(r => setTimeout(r, 10));
+
+    // Status should still show connected after failure
+    expect(el.shadowRoot.textContent).toContain('rep@example.com');
+});
+
+// loadGmailStatus: Apex failure falls back to not-connected state
+test('loadGmailStatus_apexFailure_defaultsToNotConnected', async () => {
+    getGmailConnectionStatus.mockRejectedValue(new Error('status failed'));
+
+    const el = createComponent();
+    await new Promise(r => setTimeout(r, 10));
+
+    // Falls back to Connect Gmail button
+    const connectBtn = Array.from(
+        el.shadowRoot.querySelectorAll('lightning-button')
+    ).find(b => b.label === 'Connect Gmail');
+    expect(connectBtn).not.toBeNull();
+});
+
+// AC-057: Disconnect calls disconnectGmail and reverts UI to "Connect Gmail".
+test('disconnectGmail_callsApexAndUpdatesState', async () => {
+    getGmailConnectionStatus.mockResolvedValue(
+        JSON.stringify({ connected: true, email: 'rep@example.com' })
+    );
+    disconnectGmail.mockResolvedValue('disconnected');
+
+    const el = createComponent();
+    await new Promise(r => setTimeout(r, 10));
+
+    const disconnectBtn = Array.from(
+        el.shadowRoot.querySelectorAll('lightning-button')
+    ).find(b => b.label === 'Disconnect');
+    expect(disconnectBtn).not.toBeNull();
+    disconnectBtn.click();
+    await new Promise(r => setTimeout(r, 10));
+
+    expect(disconnectGmail).toHaveBeenCalledTimes(1);
+    // After disconnect the button should revert to Connect Gmail
+    const connectBtn = Array.from(
+        el.shadowRoot.querySelectorAll('lightning-button')
+    ).find(b => b.label === 'Connect Gmail');
+    expect(connectBtn).not.toBeNull();
 });

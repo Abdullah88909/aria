@@ -289,7 +289,8 @@ output application/json
         <!-- 2. Fetch the record by Id. -->
         <set-variable variableName="step" value="outreach_dispatch_sf_query" />
         <salesforce:query config-ref="ARIA_Salesforce" target="outreachRecord">
-          <salesforce:salesforce-query>SELECT Id, Status__c, Gmail_Draft_Id__c, Recipient__c, Approval_Hash__c, Draft_Hash__c FROM ARIA_Outreach__c WHERE Id = :id LIMIT 1</salesforce:salesforce-query>
+          <!-- Approved_By__c needed to look up per-user Gmail token (Phase 4b AC-055). -->
+          <salesforce:salesforce-query>SELECT Id, Status__c, Gmail_Draft_Id__c, Recipient__c, Approval_Hash__c, Draft_Hash__c, Approved_By__c FROM ARIA_Outreach__c WHERE Id = :id LIMIT 1</salesforce:salesforce-query>
           <!-- Connector v11 substitutes :param as-is; wrap in single quotes so SOQL gets 'id' not id. -->
           <salesforce:parameters>#[output application/java --- {id: "'" ++ (payload.id as String) ++ "'"}]</salesforce:parameters>
         </salesforce:query>
@@ -343,14 +344,20 @@ do {
                   <salesforce:records>#[[{Id: vars.outreachRecord[0].Id, Status__c: 'Claimed', Dispatching_At__c: now()}]]</salesforce:records>
                 </salesforce:update>
 
-                <!-- 5. Call Gmail API: drafts.send sends the saved draft from the rep's account. -->
+                <!-- 5. Get a fresh Gmail access token for the approving rep (Phase 4b AC-055). -->
+                <!-- Raises ARIA:GMAIL_NOT_CONNECTED or ARIA:GMAIL_TOKEN_REVOKED on failure. -->
+                <set-variable variableName="step" value="outreach_dispatch_get_token" />
+                <set-variable variableName="gmailUserId" value="#[vars.outreachRecord[0].Approved_By__c]" />
+                <flow-ref name="aria-gmail-get-access-token" />
+
+                <!-- 6. Call Gmail API: drafts.send sends the saved draft from the rep's account. -->
                 <set-variable variableName="step" value="outreach_dispatch_gmail_send" />
                 <try>
                   <!-- POST /gmail/v1/users/me/drafts/send with the draft id. -->
                   <http:request config-ref="ARIA_Gmail_HTTP" method="POST" path="/gmail/v1/users/me/drafts/send">
                     <http:body>#[output application/json --- {id: vars.outreachRecord[0].Gmail_Draft_Id__c}]</http:body>
-                    <!-- Bearer token — never logged. -->
-                    <http:headers>#[output application/java --- {"Authorization": "Bearer " ++ (p('gmail.accessToken') default '')}]</http:headers>
+                    <!-- Fresh per-user token from Object Store — never logged or persisted. -->
+                    <http:headers>#[output application/java --- {"Authorization": "Bearer " ++ (vars.gmailAccessToken default '')}]</http:headers>
                   </http:request>
 
                   <!-- Gmail accepted: store message_id and thread_id. -->
@@ -428,6 +435,18 @@ do {
     </choice>
 
     <error-handler>
+      <!-- Phase 4b: rep has never connected Gmail (AC-056). Record stays Approved. -->
+      <on-error-continue type="ARIA:GMAIL_NOT_CONNECTED">
+        <logger level="WARN" message='#[output text/plain --- "ARIA outreach dispatch: Gmail not connected for user, correlation_id=" ++ correlationId]' />
+        <set-variable variableName="httpStatus" value="#[422]" />
+        <set-payload value="#[output application/json --- {error: 'GMAIL_NOT_CONNECTED', message: 'Rep has not connected a Gmail account.', correlation_id: correlationId}]" />
+      </on-error-continue>
+      <!-- Phase 4b: rep revoked ARIA access in Google settings (AC-058). Stale key already deleted. -->
+      <on-error-continue type="ARIA:GMAIL_TOKEN_REVOKED">
+        <logger level="WARN" message='#[output text/plain --- "ARIA outreach dispatch: Gmail token revoked, stale key deleted, correlation_id=" ++ correlationId]' />
+        <set-variable variableName="httpStatus" value="#[422]" />
+        <set-payload value="#[output application/json --- {error: 'GMAIL_TOKEN_REVOKED', message: 'Gmail connection expired. Please reconnect.', correlation_id: correlationId}]" />
+      </on-error-continue>
       <on-error-continue type="ANY">
         <logger level="ERROR" message='#[output text/plain --- "ARIA outreach dispatch error, step=" ++ (vars.step default "unknown") ++ ", type=" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
         <set-variable variableName="httpStatus" value="#[500]" />

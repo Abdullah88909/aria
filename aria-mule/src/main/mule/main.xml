@@ -98,6 +98,22 @@
       <when expression="#[attributes.method == 'POST' and attributes.requestPath == '/api/v1/outreach/reply-match']">
         <flow-ref name="aria-outreach-reply-match-http" />
       </when>
+      <!-- GET /api/v1/gmail/oauth/start (Phase 4b): return Google consent URL for LWC. -->
+      <when expression="#[attributes.method == 'GET' and attributes.requestPath == '/api/v1/gmail/oauth/start']">
+        <flow-ref name="aria-gmail-oauth-start-http" />
+      </when>
+      <!-- GET /api/v1/gmail/oauth/callback (Phase 4b): Google redirects here; exchanges code, stores refresh token. -->
+      <when expression="#[attributes.method == 'GET' and attributes.requestPath == '/api/v1/gmail/oauth/callback']">
+        <flow-ref name="aria-gmail-oauth-callback-http" />
+      </when>
+      <!-- GET /api/v1/gmail/oauth/status (Phase 4b): connection status for the LWC. -->
+      <when expression="#[attributes.method == 'GET' and attributes.requestPath == '/api/v1/gmail/oauth/status']">
+        <flow-ref name="aria-gmail-oauth-status-http" />
+      </when>
+      <!-- DELETE /api/v1/gmail/oauth/token (Phase 4b): disconnect — remove stored refresh token. -->
+      <when expression="#[attributes.method == 'DELETE' and attributes.requestPath == '/api/v1/gmail/oauth/token']">
+        <flow-ref name="aria-gmail-oauth-disconnect-http" />
+      </when>
       <!-- GET /api/v1/crm/status (0.8.0 Sync): is Salesforce connected? (crm.xml). -->
       <when expression="#[attributes.method == 'GET' and attributes.requestPath == '/api/v1/crm/status']">
         <!-- Run the status flow (crm.xml). -->
