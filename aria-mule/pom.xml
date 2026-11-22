@@ -107,6 +107,10 @@
                             <sf.clientId>${env.ARIA_SF_CLIENT_ID}</sf.clientId>
                             <!-- 0.8.0 Salesforce token URL, e.g. https://yourdomain.my.salesforce.com/services/oauth2/token (optional). -->
                             <sf.tokenUrl>${env.ARIA_SF_TOKEN_URL}</sf.tokenUrl>
+                            <!-- 0.8.0 Gmail sender address (Phase 4; replaced by per-user OAuth in Phase 4b). -->
+                            <gmail.senderEmail>${env.ARIA_GMAIL_SENDER_EMAIL}</gmail.senderEmail>
+                            <!-- 0.8.0 Comma-separated test inboxes; Mule only sends to these addresses. -->
+                            <outreach.testInboxes>${env.ARIA_OUTREACH_TEST_INBOXES}</outreach.testInboxes>
                         </properties>
                         <!-- Protected app properties (hidden in Runtime Manager). Values come only from GitHub environment secrets. -->
                         <secureProperties>
@@ -120,6 +124,8 @@
                             <clay.apiKey>${env.ARIA_CLAY_API_KEY}</clay.apiKey>
                             <!-- 0.8.0 Salesforce Connected App consumer secret (optional). -->
                             <sf.clientSecret>${env.ARIA_SF_CLIENT_SECRET}</sf.clientSecret>
+                            <!-- 0.8.0 Gmail OAuth access token (Phase 4; 1-hour TTL; replaced by per-user refresh tokens in Phase 4b). -->
+                            <gmail.accessToken>${env.ARIA_GMAIL_ACCESS_TOKEN}</gmail.accessToken>
                         </secureProperties>
                         <!-- Deployment options. -->
                         <deploymentSettings>

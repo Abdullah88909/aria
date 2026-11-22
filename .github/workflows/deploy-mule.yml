@@ -160,6 +160,10 @@ jobs:
       ARIA_SF_CLIENT_SECRET: ${{ secrets.ARIA_SF_CLIENT_SECRET || 'not-configured' }}
       # Optional Salesforce token URL (not secret, kept with the others for one place to manage).
       ARIA_SF_TOKEN_URL: ${{ secrets.ARIA_SF_TOKEN_URL || 'https://login.salesforce.com/services/oauth2/token' }}
+      # 0.8.0 Gmail sending (Phase 4). Access token expires in 1 h; Phase 4b replaces this with per-user OAuth.
+      ARIA_GMAIL_ACCESS_TOKEN: ${{ secrets.ARIA_GMAIL_ACCESS_TOKEN }}
+      ARIA_GMAIL_SENDER_EMAIL: ${{ secrets.ARIA_GMAIL_SENDER_EMAIL || 'not-configured' }}
+      ARIA_OUTREACH_TEST_INBOXES: ${{ secrets.ARIA_OUTREACH_TEST_INBOXES || '' }}
       # Optional overrides from repo variables (empty = pom.xml defaults).
       DEPLOY_APP_NAME: ${{ vars.ANYPOINT_APP_NAME }}
       # Optional Mule runtime override.
