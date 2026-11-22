@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- gmail-oauth.xml (Phase 4b): per-user Gmail OAuth 2.0 token lifecycle. -->
+<!-- Each rep connects their own Gmail once; a refresh token is stored per SF User Id. -->
+<!-- Dispatch uses the refresh token to get a fresh access token at send time (AC-053–058). -->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:os="http://www.mulesoft.org/schema/mule/os"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+  <!-- Persistent Object Store: one entry per rep, key = gmail-token-{sfUserId}. -->
+  <os:object-store name="ARIA_Gmail_Tokens" persistent="true" />
+
+  <!-- HTTPS connector for Google token exchange. -->
+  <http:request-config name="ARIA_Google_Token_HTTP" responseTimeout="30000">
+    <http:request-connection protocol="HTTPS" host="oauth2.googleapis.com" port="443" />
+  </http:request-config>
+
+  <!-- ═══════════════════════════════════════════════════════════════════
+       aria-gmail-get-access-token  (sub-flow, called by dispatch and save)
+
+       Input:  vars.gmailUserId  — Salesforce User Id of the rep
+       Output: vars.gmailAccessToken — fresh Bearer token
+
+       Raises ARIA:GMAIL_NOT_CONNECTED when no token is stored.
+       Raises ARIA:GMAIL_TOKEN_REVOKED when Google returns invalid_grant
+       (also deletes the stale Object Store key so the UI shows Connect).
+       ═══════════════════════════════════════════════════════════════════ -->
+  <sub-flow name="aria-gmail-get-access-token">
+    <!-- 1. Does a token entry exist for this rep? -->
+    <os:contains key="#['gmail-token-' ++ vars.gmailUserId]" objectStore="ARIA_Gmail_Tokens" target="gmailTokenExists" />
+    <choice>
+      <!-- No token: rep has never connected, or disconnected. -->
+      <when expression="#[not vars.gmailTokenExists]">
+        <raise-error type="ARIA:GMAIL_NOT_CONNECTED" description="Rep has not connected a Gmail account." />
+      </when>
+      <otherwise>
+        <!-- 2. Load the stored entry (JSON string). -->
+        <os:retrieve key="#['gmail-token-' ++ vars.gmailUserId]" objectStore="ARIA_Gmail_Tokens" target="gmailStoredEntry">
+          <os:default-value>#['{}']</os:default-value>
+        </os:retrieve>
+        <!-- 3. Exchange refresh token for a fresh access token — never log or store the access token. -->
+        <http:request config-ref="ARIA_Google_Token_HTTP" method="POST" path="/token"
+                      target="gmailRefreshResponse">
+          <!-- URL-encoded form body — refresh_token is never logged (protected property pattern). -->
+          <http:body>#[output application/x-www-form-urlencoded --- {
+            client_id:     p('google.clientId'),
+            client_secret: p('google.clientSecret'),
+            refresh_token: (read(vars.gmailStoredEntry, 'application/json')).refreshToken,
+            grant_type:    'refresh_token'
+          }]</http:body>
+        </http:request>
+        <!-- 4. Check the response. -->
+        <choice>
+          <!-- invalid_grant = rep revoked access in Google settings. -->
+          <when expression="#[(vars.gmailRefreshResponse.error default '') == 'invalid_grant']">
+            <!-- Delete stale key so the LWC reverts to "Connect Gmail". -->
+            <os:remove key="#['gmail-token-' ++ vars.gmailUserId]" objectStore="ARIA_Gmail_Tokens" />
+            <raise-error type="ARIA:GMAIL_TOKEN_REVOKED" description="Gmail connection expired. Please reconnect." />
+          </when>
+          <otherwise>
+            <!-- Store the access token in a variable — never persisted anywhere. -->
+            <set-variable variableName="gmailAccessToken" value="#[vars.gmailRefreshResponse.access_token]" />
+          </otherwise>
+        </choice>
+      </otherwise>
+    </choice>
+  </sub-flow>
+
+  <!-- ═══════════════════════════════════════════════════════════════════
+       aria-gmail-oauth-start-http  GET /api/v1/gmail/oauth/start?userId=
+       Returns the Google consent URL for the LWC to open (AC-053).
+       ═══════════════════════════════════════════════════════════════════ -->
+  <flow name="aria-gmail-oauth-start-http">
+    <set-variable variableName="gmailUserId" value="#[attributes.queryParams.userId default '']" />
+    <choice>
+      <!-- userId is required — the state must round-trip back in the callback. -->
+      <when expression="#[isEmpty(trim(vars.gmailUserId))]">
+        <set-variable variableName="httpStatus" value="#[400]" />
+        <set-payload value="#[output application/json --- {error: 'INVALID_REQUEST', message: 'userId query parameter is required.', correlation_id: correlationId}]" />
+      </when>
+      <otherwise>
+        <!-- Build the consent URL using the DataWeave script. -->
+        <ee:transform>
+          <ee:variables>
+            <ee:set-variable variableName="consentUrl" resource="dw/gmail-oauth-build-url.dwl" />
+          </ee:variables>
+        </ee:transform>
+        <set-payload value="#[output application/json --- {url: vars.consentUrl}]" />
+      </otherwise>
+    </choice>
+  </flow>
+
+  <!-- ═══════════════════════════════════════════════════════════════════
+       aria-gmail-oauth-callback-http  GET /api/v1/gmail/oauth/callback
+       Google redirects here after consent. Exchanges the code for tokens,
+       stores only the refresh token, returns an HTML close-tab page (AC-054).
+       ═══════════════════════════════════════════════════════════════════ -->
+  <flow name="aria-gmail-oauth-callback-http">
+    <set-variable variableName="oauthCode"   value="#[attributes.queryParams.code  default '']" />
+    <!-- state carries the Salesforce User Id set in the consent URL. -->
+    <set-variable variableName="gmailUserId" value="#[attributes.queryParams.state default '']" />
+    <choice>
+      <when expression="#[isEmpty(vars.oauthCode) or isEmpty(vars.gmailUserId)]">
+        <set-variable variableName="httpStatus" value="#[400]" />
+        <set-payload value="#[output application/json --- {error: 'INVALID_REQUEST', message: 'code and state are required.', correlation_id: correlationId}]" />
+      </when>
+      <otherwise>
+        <!-- Exchange the one-time code for access + refresh tokens. -->
+        <http:request config-ref="ARIA_Google_Token_HTTP" method="POST" path="/token"
+                      target="callbackTokenResponse">
+          <http:body>#[output application/x-www-form-urlencoded --- {
+            code:          vars.oauthCode,
+            client_id:     p('google.clientId'),
+            client_secret: p('google.clientSecret'),
+            redirect_uri:  p('google.redirectUri'),
+            grant_type:    'authorization_code'
+          }]</http:body>
+        </http:request>
+        <!-- Store only the refresh token — never store the access token (expires). -->
+        <os:store key="#['gmail-token-' ++ vars.gmailUserId]" objectStore="ARIA_Gmail_Tokens">
+          <os:value>#[write({
+            refreshToken: vars.callbackTokenResponse.refresh_token,
+            email:        vars.callbackTokenResponse.email default null,
+            connectedAt:  now() as String {format: "yyyy-MM-dd'T'HH:mm:ssXXX"}
+          }, 'application/json', {indent: false})]</os:value>
+        </os:store>
+        <!-- HTML response — the rep closes this tab and returns to Salesforce. -->
+        <set-variable variableName="httpHeaders" value="#[output application/java --- {'Content-Type': 'text/html; charset=UTF-8'}]" />
+        <set-payload value="#['<!DOCTYPE html><html><head><title>ARIA — Gmail Connected</title></head><body style=\"font-family:sans-serif;padding:40px\"><h2>✅ Gmail connected successfully!</h2><p>You can close this tab and return to Salesforce.</p><script>setTimeout(()=>window.close(),3000)</script></body></html>']" />
+      </otherwise>
+    </choice>
+  </flow>
+
+  <!-- ═══════════════════════════════════════════════════════════════════
+       aria-gmail-oauth-status-http  GET /api/v1/gmail/oauth/status?userId=
+       Returns {connected: true/false, email?} for the LWC to show (AC-057).
+       ═══════════════════════════════════════════════════════════════════ -->
+  <flow name="aria-gmail-oauth-status-http">
+    <set-variable variableName="gmailUserId" value="#[attributes.queryParams.userId default '']" />
+    <!-- Check presence without reading the token value. -->
+    <os:contains key="#['gmail-token-' ++ vars.gmailUserId]" objectStore="ARIA_Gmail_Tokens" target="gmailTokenExists" />
+    <choice>
+      <when expression="#[vars.gmailTokenExists]">
+        <!-- Load entry only to surface the email address (never the refresh token). -->
+        <os:retrieve key="#['gmail-token-' ++ vars.gmailUserId]" objectStore="ARIA_Gmail_Tokens" target="gmailStoredEntry">
+          <os:default-value>#['{}']</os:default-value>
+        </os:retrieve>
+        <set-variable variableName="gmailStoredData" value="#[read(vars.gmailStoredEntry, 'application/json')]" />
+        <set-payload value="#[output application/json --- {
+          connected: true,
+          email: vars.gmailStoredData.email default null,
+          connected_at: vars.gmailStoredData.connectedAt default null,
+          correlation_id: correlationId
+        }]" />
+      </when>
+      <otherwise>
+        <set-payload value="#[output application/json --- {connected: false, correlation_id: correlationId}]" />
+      </otherwise>
+    </choice>
+  </flow>
+
+  <!-- ═══════════════════════════════════════════════════════════════════
+       aria-gmail-oauth-disconnect-http  DELETE /api/v1/gmail/oauth/token?userId=
+       Removes the rep's token from Object Store (AC-057).
+       ═══════════════════════════════════════════════════════════════════ -->
+  <flow name="aria-gmail-oauth-disconnect-http">
+    <set-variable variableName="gmailUserId" value="#[attributes.queryParams.userId default '']" />
+    <os:contains key="#['gmail-token-' ++ vars.gmailUserId]" objectStore="ARIA_Gmail_Tokens" target="gmailTokenExists" />
+    <!-- Only remove if present — idempotent. -->
+    <choice>
+      <when expression="#[vars.gmailTokenExists]">
+        <os:remove key="#['gmail-token-' ++ vars.gmailUserId]" objectStore="ARIA_Gmail_Tokens" />
+      </when>
+    </choice>
+    <set-payload value="#[output application/json --- {disconnected: true, correlation_id: correlationId}]" />
+  </flow>
+
+</mule>

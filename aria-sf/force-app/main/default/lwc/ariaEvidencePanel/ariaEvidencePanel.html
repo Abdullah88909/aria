@@ -151,6 +151,36 @@
 
             </template>
 
+            <!-- AC-057: Gmail connection section — always visible so the rep can connect before drafting. -->
+            <div class="slds-box slds-m-top_medium">
+                <h3 class="slds-text-heading_small slds-m-bottom_small">Gmail</h3>
+                <!-- Not yet connected. -->
+                <template if:false={gmailConnected}>
+                    <p class="slds-text-body_small slds-text-color_weak slds-m-bottom_small">
+                        Connect your Gmail account so ARIA can send approved emails from your address.
+                    </p>
+                    <lightning-button
+                        label="Connect Gmail"
+                        variant="brand"
+                        disabled={gmailBusy}
+                        onclick={handleConnectGmail}>
+                    </lightning-button>
+                </template>
+                <!-- Connected. -->
+                <template if:true={gmailConnected}>
+                    <p class="slds-text-body_small">
+                        Connected as <strong>{gmailEmail}</strong>
+                    </p>
+                    <lightning-button
+                        label="Disconnect"
+                        variant="destructive-text"
+                        class="slds-m-top_small"
+                        disabled={gmailBusy}
+                        onclick={handleDisconnectGmail}>
+                    </lightning-button>
+                </template>
+            </div>
+
         </div>
     </lightning-card>
 

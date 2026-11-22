@@ -1,11 +1,15 @@
 import { LightningElement, api, wire, track } from 'lwc';
 import { refreshApex } from '@salesforce/apex';
 import { ShowToastEvent } from 'lightning/platformShowToastEvent';
+import USER_ID from '@salesforce/user/Id';
 import getLatestRecommendation from '@salesforce/apex/ARIAEvidencePanelController.getLatestRecommendation';
 import submitCorrection from '@salesforce/apex/ARIAEvidencePanelController.submitCorrection';
 import getLatestOutreach from '@salesforce/apex/ARIAEvidencePanelController.getLatestOutreach';
 import approveOutreach from '@salesforce/apex/ARIAEvidencePanelController.approveOutreach';
 import dispatchOutreach from '@salesforce/apex/ARIAEvidencePanelController.dispatchOutreach';
+import getGmailAuthUrl from '@salesforce/apex/ARIAEvidencePanelController.getGmailAuthUrl';
+import getGmailConnectionStatus from '@salesforce/apex/ARIAEvidencePanelController.getGmailConnectionStatus';
+import disconnectGmail from '@salesforce/apex/ARIAEvidencePanelController.disconnectGmail';
 
 const FIT_LABELS          = { strong: 'Strong', mid: 'Mid', weak: 'Weak', unknown: 'Unknown' };
 const TIMING_LABELS       = { hot: 'Hot', warm: 'Warm', none: 'None', unknown: 'Unknown' };
@@ -33,6 +37,10 @@ export default class AriaEvidencePanel extends LightningElement {
     @track outreachBusy    = false;
     @track confirmModalOpen = false;
 
+    // Gmail connection state (AC-057). null = not yet loaded; object after load.
+    @track gmailStatus = null;
+    @track gmailBusy   = false;
+
     _wiredResult;
     _outreachResult;
 
@@ -44,6 +52,23 @@ export default class AriaEvidencePanel extends LightningElement {
     @wire(getLatestOutreach, { accountId: '$recordId' })
     wiredOutreach(result) {
         this._outreachResult = result;
+    }
+
+    // Load Gmail status once after the component is inserted into the DOM.
+    connectedCallback() {
+        this._loadGmailStatus();
+    }
+
+    _loadGmailStatus() {
+        var self = this;
+        getGmailConnectionStatus({ userId: USER_ID })
+            .then(function(json) {
+                self.gmailStatus = JSON.parse(json);
+            })
+            .catch(function() {
+                // Non-fatal; the section will show "Connect Gmail" as a safe default.
+                self.gmailStatus = { connected: false };
+            });
     }
 
     get recommendation() {
@@ -250,6 +275,55 @@ export default class AriaEvidencePanel extends LightningElement {
             })
             .finally(function() {
                 self.outreachBusy = false;
+            });
+    }
+
+    // AC-057: Gmail connection getters.
+    get gmailConnected() {
+        return !!(this.gmailStatus && this.gmailStatus.connected);
+    }
+
+    get gmailEmail() {
+        return (this.gmailStatus && this.gmailStatus.email) || '';
+    }
+
+    // AC-053: open the Google consent flow in a small pop-up; poll for the token after it closes.
+    handleConnectGmail() {
+        var self = this;
+        this.gmailBusy = true;
+        getGmailAuthUrl({ userId: USER_ID })
+            .then(function(url) {
+                // 600×700 is enough for Google's consent page.
+                var popup = window.open(url, 'aria_gmail_oauth', 'width=600,height=700');
+                // Poll until the pop-up closes, then refresh the status.
+                var timer = setInterval(function() {
+                    if (!popup || popup.closed) {
+                        clearInterval(timer);
+                        self._loadGmailStatus();
+                        self.gmailBusy = false;
+                    }
+                }, 1000);
+            })
+            .catch(function() {
+                self._toast('error', 'Could not start Gmail connection. Please try again.');
+                self.gmailBusy = false;
+            });
+    }
+
+    // AC-057: remove the stored refresh token; revert the UI to "Connect Gmail".
+    handleDisconnectGmail() {
+        var self = this;
+        this.gmailBusy = true;
+        disconnectGmail({ userId: USER_ID })
+            .then(function() {
+                self.gmailStatus = { connected: false };
+                self._toast('success', 'Gmail disconnected.');
+            })
+            .catch(function() {
+                self._toast('error', 'Could not disconnect Gmail. Please try again.');
+            })
+            .finally(function() {
+                self.gmailBusy = false;
             });
     }
 

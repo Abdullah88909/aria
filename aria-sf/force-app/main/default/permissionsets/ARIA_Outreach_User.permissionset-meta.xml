@@ -4,7 +4,7 @@
     <hasActivationRequired>false</hasActivationRequired>
     <label>ARIA Outreach User</label>
 
-    <!-- ARIA_Outreach__c: full CRUD (rep creates via Mule, edits status, reads history) -->
+    <!-- ARIA_Outreach__c object: Create+Read+Edit (no Delete) -->
     <objectPermissions>
         <allowCreate>true</allowCreate>
         <allowDelete>false</allowDelete>
@@ -14,4 +14,102 @@
         <object>ARIA_Outreach__c</object>
         <viewAllRecords>false</viewAllRecords>
     </objectPermissions>
+
+    <!-- Field-level security: Read+Edit on every custom field (required since API v56) -->
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>ARIA_Outreach__c.Approval_Epoch__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>ARIA_Outreach__c.Approval_Hash__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>ARIA_Outreach__c.Approved_At__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>ARIA_Outreach__c.Approved_By__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>ARIA_Outreach__c.Correlation_Id__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>ARIA_Outreach__c.Delivered_At__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>ARIA_Outreach__c.Dispatching_At__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>ARIA_Outreach__c.Domain__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>ARIA_Outreach__c.Draft_Hash__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>ARIA_Outreach__c.Draft_Text__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>ARIA_Outreach__c.Epoch__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>ARIA_Outreach__c.Gmail_Draft_Id__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>ARIA_Outreach__c.Provider_Error__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>ARIA_Outreach__c.Provider_Message_Id__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>ARIA_Outreach__c.Recipient__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>ARIA_Outreach__c.Replied_At__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>ARIA_Outreach__c.Reply_Snippet__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>ARIA_Outreach__c.Subject__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>ARIA_Outreach__c.Thread_Id__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
 </PermissionSet>

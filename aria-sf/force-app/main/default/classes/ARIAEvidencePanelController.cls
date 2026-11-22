@@ -105,6 +105,52 @@ public with sharing class ARIAEvidencePanelController {
         throw new AuraHandledException('Dispatch failed (' + res.getStatusCode() + ').');
     }
 
+    // Returns the Google consent URL for the current rep (AC-053).
+    // The LWC opens the URL in a pop-up; Google redirects back to the Mule callback, which stores the refresh token.
+    @AuraEnabled
+    public static String getGmailAuthUrl(String userId) {
+        HttpRequest req = new HttpRequest();
+        // userId is encoded by the LWC before calling; pass it straight through.
+        req.setEndpoint('callout:ARIA_Mule/api/v1/gmail/oauth/start?userId=' + EncodingUtil.urlEncode(userId, 'UTF-8'));
+        req.setMethod('GET');
+        req.setTimeout(10000);
+        HttpResponse res = new Http().send(req);
+        if (res.getStatusCode() == 200) {
+            Map<String, Object> body = (Map<String, Object>) JSON.deserializeUntyped(res.getBody());
+            return (String) body.get('url');
+        }
+        throw new AuraHandledException('Could not get Gmail auth URL (' + res.getStatusCode() + ').');
+    }
+
+    // Returns the rep's Gmail connection status as a JSON string: {connected, email?} (AC-057).
+    // Not cacheable: the state changes after the OAuth pop-up completes.
+    @AuraEnabled(cacheable=false)
+    public static String getGmailConnectionStatus(String userId) {
+        HttpRequest req = new HttpRequest();
+        req.setEndpoint('callout:ARIA_Mule/api/v1/gmail/oauth/status?userId=' + EncodingUtil.urlEncode(userId, 'UTF-8'));
+        req.setMethod('GET');
+        req.setTimeout(10000);
+        HttpResponse res = new Http().send(req);
+        if (res.getStatusCode() == 200) {
+            return res.getBody();
+        }
+        throw new AuraHandledException('Could not get Gmail status (' + res.getStatusCode() + ').');
+    }
+
+    // Removes the rep's stored refresh token (AC-057). Idempotent.
+    @AuraEnabled
+    public static String disconnectGmail(String userId) {
+        HttpRequest req = new HttpRequest();
+        req.setEndpoint('callout:ARIA_Mule/api/v1/gmail/oauth/token?userId=' + EncodingUtil.urlEncode(userId, 'UTF-8'));
+        req.setMethod('DELETE');
+        req.setTimeout(10000);
+        HttpResponse res = new Http().send(req);
+        if (res.getStatusCode() == 200 || res.getStatusCode() == 204) {
+            return 'disconnected';
+        }
+        throw new AuraHandledException('Could not disconnect Gmail (' + res.getStatusCode() + ').');
+    }
+
     // Inserts a Correction and updates the Recommendation's Action in one transaction.
     // On any failure the savepoint rolls everything back (AC-039).
     @AuraEnabled
