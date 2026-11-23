@@ -206,4 +206,80 @@ public with sharing class ARIAEvidencePanelController {
             throw new AuraHandledException('Could not save correction. Please try again.');
         }
     }
+
+    // Directly overrides the recommended action without rerunning the decision model (AC-092).
+    // Writes a Correction record and updates Action__c + Route__c on the Recommendation.
+    // Rolls back both writes if either fails (AC-095).
+    @AuraEnabled
+    public static String overrideAction(
+        Id     recommendationId,
+        String newAction,
+        String reason
+    ) {
+        if (String.isBlank(reason)) {
+            throw new AuraHandledException('Reason is required.');
+        }
+
+        // Allowed values match the ARIAAction picklist.
+        Set<String> allowed = new Set<String>{ 'Contact', 'Research', 'Watch', 'Skip' };
+        if (!allowed.contains(newAction)) {
+            throw new AuraHandledException('Invalid action value.');
+        }
+
+        List<ARIA_Recommendation__c> recs = [
+            SELECT Id, Action__c, Relationship__c
+            FROM   ARIA_Recommendation__c
+            WHERE  Id = :recommendationId
+            FOR UPDATE
+        ];
+
+        if (recs.isEmpty()) {
+            throw new AuraHandledException('Recommendation not found.');
+        }
+
+        ARIA_Recommendation__c rec = recs[0];
+        String actionBefore = rec.Action__c;
+
+        // Recompute Route__c from the new action and the existing Relationship__c (AC-093, AC-094).
+        String newRoute = computeRoute(newAction, rec.Relationship__c);
+
+        Savepoint sp = Database.setSavepoint();
+        try {
+            insert new ARIA_Correction__c(
+                Recommendation__c          = recommendationId,
+                Corrected_Evidence_Item__c = null,
+                Reason__c                  = reason,
+                Corrected_By__c            = UserInfo.getUserId(),
+                Corrected_At__c            = DateTime.now(),
+                Action_Before__c           = actionBefore,
+                Action_After__c            = newAction
+            );
+
+            rec.Action__c = newAction;
+            rec.Route__c  = newRoute;
+            update rec;
+
+            return newAction;
+        } catch (Exception e) {
+            Database.rollback(sp);
+            throw new AuraHandledException('Could not save override. Please try again.');
+        }
+    }
+
+    // Maps (action, relationship) to a Route__c picklist value (mirrors recommendation-route.dwl).
+    private static String computeRoute(String action, String relationship) {
+        if (action == 'Research') {
+            return 'research_only';
+        }
+        if (action == 'Contact') {
+            if (relationship == 'open_opportunity' || relationship == 'customer' || relationship == 'owned_and_active') {
+                return 'warm_intro';
+            }
+            if (relationship == 'contact_opted_out') {
+                return 'none';
+            }
+            return 'cold_outreach';
+        }
+        return 'none';
+    }
 }
