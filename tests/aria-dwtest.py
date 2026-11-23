@@ -1696,6 +1696,12 @@ rec_disq_flip = rec(
     evidenceAgainst=[{'type': 'disqualifier_hit', 'signal': 'news_mentions', 'detail': 'layoffs'}]
 )
 check('AC-022: disqualifiers_cleared flip appears in whatWouldChange', 'disqualifiers_cleared' in rec_disq_flip['What_Would_Change__c'])
+# Disqualifier_Hit__c and Buying_Authority_Unclear__c written to record for Apex to read back
+check('AC-022: Disqualifier_Hit__c true when disqualifier_hit evidence present', rec_disq['Disqualifier_Hit__c'] == True)
+check('AC-022: Disqualifier_Hit__c false when no evidence', rec_clear['Disqualifier_Hit__c'] == False)
+check('AC-016: Buying_Authority_Unclear__c true for entity_ambiguity', rec_entity['Buying_Authority_Unclear__c'] == True)
+check('AC-018: Buying_Authority_Unclear__c true for franchise_authority', rec_franchise['Buying_Authority_Unclear__c'] == True)
+check('AC-081: Buying_Authority_Unclear__c false when no evidence', rec_clear['Buying_Authority_Unclear__c'] == False)
 
 # AC-080: recommendation-route — derive Route__c from Action + Relationship
 def route(action, relationship):

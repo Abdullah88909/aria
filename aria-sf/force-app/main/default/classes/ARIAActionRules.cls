@@ -50,16 +50,21 @@ public with sharing class ARIAActionRules {
         ARIA_Recommendation__c rec,
         String overrideVerificationStatus
     ) {
-        // A failed timing evidence item means buying authority is unclear → Research
-        Boolean timingEvidenceFailed = (overrideVerificationStatus == 'failed');
+        // Disqualifier_Hit__c is written by Mule's signal-disqualifier-check; a correction
+        // cannot clear a disqualifier — only a fresh Mule run with new signal data can do that.
+        Boolean disqHit = (rec.Disqualifier_Hit__c == true);
+
+        // A failed timing/franchise evidence item means buying authority is unclear → Research.
+        // Buying_Authority_Unclear__c from Mule also floors the action to Research.
+        Boolean buyingUnclear = (overrideVerificationStatus == 'failed') || (rec.Buying_Authority_Unclear__c == true);
 
         return computeAction(
             rec.Fit__c,
             rec.Timing__c,
             rec.Evidence_Coverage__c,
             rec.Relationship__c,
-            false,
-            timingEvidenceFailed
+            disqHit,
+            buyingUnclear
         );
     }
 }

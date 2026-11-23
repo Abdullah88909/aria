@@ -26,6 +26,7 @@ public with sharing class ARIAEvidencePanelController {
             SELECT Id, Account__c, Run_At__c,
                    Fit__c, Timing__c, Evidence_Coverage__c, Relationship__c,
                    Action__c, Route__c, What_Would_Change__c,
+                   Disqualifier_Hit__c, Buying_Authority_Unclear__c,
                    (SELECT Id, Item_Type__c, Entity__c, Event_Date__c, Publication_Date__c,
                            Source_URL__c, Passage__c, Extraction_Method__c,
                            Verification_Status__c, Supplied_By__c
@@ -170,7 +171,8 @@ public with sharing class ARIAEvidencePanelController {
         // Lock the Recommendation row for update to prevent concurrent correction races
         List<ARIA_Recommendation__c> recs = [
             SELECT Id, Fit__c, Timing__c, Evidence_Coverage__c,
-                   Relationship__c, Action__c
+                   Relationship__c, Action__c,
+                   Disqualifier_Hit__c, Buying_Authority_Unclear__c
             FROM   ARIA_Recommendation__c
             WHERE  Id = :recommendationId
             FOR UPDATE
@@ -289,18 +291,14 @@ public with sharing class ARIAEvidencePanelController {
     public static List<ARIA_Recommendation__c> getRepQueue(Id userId) {
         // Latest recommendation per Account for accounts owned by the running user.
         // ORDER BY action priority: Contact=1, Research=2, Watch=3, Skip=4.
+        // CASE WHEN is not supported in Apex SOQL ORDER BY; sort by priority in Apex after query.
         List<ARIA_Recommendation__c> allRecs = [
             SELECT Id, Account__c, Account__r.Name,
                    Action__c, Route__c, What_Would_Change__c, Run_At__c
             FROM   ARIA_Recommendation__c
             WHERE  Account__r.OwnerId = :userId
             WITH   USER_MODE
-            ORDER BY
-                CASE WHEN Action__c = 'Contact'  THEN 1
-                     WHEN Action__c = 'Research' THEN 2
-                     WHEN Action__c = 'Watch'    THEN 3
-                     ELSE 4 END ASC,
-                Run_At__c DESC NULLS LAST
+            ORDER BY Run_At__c DESC NULLS LAST
             LIMIT  50
         ];
         // Keep only the latest recommendation per Account, then cap at 5.

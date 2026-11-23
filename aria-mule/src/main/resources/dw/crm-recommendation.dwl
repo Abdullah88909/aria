@@ -35,7 +35,10 @@ var rel          = vars.crmRelationship default {"type": "none"}
 var relationship = (rel."type" default "none") as String
 
 // --- Evidence-against items from signal-event-check and signal-disqualifier-check ---
-var evidenceAgainst = if (vars.briefEvidenceAgainst is Array) vars.briefEvidenceAgainst else []
+var evidenceAgainst   = if (vars.briefEvidenceAgainst is Array) vars.briefEvidenceAgainst else []
+// Pre-computed flags stored on the record so Apex recomputeAfterCorrection can read them back.
+var disqualifierHit   = not isEmpty(evidenceAgainst filter ((e) -> e."type" == "disqualifier_hit"))
+var buyingUnclear     = not isEmpty(evidenceAgainst filter ((e) -> ["entity_ambiguity", "franchise_authority"] contains e."type"))
 
 // --- Action decision (mirrors decision-action.dwl; hand_to_owner maps to Contact) ---
 // ea is explicit so flips can pass a modified copy (e.g. [] to simulate cleared disqualifiers).
@@ -92,7 +95,9 @@ var runAt = now() as String {format: "yyyy-MM-dd'T'HH:mm:ss.SSSXXX"}
   Relationship__c:      relationship,
   Action__c:            sfAction,
   Route__c:             route,
-  What_Would_Change__c: whatWouldChange,
-  Run_At__c:            runAt,
-  Run_Id__c:            correlationId
+  What_Would_Change__c:      whatWouldChange,
+  Disqualifier_Hit__c:       disqualifierHit,
+  Buying_Authority_Unclear__c: buyingUnclear,
+  Run_At__c:                 runAt,
+  Run_Id__c:                 correlationId
 }

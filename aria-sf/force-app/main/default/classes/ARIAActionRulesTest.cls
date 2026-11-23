@@ -85,6 +85,37 @@ private class ARIAActionRulesTest {
             'Rule 6: all unknown');
     }
 
+    // recomputeAfterCorrection: disqualifier on record blocks correction from clearing Skip
+    @IsTest
+    static void testRecomputeRespectsStoredDisqualifier() {
+        ARIA_Recommendation__c rec = new ARIA_Recommendation__c(
+            Fit__c               = 'strong',
+            Timing__c            = 'hot',
+            Evidence_Coverage__c = 'sufficient',
+            Relationship__c      = 'none',
+            Disqualifier_Hit__c  = true,
+            Buying_Authority_Unclear__c = false
+        );
+        // Even with a 'verified' override (rep trying to clear the correction), disqualifier wins
+        String action = ARIAActionRules.recomputeAfterCorrection(rec, 'verified');
+        System.assertEquals('Skip', action, 'Disqualifier_Hit__c on record locks action to Skip');
+    }
+
+    // recomputeAfterCorrection: buying_authority_unclear on record floors action to Research
+    @IsTest
+    static void testRecomputeRespectsStoredBuyingUnclear() {
+        ARIA_Recommendation__c rec = new ARIA_Recommendation__c(
+            Fit__c               = 'strong',
+            Timing__c            = 'hot',
+            Evidence_Coverage__c = 'sufficient',
+            Relationship__c      = 'none',
+            Disqualifier_Hit__c  = false,
+            Buying_Authority_Unclear__c = true
+        );
+        String action = ARIAActionRules.recomputeAfterCorrection(rec, 'verified');
+        System.assertEquals('Research', action, 'Buying_Authority_Unclear__c floors action to Research');
+    }
+
     // Rule 1 takes precedence over rule 4 (earlier rules win)
     @IsTest
     static void testRuleOrdering() {

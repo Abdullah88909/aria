@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Buying_Authority_Unclear__c</fullName>
+    <defaultValue>false</defaultValue>
+    <description>ARIA Recommendation field — true when entity_ambiguity or franchise_authority evidence was found; floors the action to Research regardless of corrections.</description>
+    <externalId>false</externalId>
+    <label>Buying Authority Unclear</label>
+    <required>false</required>
+    <trackTrending>false</trackTrending>
+    <type>Checkbox</type>
+</CustomField>

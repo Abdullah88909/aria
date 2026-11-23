@@ -11,6 +11,16 @@
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
+        <editable>false</editable>
+        <field>ARIA_Recommendation__c.Buying_Authority_Unclear__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>ARIA_Recommendation__c.Disqualifier_Hit__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
         <editable>true</editable>
         <field>ARIA_Recommendation__c.Evidence_Coverage__c</field>
         <readable>true</readable>
