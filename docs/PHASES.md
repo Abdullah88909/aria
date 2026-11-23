@@ -11,8 +11,9 @@ Abdullah approves acceptance criteria and merges every PR. No loop does either.
 | 1 | Discovery and decisions (no product code) | Merged | `docs/phase-1-discovery` | #5, #13 |
 | 2 | Decision model and trust fixes | Merged | `docs/phase-2-decision-model` | #7, #8, #9, #10, #11 |
 | 3 | Salesforce-native layer | Merged | `feat/phase-3-salesforce` | #12, #14 |
+| 3b | Route field + Monday queue (Phase 3 gaps) | In Review | `feat/phase-3b-route-and-queue` | (PR pending) |
 | 4 | Outreach lifecycle | Merged | `feat/phase-4-outreach` | #15, #16, #17, #18, #19, #20 |
-| 5 | Inbound and crossover | Not started | — | — |
+| 5 | Inbound and crossover | In Review | `feat/phase-5-inbound` | (PR pending) |
 | 6 | AI judgment and evaluation | Not started | — | — |
 | 7 | Agentforce, observability, reporting | Not started | — | — |
 | 8 | Demo and story | Not started | — | — |
