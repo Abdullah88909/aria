@@ -8,10 +8,10 @@ Abdullah approves acceptance criteria and merges every PR. No loop does either.
 | Phase | Name | Status | Branch | PR |
 |---|---|---|---|---|
 | 0 | Workspace and harness | Merged | `chore/harness` | #1 |
-| 1 | Discovery and decisions (no product code) | Not started | `docs/phase-1-discovery` | — |
-| 2 | Decision model and trust fixes | Merged | `docs/phase-2-decision-model` | #7, #8, #9 |
-| 3 | Salesforce-native layer | Not started | — | — |
-| 4 | Outreach lifecycle | Not started | — | — |
+| 1 | Discovery and decisions (no product code) | Merged | `docs/phase-1-discovery` | #5, #13 |
+| 2 | Decision model and trust fixes | Merged | `docs/phase-2-decision-model` | #7, #8, #9, #10, #11 |
+| 3 | Salesforce-native layer | Merged | `feat/phase-3-salesforce` | #12, #14 |
+| 4 | Outreach lifecycle | Merged | `feat/phase-4-outreach` | #15, #16, #17, #18, #19, #20 |
 | 5 | Inbound and crossover | Not started | — | — |
 | 6 | AI judgment and evaluation | Not started | — | — |
 | 7 | Agentforce, observability, reporting | Not started | — | — |
@@ -85,7 +85,8 @@ Exit: double-click Approve sends one email. Provider accepted but CRM write fail
 
 **Phase 5 — Inbound and crossover.** Branch `feat/phase-5-inbound`.
 Goal: demo-request intake, confident vs ambiguous match, hold on a pending cold draft, correct timeline order (A8).
-Exit: race tests pass for request-before-send and request-after-send.
+Addition (Abdullah, 2026-11-22): when a rep likes a discovered company, ARIA should be able to create a Salesforce Account for it. A new Mule endpoint (POST /api/v1/account/create) writes the company name, website, and Clay firmographics to the org. Needs /aria-spec before build — run it at the start of Phase 5.
+Exit: race tests pass for request-before-send and request-after-send. "Save to Salesforce" creates an Account record from a discover result.
 
 **Phase 6 — AI judgment and evaluation.** Branch `feat/phase-6-eval`.
 Goal: split research, analysis, verification and drafting. Run 30–50 seller cases, comparing rules, AI, and AI plus verifier. Buying-group map and reply-to-next-step (item 8). Deep research mode with source packs (item 7).
