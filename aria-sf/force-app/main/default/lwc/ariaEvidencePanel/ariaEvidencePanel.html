@@ -33,6 +33,52 @@
                     </span>
                 </div>
 
+                <!-- AC-088: action picker — four buttons; active action is brand, others neutral -->
+                <div class="slds-m-bottom_medium">
+                    <p class="slds-text-body_small slds-text-color_weak slds-m-bottom_x-small">
+                        Override action:
+                    </p>
+                    <template for:each={actionOptions} for:item="opt">
+                        <lightning-button
+                            key={opt.value}
+                            label={opt.label}
+                            variant={opt.variant}
+                            class="slds-m-right_x-small"
+                            data-action={opt.value}
+                            disabled={actionFormBusy}
+                            onclick={handleActionPick}>
+                        </lightning-button>
+                    </template>
+                </div>
+
+                <!-- AC-090: reason form shown after picking a different action -->
+                <template if:true={actionFormOpen}>
+                    <div class="slds-box slds-m-bottom_medium">
+                        <h4 class="slds-text-heading_small slds-m-bottom_small">
+                            Override action: {pendingActionLabel}
+                        </h4>
+                        <lightning-textarea
+                            label="Reason (required)"
+                            value={actionOverrideReason}
+                            onchange={handleOverrideReasonChange}>
+                        </lightning-textarea>
+                        <div class="slds-m-top_small">
+                            <lightning-button
+                                label="Save"
+                                variant="brand"
+                                disabled={actionFormBusy}
+                                onclick={handleOverrideSave}>
+                            </lightning-button>
+                            <lightning-button
+                                label="Cancel"
+                                class="slds-m-left_small"
+                                disabled={actionFormBusy}
+                                onclick={handleOverrideCancel}>
+                            </lightning-button>
+                        </div>
+                    </div>
+                </template>
+
                 <!-- AC-035: evidence items -->
                 <h3 class="slds-text-heading_small slds-m-top_medium slds-m-bottom_x-small">
                     Evidence

@@ -1501,8 +1501,9 @@ check('AC-068: missing received_at -> ok=false', ie({'sender_email': 'john@examp
 check('AC-068: non-JSON body -> ok=false', ie('oops', ext='txt').get('ok') is False)
 
 # AC-069: inbound-match-result — confident vs ambiguous account match
+# vars.inboundExtract.domain mirrors the live inbound.xml flow variable (bug fix: was inboundDomain).
 def imr(domain, matches):
-    return run('inbound-match-result.dwl', {}, {'inboundDomain': domain, 'accountMatches': matches})
+    return run('inbound-match-result.dwl', {}, {'inboundExtract': {'domain': domain, 'ok': True}, 'accountMatches': matches})
 # Exactly 1 exact match → confident.
 imr_conf = imr('harborandpine.com', [{'Id': '001aa', 'Name': 'Harbor & Pine', 'Website': 'https://www.harborandpine.com/about'}])
 check('AC-069: 1 exact match -> confident', imr_conf.get('match') == 'confident' and imr_conf.get('account_id') == '001aa')
