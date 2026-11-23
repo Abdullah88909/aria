@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- pipeline-analysis-ai.xml: AC-096 (AI analysis path) — single model call for structured account analysis.
+     Receives a research_pack, makes one non-tool model call, parses the structured JSON response.
+     Does NOT call research, verification, or draft sub-flows.
+     Input:  payload = research_pack (output of pipeline-assemble-pack.dwl or pipeline-research.xml)
+     Output: vars.pipelineAnalysis = {readings, action, reason, what_would_change, provider, model_used} -->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core
+        http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http
+        http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/ee/core
+        http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+  <!-- aria-pipeline-analysis-ai: one model call that returns a structured analysis decision. -->
+  <flow name="aria-pipeline-analysis-ai">
+    <!-- Breadcrumb. -->
+    <set-variable variableName="step" value="pipeline_analysis_ai_start" />
+    <!-- Build the model request from the research_pack in payload. -->
+    <ee:transform>
+      <ee:message>
+        <ee:set-payload resource="dw/pipeline-analysis-ai-request.dwl" />
+      </ee:message>
+    </ee:transform>
+    <!-- Call the Vercel AI Gateway (no tools, single-turn). -->
+    <set-variable variableName="step" value="pipeline_analysis_ai_call" />
+    <http:request method="POST"
+                  config-ref="ARIA_Vercel_Gateway"
+                  path="/v1/messages"
+                  responseTimeout="30000">
+      <http:headers>#[{'x-api-key': p('ai.gateway.apiKey'), 'anthropic-version': '2023-06-01'}]</http:headers>
+      <http:response-validator>
+        <!-- Do not throw on 4xx/5xx; read status ourselves. -->
+        <http:success-status-code-validator values="1..599" />
+      </http:response-validator>
+    </http:request>
+    <!-- Store response status for error handling. -->
+    <set-variable variableName="pipelineAiStatus" value="#[attributes.statusCode]" />
+    <set-variable variableName="step" value="pipeline_analysis_ai_parse" />
+    <!-- Parse the response body into the analysis output shape. -->
+    <ee:transform>
+      <ee:message>
+        <!-- The payload is the raw Anthropic API response body. -->
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+payload]]></ee:set-payload>
+      </ee:message>
+      <ee:variables>
+        <!-- vars.pipelineAnalysis = validated, normalised analysis output. -->
+        <ee:set-variable variableName="pipelineAnalysis" resource="dw/pipeline-analysis-ai-response.dwl" />
+      </ee:variables>
+    </ee:transform>
+  </flow>
+
+</mule>

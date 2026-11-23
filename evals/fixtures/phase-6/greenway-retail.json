@@ -1,0 +1,32 @@
+{
+  "account": {"name": "Greenway Retail Group", "domain": "greenwayretail.com", "country": "United States"},
+  "icp_result": {"tier": "B", "data_coverage": 50, "missing_data": ["store_count", "country"]},
+  "signals_result": {
+    "signals": [
+      {
+        "signal": "news_mentions",
+        "status": "detected",
+        "evidence": "Greenway Retail announces expansion into new markets",
+        "quote": "",
+        "age_days": 20,
+        "pageKind": "news"
+      }
+    ],
+    "summary": {"total_strength": 2, "detected_count": 1, "top_signals": ["news_mentions"]},
+    "status": "ran"
+  },
+  "relationship": {"type": "none", "owner": null},
+  "evidence_against": [
+    {"type": "entity_ambiguity", "detail": "company name matches both a 14-store US chain and a UK holding company in a different sector"}
+  ],
+  "source_passages": [
+    {
+      "url": "https://news.example.com/greenway-expansion",
+      "title": "Greenway Retail announces expansion into new markets",
+      "snippet": "Greenway Retail announces expansion into new markets",
+      "age_days": 20
+    }
+  ],
+  "tools_used": ["icp_score", "buying_signals", "web_search"],
+  "usage": {"input_tokens": 390, "output_tokens": 180}
+}

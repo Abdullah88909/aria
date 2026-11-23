@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AC-097: pipeline-research sub-flow independently callable; must not invoke analysis/verification/draft. -->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core
+        http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit
+        http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools
+        http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+        http://www.mulesoft.org/schema/mule/ee/core
+        http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+  <munit:config name="PipelineResearchTest" />
+
+  <!-- AC-097: research sub-flow returns a research_pack; vars.pipelineAnalysis is NOT set. -->
+  <munit:test name="pipeline-research-returns-pack-no-analysis" description="AC-097">
+
+    <!-- Seed account name. -->
+    <munit:behavior>
+      <set-variable variableName="pipelineAccountName" value="Harbor and Pine" />
+
+      <!-- Mock icp_score: return a minimal icp_result object. -->
+      <munit-tools:mock-when processor="flow-ref" doc:name="Mock icp_score">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="name" whereValue="aria-tool-icp-score" />
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:payload value='#[{
+            "domain": "harborandpine.com",
+            "company": "Harbor and Pine",
+            "tier": "B",
+            "data_coverage": 72,
+            "scores": {"firmographic": 70, "intent": 55, "fit_composite": 62},
+            "status": "scored"
+          }]' mediaType="application/java" />
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+
+      <!-- Mock buying_signals: return a minimal signals_result object. -->
+      <munit-tools:mock-when processor="flow-ref" doc:name="Mock buying_signals">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="name" whereValue="aria-tool-buying-signals" />
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:payload value='#[{
+            "status": "checked",
+            "signals": [],
+            "summary": {"total_strength": 0, "detected_count": 0}
+          }]' mediaType="application/java" />
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+
+    <!-- Execute. -->
+    <munit:execution>
+      <flow-ref name="aria-pipeline-research" />
+    </munit:execution>
+
+    <!-- Assert research_pack shape. -->
+    <munit:validation>
+      <!-- payload must be an Object (the research_pack). -->
+      <munit-tools:assert-that
+        expression="#[payload is Object]"
+        is="#[MunitTools::equalTo(true)]"
+        message="payload must be a research_pack Object" />
+
+      <!-- account key present. -->
+      <munit-tools:assert-that
+        expression="#[payload.account is Object]"
+        is="#[MunitTools::equalTo(true)]"
+        message="research_pack must have account object" />
+
+      <!-- icp_result key present. -->
+      <munit-tools:assert-that
+        expression="#[payload.icp_result is Object]"
+        is="#[MunitTools::equalTo(true)]"
+        message="research_pack must have icp_result" />
+
+      <!-- signals_result key present. -->
+      <munit-tools:assert-that
+        expression="#[payload.signals_result is Object]"
+        is="#[MunitTools::equalTo(true)]"
+        message="research_pack must have signals_result" />
+
+      <!-- source_passages key present (may be empty array). -->
+      <munit-tools:assert-that
+        expression="#[payload.source_passages is Array]"
+        is="#[MunitTools::equalTo(true)]"
+        message="research_pack must have source_passages array" />
+
+      <!-- vars.pipelineAnalysis must NOT be set (research does not call analysis). -->
+      <munit-tools:assert-that
+        expression="#[vars.pipelineAnalysis == null]"
+        is="#[MunitTools::equalTo(true)]"
+        message="AC-097: pipeline-research must not set vars.pipelineAnalysis" />
+    </munit:validation>
+
+  </munit:test>
+
+</mule>

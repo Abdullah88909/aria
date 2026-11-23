@@ -1,0 +1,32 @@
+{
+  "account": {"name": "Harbor & Pine Outfitters", "domain": "harborandpine.com", "country": "United States"},
+  "icp_result": {"tier": "A", "data_coverage": 80, "missing_data": []},
+  "signals_result": {
+    "signals": [
+      {
+        "signal": "news_mentions",
+        "status": "detected",
+        "evidence": "Harbor Pine expanding with franchisee-owned locations in the midwest region",
+        "quote": "",
+        "age_days": 10,
+        "pageKind": "news"
+      }
+    ],
+    "summary": {"total_strength": 7, "detected_count": 2, "top_signals": ["news_mentions", "hiring_surge"]},
+    "status": "ran"
+  },
+  "relationship": {"type": "none", "owner": null},
+  "evidence_against": [
+    {"type": "franchise_authority", "signal": "news_mentions", "detail": "franchise keyword: franchisee-owned"}
+  ],
+  "source_passages": [
+    {
+      "url": "https://news.example.com/harbor-pine-midwest",
+      "title": "Harbor Pine expanding with franchisee-owned locations in the midwest region",
+      "snippet": "Harbor Pine expanding with franchisee-owned locations in the midwest region",
+      "age_days": 10
+    }
+  ],
+  "tools_used": ["icp_score", "buying_signals", "web_search"],
+  "usage": {"input_tokens": 480, "output_tokens": 240}
+}

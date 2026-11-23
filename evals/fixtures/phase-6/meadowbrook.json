@@ -1,0 +1,30 @@
+{
+  "account": {"name": "Meadowbrook Home Goods", "domain": "meadowbrookhome.com", "country": "United States"},
+  "icp_result": {"tier": "A", "data_coverage": 90, "missing_data": []},
+  "signals_result": {
+    "signals": [
+      {
+        "signal": "news_mentions",
+        "status": "detected",
+        "evidence": "Meadowbrook Home Goods opens second distribution centre in the Pacific Northwest",
+        "quote": "",
+        "age_days": 15,
+        "pageKind": "news"
+      }
+    ],
+    "summary": {"total_strength": 6, "detected_count": 2, "top_signals": ["news_mentions", "funding"]},
+    "status": "ran"
+  },
+  "relationship": {"type": "owned_and_active", "owner": "Sarah Chen"},
+  "evidence_against": [],
+  "source_passages": [
+    {
+      "url": "https://news.example.com/meadowbrook-dc",
+      "title": "Meadowbrook Home Goods opens second distribution centre",
+      "snippet": "Meadowbrook Home Goods opens second distribution centre in the Pacific Northwest",
+      "age_days": 15
+    }
+  ],
+  "tools_used": ["icp_score", "buying_signals", "web_search"],
+  "usage": {"input_tokens": 510, "output_tokens": 260}
+}

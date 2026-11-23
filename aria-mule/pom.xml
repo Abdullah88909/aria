@@ -155,10 +155,50 @@
                     </cloudhub2Deployment>
                 </configuration>
             </plugin>
+            <!-- MUnit plugin: runs src/test/munit/*.xml test suites during the test phase. -->
+            <!-- mvn package skips tests by default; use mvn test to run MUnit. -->
+            <plugin>
+                <groupId>com.mulesoft.munit.tools</groupId>
+                <artifactId>munit-maven-plugin</artifactId>
+                <version>3.1.0</version>
+                <executions>
+                    <execution>
+                        <id>test</id>
+                        <phase>test</phase>
+                        <goals>
+                            <goal>test</goal>
+                        </goals>
+                    </execution>
+                </executions>
+                <configuration>
+                    <!-- Do not fail the build when no tests are found (safe while the suite is being built). -->
+                    <failIfNoTests>false</failIfNoTests>
+                    <!-- Coverage reporting is optional for now. -->
+                    <coverage>
+                        <runCoverage>false</runCoverage>
+                    </coverage>
+                </configuration>
+            </plugin>
         </plugins>
     </build>
     <!-- Libraries the app needs. -->
     <dependencies>
+        <!-- MUnit runner: required by the MUnit Maven plugin to execute tests. -->
+        <dependency>
+            <groupId>com.mulesoft.munit</groupId>
+            <artifactId>munit-runner</artifactId>
+            <version>3.1.0</version>
+            <classifier>mule-plugin</classifier>
+            <scope>test</scope>
+        </dependency>
+        <!-- MUnit tools: mock-when, assert-that and other test matchers. -->
+        <dependency>
+            <groupId>com.mulesoft.munit</groupId>
+            <artifactId>munit-tools</artifactId>
+            <version>3.1.0</version>
+            <classifier>mule-plugin</classifier>
+            <scope>test</scope>
+        </dependency>
         <!-- The HTTP connector lets the app receive web requests and call Vercel AI Gateway. -->
         <dependency>
             <!-- Publisher of the HTTP connector. -->
