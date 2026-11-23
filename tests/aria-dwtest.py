@@ -1477,6 +1477,115 @@ check('AC-060: account-create-validate: explicit null score and tier -> ok', acv
 # Sub-domain is valid.
 check('AC-060: account-create-validate: sub-domain ok', acv({'domain': 'shop.example.co.uk', 'company': 'Example'}).get('ok') is True)
 
+# AC-068: inbound-extract — domain extraction from sender email
+ie = lambda body, ext='json': run('inbound-extract.dwl', body, {}, ext=ext)
+# Valid email: upper-case address tidied to lower-case domain.
+ie_ok = ie({'sender_email': 'John.Smith@HarborAndPine.com', 'message': 'Hi', 'received_at': '2026-11-23T10:00:00Z'})
+check('AC-068: valid email -> ok=true, domain lower-cased', ie_ok.get('ok') is True and ie_ok.get('domain') == 'harborandpine.com')
+check('AC-068: sender_email and received_at passed through', ie_ok.get('sender_email') == 'John.Smith@HarborAndPine.com' and ie_ok.get('received_at') == '2026-11-23T10:00:00Z')
+check('AC-068: message passed through', ie_ok.get('message') == 'Hi')
+# Subdomain preserved.
+ie_sub = ie({'sender_email': 'john@mail.harborandpine.com', 'received_at': '2026-11-23T10:00:00Z'})
+check('AC-068: subdomain preserved', ie_sub.get('ok') is True and ie_sub.get('domain') == 'mail.harborandpine.com')
+# Missing @.
+check('AC-068: no @ -> ok=false', ie({'sender_email': 'notanemail', 'received_at': '2026-11-23T10:00:00Z'}).get('ok') is False)
+# Blank local part (@example.com).
+check('AC-068: blank local part -> ok=false', ie({'sender_email': '@example.com', 'received_at': '2026-11-23T10:00:00Z'}).get('ok') is False)
+# Blank domain part (john@).
+check('AC-068: blank domain part -> ok=false', ie({'sender_email': 'john@', 'received_at': '2026-11-23T10:00:00Z'}).get('ok') is False)
+# Missing sender_email.
+check('AC-068: missing sender_email -> ok=false', ie({'received_at': '2026-11-23T10:00:00Z'}).get('ok') is False)
+# Missing received_at.
+check('AC-068: missing received_at -> ok=false', ie({'sender_email': 'john@example.com'}).get('ok') is False)
+# Non-JSON body.
+check('AC-068: non-JSON body -> ok=false', ie('oops', ext='txt').get('ok') is False)
+
+# AC-069: inbound-match-result — confident vs ambiguous account match
+def imr(domain, matches):
+    return run('inbound-match-result.dwl', {}, {'inboundDomain': domain, 'accountMatches': matches})
+# Exactly 1 exact match → confident.
+imr_conf = imr('harborandpine.com', [{'Id': '001aa', 'Name': 'Harbor & Pine', 'Website': 'https://www.harborandpine.com/about'}])
+check('AC-069: 1 exact match -> confident', imr_conf.get('match') == 'confident' and imr_conf.get('account_id') == '001aa')
+check('AC-069: account_name set', imr_conf.get('account_name') == 'Harbor & Pine')
+# 0 exact matches → ambiguous no_account.
+imr_none = imr('harborandpine.com', [])
+check('AC-069: 0 matches -> ambiguous no_account', imr_none.get('match') == 'ambiguous' and imr_none.get('reason') == 'no_account')
+# 2 exact matches → ambiguous multiple_accounts.
+imr_multi = imr('stripe.com', [{'Id': '001x', 'Name': 'Stripe A', 'Website': 'stripe.com'}, {'Id': '001y', 'Name': 'Stripe B', 'Website': 'https://stripe.com'}])
+check('AC-069: 2 exact matches -> ambiguous multiple_accounts', imr_multi.get('match') == 'ambiguous' and imr_multi.get('reason') == 'multiple_accounts' and imr_multi.get('count') == 2)
+# LIKE hit but no exact match → ambiguous.
+imr_sub = imr('stripe.com', [{'Id': '001z', 'Name': 'Not Stripe', 'Website': 'notstripe.com'}])
+check('AC-069: LIKE hit without exact match -> ambiguous no_account', imr_sub.get('match') == 'ambiguous' and imr_sub.get('reason') == 'no_account')
+
+# AC-070–073: inbound-hold-check — race path classification
+def ihc(records):
+    return run('inbound-hold-check.dwl', {}, {'outreachRecords': records})
+# AC-070: Draft → hold.
+ihc_draft = ihc([{'Id': 'o1', 'Status__c': 'Draft'}])
+check('AC-070: Draft -> action=hold, in records_to_hold', ihc_draft['action'] == 'hold' and ihc_draft['records_to_hold'][0]['id'] == 'o1' and ihc_draft['records_after_send'] == [])
+# AC-071: Approved → hold.
+ihc_appr = ihc([{'Id': 'o2', 'Status__c': 'Approved'}])
+check('AC-071: Approved -> action=hold', ihc_appr['action'] == 'hold' and ihc_appr['records_to_hold'][0]['status'] == 'Approved')
+# AC-071: Draft + Approved both held.
+ihc_both = ihc([{'Id': 'o1', 'Status__c': 'Draft'}, {'Id': 'o2', 'Status__c': 'Approved'}])
+check('AC-071: Draft+Approved -> both in records_to_hold', ihc_both['action'] == 'hold' and len(ihc_both['records_to_hold']) == 2)
+# AC-072: Dispatching → inbound_after_outbound.
+ihc_disp = ihc([{'Id': 'o3', 'Status__c': 'Dispatching'}])
+check('AC-072: Dispatching -> inbound_after_outbound', ihc_disp['action'] == 'inbound_after_outbound' and ihc_disp['records_after_send'][0]['id'] == 'o3' and ihc_disp['records_to_hold'] == [])
+# AC-072: Delivered → inbound_after_outbound.
+ihc_deliv = ihc([{'Id': 'o4', 'Status__c': 'Delivered'}])
+check('AC-072: Delivered -> inbound_after_outbound', ihc_deliv['action'] == 'inbound_after_outbound')
+# AC-072: Claimed → inbound_after_outbound (in-flight, concurrent-write race avoided).
+ihc_claimed = ihc([{'Id': 'o5', 'Status__c': 'Claimed'}])
+check('AC-072: Claimed -> inbound_after_outbound', ihc_claimed['action'] == 'inbound_after_outbound')
+# AC-072: mixed Draft + Delivered → hold wins, each in correct list.
+ihc_mix = ihc([{'Id': 'o1', 'Status__c': 'Draft'}, {'Id': 'o4', 'Status__c': 'Delivered'}])
+check('AC-072: Draft+Delivered -> action=hold, Draft in to_hold, Delivered in after_send', ihc_mix['action'] == 'hold' and ihc_mix['records_to_hold'][0]['id'] == 'o1' and ihc_mix['records_after_send'][0]['id'] == 'o4')
+# AC-073: Voided → none.
+ihc_void = ihc([{'Id': 'o6', 'Status__c': 'Voided'}])
+check('AC-073: Voided -> action=none', ihc_void['action'] == 'none' and ihc_void['records_to_hold'] == [] and ihc_void['records_after_send'] == [])
+# AC-073: Replied → none.
+check('AC-073: Replied -> action=none', ihc([{'Id': 'o7', 'Status__c': 'Replied'}])['action'] == 'none')
+# AC-073: Failed → none.
+check('AC-073: Failed -> action=none', ihc([{'Id': 'o8', 'Status__c': 'Failed'}])['action'] == 'none')
+# AC-073: empty list → none.
+check('AC-073: empty list -> action=none', ihc([])['action'] == 'none')
+
+# AC-077: inbound-hold-response — HTTP 200 body builder
+def ihr(match_result, hold_check, save_result):
+    return run('inbound-hold-response.dwl', {}, {
+        'inboundMatchResult': match_result,
+        'inboundHoldCheck': hold_check,
+        'inboundSave': save_result,
+    })
+
+# Confident match, hold action, two records held, inbound created.
+ihr_hold = ihr(
+    {'match': 'confident', 'account_id': '001aa'},
+    {'action': 'hold', 'records_to_hold': [{'id': 'o1', 'status': 'Draft'}, {'id': 'o2', 'status': 'Approved'}], 'records_after_send': []},
+    {'ok': True, 'id': 'a0Xxx000001'}
+)
+check('AC-077: hold response has correct match, action, held_count', ihr_hold['match'] == 'confident' and ihr_hold['action'] == 'hold' and ihr_hold['held_count'] == 2)
+check('AC-077: hold response has account_id and inbound_id', ihr_hold['account_id'] == '001aa' and ihr_hold['inbound_id'] == 'a0Xxx000001')
+check('AC-077: hold response has correlation_id', ihr_hold['correlation_id'] == 'cid-test')
+
+# Confident match, inbound_after_outbound, no records held.
+ihr_after = ihr(
+    {'match': 'confident', 'account_id': '001bb'},
+    {'action': 'inbound_after_outbound', 'records_to_hold': [], 'records_after_send': [{'id': 'o3', 'status': 'Delivered'}]},
+    {'ok': True, 'id': 'a0Xxx000002'}
+)
+check('AC-077: inbound_after_outbound response has held_count=0', ihr_after['action'] == 'inbound_after_outbound' and ihr_after['held_count'] == 0)
+
+# Ambiguous match — no account_id.
+ihr_amb = ihr(
+    {'match': 'ambiguous', 'reason': 'no_account'},
+    {'action': 'none', 'records_to_hold': [], 'records_after_send': []},
+    {'ok': True, 'id': 'a0Xxx000003'}
+)
+check('AC-077: ambiguous response has match=ambiguous, account_id=None', ihr_amb['match'] == 'ambiguous' and ihr_amb['account_id'] is None)
+check('AC-077: ambiguous response has held_count=0', ihr_amb['held_count'] == 0)
+
 print('RESULT:', 'ALL PASS' if not fails else f'{len(fails)} FAILED: {fails}')
 # The exit code is what CI reads (it never reads the words above): 0 = all passed, 1 = something failed.
 sys.exit(1 if fails else 0)

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Hold_Action__c</fullName>
+    <label>Hold Action</label>
+    <required>true</required>
+    <type>Picklist</type>
+    <valueSet>
+        <restricted>true</restricted>
+        <valueSetDefinition>
+            <sorted>false</sorted>
+            <!-- hold = pending drafts were set to OnHold; inbound_after_outbound = email already in-flight/delivered; none = no outreach found -->
+            <value><fullName>hold</fullName><default>false</default><label>Hold</label></value>
+            <value><fullName>inbound_after_outbound</fullName><default>false</default><label>Inbound After Outbound</label></value>
+            <value><fullName>none</fullName><default>true</default><label>None</label></value>
+        </valueSetDefinition>
+    </valueSet>
+</CustomField>

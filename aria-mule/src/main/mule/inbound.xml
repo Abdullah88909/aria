@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- inbound.xml (Phase 5 / AC-076–078): POST /api/v1/inbound/request. -->
+<!-- When a demo request arrives, ARIA matches it to a Salesforce Account, holds pending cold drafts -->
+<!-- (Draft/Approved → OnHold), and labels the timeline if the email already left. -->
+<!-- Salesforce config (ARIA_Salesforce) is defined in crm.xml and shared across the app. -->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core     http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/ee/core  http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+        http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd">
+
+  <!-- aria-inbound-request-http: POST /api/v1/inbound/request. -->
+  <flow name="aria-inbound-request-http">
+
+    <!-- Breadcrumb for the error handler. -->
+    <set-variable variableName="step" value="inbound_extract" />
+
+    <!-- Log the start (no request data). -->
+    <logger level="INFO" message='#[output text/plain --- "ARIA inbound request received, correlation_id=" ++ correlationId]' />
+
+    <!-- AC-068/076: extract and validate the domain from sender_email (see dw/inbound-extract.dwl). -->
+    <ee:transform>
+      <ee:variables>
+        <!-- vars.inboundExtract = {ok, domain, sender_email, message, received_at} or {ok:false, message}. -->
+        <ee:set-variable variableName="inboundExtract" resource="dw/inbound-extract.dwl" />
+      </ee:variables>
+    </ee:transform>
+
+    <choice>
+
+      <!-- AC-076: bad body (missing sender_email, no @, blank parts). -->
+      <when expression="#[not vars.inboundExtract.ok]">
+        <!-- 400. -->
+        <set-variable variableName="httpStatus" value="#[400]" />
+        <!-- The first validation failure. -->
+        <set-payload value="#[output application/json --- {error: 'INVALID_REQUEST', message: vars.inboundExtract.message, correlation_id: correlationId}]" />
+      </when>
+
+      <!-- AC-076: Salesforce not configured (same guard as crm.xml and account-create.xml). -->
+      <when expression="#[(['', 'not-configured'] contains trim(p('sf.clientId') default '')) or (['', 'not-configured'] contains trim(p('sf.clientSecret') default ''))]">
+        <!-- 503. -->
+        <set-variable variableName="httpStatus" value="#[503]" />
+        <!-- How to fix it. -->
+        <set-payload value="#[output application/json --- {error: 'SALESFORCE_NOT_CONFIGURED', message: 'Connect Salesforce first (sf.clientId, sf.clientSecret, sf.tokenUrl).', correlation_id: correlationId}]" />
+      </when>
+
+      <!-- Go: validation passed and Salesforce is configured. -->
+      <otherwise>
+
+        <!-- Breadcrumb. -->
+        <set-variable variableName="step" value="inbound_match" />
+
+        <!-- AC-069: query Accounts whose Website contains the domain. DataWeave keeps exact matches only. -->
+        <salesforce:query config-ref="ARIA_Salesforce" target="accountMatches">
+          <!-- Bound parameter: no string-built SOQL. -->
+          <salesforce:salesforce-query>SELECT Id, Name, Website FROM Account WHERE Website LIKE :pattern ORDER BY LastModifiedDate DESC LIMIT 10</salesforce:salesforce-query>
+          <!-- %domain% -->
+          <salesforce:parameters>#[output application/java --- {pattern: '%' ++ vars.inboundExtract.domain ++ '%'}]</salesforce:parameters>
+        </salesforce:query>
+
+        <!-- Classify the match (see dw/inbound-match-result.dwl: AC-069). -->
+        <ee:transform>
+          <ee:variables>
+            <!-- vars.inboundMatchResult = {match, account_id?, account_name?} or {match:"ambiguous", reason, count?}. -->
+            <ee:set-variable variableName="inboundMatchResult" resource="dw/inbound-match-result.dwl" />
+          </ee:variables>
+        </ee:transform>
+
+        <!-- Breadcrumb. -->
+        <set-variable variableName="step" value="inbound_hold_check" />
+
+        <!-- AC-070–073: query outreach records for this domain only on a confident match. -->
+        <choice>
+
+          <!-- Confident match: check for outreach to hold. -->
+          <when expression="#[vars.inboundMatchResult.match == 'confident']">
+
+            <!-- Query ARIA_Outreach__c records for this account. -->
+            <salesforce:query config-ref="ARIA_Salesforce" target="outreachRecords">
+              <!-- Fetch by Account lookup. -->
+              <salesforce:salesforce-query>SELECT Id, Status__c FROM ARIA_Outreach__c WHERE Account__c = :accountId ORDER BY LastModifiedDate DESC LIMIT 50</salesforce:salesforce-query>
+              <!-- account_id from the match result. -->
+              <salesforce:parameters>#[output application/java --- {accountId: vars.inboundMatchResult.account_id}]</salesforce:parameters>
+            </salesforce:query>
+
+          </when>
+
+          <!-- Ambiguous: no outreach to check; set an empty list. -->
+          <otherwise>
+            <!-- Empty list so inbound-hold-check.dwl sees no records. -->
+            <set-variable variableName="outreachRecords" value="#[[]]" />
+          </otherwise>
+
+        </choice>
+
+        <!-- Classify the hold action (see dw/inbound-hold-check.dwl: AC-070–073). -->
+        <ee:transform>
+          <ee:variables>
+            <!-- vars.inboundHoldCheck = {action, records_to_hold, records_after_send}. -->
+            <ee:set-variable variableName="inboundHoldCheck" resource="dw/inbound-hold-check.dwl" />
+          </ee:variables>
+        </ee:transform>
+
+        <!-- Breadcrumb. -->
+        <set-variable variableName="step" value="inbound_hold_update" />
+
+        <!-- AC-077: update each holdable outreach record to OnHold (only when action = "hold"). -->
+        <choice>
+
+          <!-- Hold: set Status__c = "OnHold" on each record in records_to_hold. -->
+          <when expression="#[vars.inboundHoldCheck.action == 'hold' and sizeOf(vars.inboundHoldCheck.records_to_hold default []) > 0]">
+            <salesforce:update config-ref="ARIA_Salesforce" type="ARIA_Outreach__c">
+              <!-- Build [{Id, Status__c: "OnHold"}, ...] from records_to_hold. -->
+              <salesforce:records>#[output application/java --- (vars.inboundHoldCheck.records_to_hold default []) map {Id: $.id, Status__c: "OnHold"}]</salesforce:records>
+            </salesforce:update>
+          </when>
+
+          <!-- No hold needed: skip the update. -->
+          <otherwise>
+            <!-- Nothing to update. -->
+            <logger level="DEBUG" message='#[output text/plain --- "ARIA inbound no hold needed, action=" ++ (vars.inboundHoldCheck.action default "none") ++ ", correlation_id=" ++ correlationId]' />
+          </otherwise>
+
+        </choice>
+
+        <!-- Breadcrumb. -->
+        <set-variable variableName="step" value="inbound_save" />
+
+        <!-- AC-077: create one ARIA_Inbound_Request__c record for this inbound. -->
+        <salesforce:create config-ref="ARIA_Salesforce" type="ARIA_Inbound_Request__c" target="inboundSaveResult">
+          <!-- Build the record from extracted and classified data. -->
+          <salesforce:records>#[output application/java ---
+            [{
+              Account__c:       vars.inboundMatchResult.account_id default null,
+              Sender_Email__c:  vars.inboundExtract.sender_email,
+              Sender_Domain__c: vars.inboundExtract.domain,
+              Message__c:       vars.inboundExtract.message default null,
+              Received_At__c:   vars.inboundExtract.received_at,
+              Match_Type__c: (
+                if (vars.inboundMatchResult.match == "confident") "confident"
+                else if ((vars.inboundMatchResult.reason default "") == "no_account") "ambiguous_no_account"
+                else "ambiguous_multiple"
+              ),
+              Hold_Action__c:   vars.inboundHoldCheck.action default "none",
+              Held_Count__c:    sizeOf(vars.inboundHoldCheck.records_to_hold default []),
+              Correlation_Id__c: correlationId
+            }]
+          ]</salesforce:records>
+        </salesforce:create>
+
+        <!-- Extract the saved record id from the connector result. -->
+        <ee:transform>
+          <ee:variables>
+            <!-- vars.inboundSave = {ok, id, error} shape expected by inbound-hold-response.dwl. -->
+            <ee:set-variable variableName="inboundSave"><![CDATA[%dw 2.0
+output application/java
+var items = vars.inboundSaveResult
+var first = if (items is Array) items[0] else items
+---
+{
+  ok: (first.successful default false) as Boolean,
+  id: first.id default null,
+  error: first.message default null
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+
+        <!-- Log the action taken (no personal data). -->
+        <logger level="INFO" message='#[output text/plain --- "ARIA inbound processed, action=" ++ (vars.inboundHoldCheck.action default "none") ++ ", match=" ++ (vars.inboundMatchResult.match default "ambiguous") ++ ", correlation_id=" ++ correlationId]' />
+
+        <!-- AC-077: build the 200 response body (see dw/inbound-hold-response.dwl). -->
+        <ee:transform>
+          <ee:message>
+            <!-- JSON body: match, action, held_count, account_id, inbound_id, correlation_id. -->
+            <ee:set-payload resource="dw/inbound-hold-response.dwl" />
+          </ee:message>
+        </ee:transform>
+
+        <!-- Serialise to JSON. -->
+        <set-payload value="#[output application/json --- payload]" />
+
+      </otherwise>
+    </choice>
+
+    <!-- AC-078: unexpected errors (login failure, API limit, connector error). -->
+    <error-handler>
+      <on-error-continue type="ANY">
+        <!-- Log error type and step only (no personal data or credentials). -->
+        <logger level="ERROR" message='#[output text/plain --- "ARIA inbound error, step=" ++ ((vars.step default "unknown") as String) ++ ", error=" ++ error.errorType.namespace ++ ":" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+        <!-- 502. -->
+        <set-variable variableName="httpStatus" value="#[502]" />
+        <!-- Safe body: same pattern as crm.xml and account-create.xml. -->
+        <set-payload value="#[output application/json --- {error: 'SALESFORCE_ERROR', step: vars.step default null, error_type: error.errorType.namespace ++ ':' ++ error.errorType.identifier, correlation_id: correlationId}]" />
+      </on-error-continue>
+    </error-handler>
+
+  </flow>
+</mule>

@@ -8,9 +8,10 @@
         <restricted>true</restricted>
         <valueSetDefinition>
             <sorted>false</sorted>
-            <!-- State machine: Draft → Approved → Claimed → Dispatching → Delivered | Failed | Unknown → Replied | Voided -->
+            <!-- State machine: Draft → Approved → OnHold (inbound crossover) | Claimed → Dispatching → Delivered | Failed | Unknown → Replied | Voided -->
             <value><fullName>Draft</fullName><default>true</default><label>Draft</label></value>
             <value><fullName>Approved</fullName><default>false</default><label>Approved</label></value>
+            <value><fullName>OnHold</fullName><default>false</default><label>On Hold</label></value>
             <value><fullName>Claimed</fullName><default>false</default><label>Claimed</label></value>
             <value><fullName>Dispatching</fullName><default>false</default><label>Dispatching</label></value>
             <value><fullName>Delivered</fullName><default>false</default><label>Delivered</label></value>

@@ -4,6 +4,48 @@
     <hasActivationRequired>false</hasActivationRequired>
     <label>ARIA Rep</label>
 
+    <!-- Field-level security: ARIA_Recommendation__c custom fields -->
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>ARIA_Recommendation__c.Action__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>ARIA_Recommendation__c.Evidence_Coverage__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>ARIA_Recommendation__c.Fit__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>ARIA_Recommendation__c.Relationship__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>ARIA_Recommendation__c.Run_At__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>ARIA_Recommendation__c.Run_Id__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>ARIA_Recommendation__c.Timing__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>ARIA_Recommendation__c.What_Would_Change__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+
     <!-- ARIA_Recommendation__c: full CRUD -->
     <objectPermissions>
         <allowCreate>true</allowCreate>
@@ -45,6 +87,17 @@
         <allowRead>true</allowRead>
         <modifyAllRecords>false</modifyAllRecords>
         <object>ARIA_Outreach__c</object>
+        <viewAllRecords>false</viewAllRecords>
+    </objectPermissions>
+
+    <!-- ARIA_Inbound_Request__c: read and create (Mule writes; reps view) -->
+    <objectPermissions>
+        <allowCreate>true</allowCreate>
+        <allowDelete>false</allowDelete>
+        <allowEdit>false</allowEdit>
+        <allowRead>true</allowRead>
+        <modifyAllRecords>false</modifyAllRecords>
+        <object>ARIA_Inbound_Request__c</object>
         <viewAllRecords>false</viewAllRecords>
     </objectPermissions>
 
