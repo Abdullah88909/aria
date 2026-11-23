@@ -33,6 +33,13 @@
                     </span>
                 </div>
 
+                <!-- AC-082: Route — hidden when Route__c is null/blank -->
+                <template if:true={hasRoute}>
+                    <div class="slds-m-bottom_small">
+                        <span class="slds-badge">Route: {routeLabel}</span>
+                    </div>
+                </template>
+
                 <!-- AC-035: evidence items -->
                 <h3 class="slds-text-heading_small slds-m-top_medium slds-m-bottom_x-small">
                     Evidence
