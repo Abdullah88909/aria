@@ -1,16 +1,35 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
     <fullName>Fit__c</fullName>
+    <externalId>false</externalId>
     <label>Fit</label>
     <required>false</required>
+    <trackTrending>false</trackTrending>
     <type>Picklist</type>
     <valueSet>
         <valueSetDefinition>
             <sorted>false</sorted>
-            <value><fullName>strong</fullName><default>false</default><label>Strong</label></value>
-            <value><fullName>mid</fullName><default>false</default><label>Mid</label></value>
-            <value><fullName>weak</fullName><default>false</default><label>Weak</label></value>
-            <value><fullName>unknown</fullName><default>false</default><label>Unknown</label></value>
+            <value>
+                <fullName>strong</fullName>
+                <default>false</default>
+                <label>Strong</label>
+            </value>
+            <value>
+                <fullName>mid</fullName>
+                <default>false</default>
+                <label>Mid</label>
+            </value>
+            <value>
+                <fullName>weak</fullName>
+                <default>false</default>
+                <label>Weak</label>
+            </value>
+            <value>
+                <fullName>unknown</fullName>
+                <default>false</default>
+                <label>Unknown</label>
+            </value>
         </valueSetDefinition>
     </valueSet>
+    <description>ARIA Recommendation field</description>
 </CustomField>

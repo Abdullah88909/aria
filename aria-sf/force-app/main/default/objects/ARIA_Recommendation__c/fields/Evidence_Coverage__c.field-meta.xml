@@ -1,15 +1,30 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
     <fullName>Evidence_Coverage__c</fullName>
+    <externalId>false</externalId>
     <label>Evidence Coverage</label>
     <required>false</required>
+    <trackTrending>false</trackTrending>
     <type>Picklist</type>
     <valueSet>
         <valueSetDefinition>
             <sorted>false</sorted>
-            <value><fullName>sufficient</fullName><default>false</default><label>Sufficient</label></value>
-            <value><fullName>thin</fullName><default>false</default><label>Thin</label></value>
-            <value><fullName>unknown</fullName><default>false</default><label>Unknown</label></value>
+            <value>
+                <fullName>sufficient</fullName>
+                <default>false</default>
+                <label>Sufficient</label>
+            </value>
+            <value>
+                <fullName>thin</fullName>
+                <default>false</default>
+                <label>Thin</label>
+            </value>
+            <value>
+                <fullName>unknown</fullName>
+                <default>false</default>
+                <label>Unknown</label>
+            </value>
         </valueSetDefinition>
     </valueSet>
+    <description>ARIA Recommendation field</description>
 </CustomField>
