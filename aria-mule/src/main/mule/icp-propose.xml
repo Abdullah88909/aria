@@ -28,7 +28,7 @@
         <set-payload value="#[output application/json --- {error: 'INVALID_REQUEST', message: vars.proposeRequest.message, correlation_id: correlationId}]" />
       </when>
       <!-- No AI key: 503 (the value is never read out). -->
-      <when expression="#[isEmpty(trim(p('ai.gateway.apiKey') default ''))]">
+      <when expression="#[isEmpty(trim(p('anthropic.apiKey') default ''))]">
         <!-- Answer 503. -->
         <set-variable variableName="httpStatus" value="#[503]" />
         <!-- Say what is missing. -->
@@ -69,9 +69,9 @@
                 </ee:message>
               </ee:transform>
               <!-- Same gateway and key header as ask.xml; ai.propose.timeoutMs per try (default 25 seconds). -->
-              <http:request method="POST" config-ref="ARIA_Vercel_Gateway" path="/v1/messages" responseTimeout="${ai.propose.timeoutMs}">
+              <http:request method="POST" config-ref="ARIA_Anthropic" path="/v1/messages" responseTimeout="${ai.propose.timeoutMs}">
                 <!-- The key comes from the protected property. -->
-                <http:headers>#[{'x-api-key': p('ai.gateway.apiKey'), 'anthropic-version': '2023-06-01'}]</http:headers>
+                <http:headers>#[{'x-api-key': p('anthropic.apiKey'), 'anthropic-version': '2023-06-01'}]</http:headers>
                 <!-- Read every status ourselves. -->
                 <http:response-validator>
                   <!-- 100-599 count as received. -->

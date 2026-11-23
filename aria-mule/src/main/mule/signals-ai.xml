@@ -16,7 +16,7 @@
     <!-- Run only when switched on (ai.signals.mode = ai) and the AI key is set. -->
     <choice>
       <!-- On. -->
-      <when expression="#[(lower(trim(p('ai.signals.mode') default 'ai')) == 'ai') and (not isEmpty(trim(p('ai.gateway.apiKey') default '')))]">
+      <when expression="#[(lower(trim(p('ai.signals.mode') default 'ai')) == 'ai') and (not isEmpty(trim(p('anthropic.apiKey') default '')))]">
         <!-- The results the AI may read (see dw/signals-ai-candidates.dwl). -->
         <ee:transform>
           <!-- Two variables. -->
@@ -32,7 +32,7 @@ fun text(name, dflt) = do { var v = trim((p(name) default "") as String) --- if 
 ---
 {
   // Model for reading signals (falls back to ai.model).
-  model: text('ai.signals.model', text('ai.model', "nvidia/nemotron-3.5-lightning-free")),
+  model: text('ai.signals.model', text('ai.model', \"claude-haiku-4-5-20251001\")),
   // Output cap.
   maxTokens: 1200,
   // Reasoning off unless "on".
@@ -59,10 +59,10 @@ fun text(name, dflt) = do { var v = trim((p(name) default "") as String) --- if 
                   <ee:set-payload resource="dw/signals-ai-request.dwl" />
                 </ee:message>
               </ee:transform>
-              <!-- One model call (Vercel AI Gateway; config in ask.xml). -->
-              <http:request method="POST" config-ref="ARIA_Vercel_Gateway" path="/v1/messages" responseTimeout="${ai.signals.timeoutMs}">
+              <!-- One model call to Anthropic API (config in ask.xml). -->
+              <http:request method="POST" config-ref="ARIA_Anthropic" path="/v1/messages" responseTimeout="${ai.signals.timeoutMs}">
                 <!-- Key and API version. -->
-                <http:headers>#[{'x-api-key': p('ai.gateway.apiKey'), 'anthropic-version': '2023-06-01'}]</http:headers>
+                <http:headers>#[{'x-api-key': p('anthropic.apiKey'), 'anthropic-version': '2023-06-01'}]</http:headers>
                 <!-- Read every status ourselves. -->
                 <http:response-validator>
                   <!-- All statuses. -->

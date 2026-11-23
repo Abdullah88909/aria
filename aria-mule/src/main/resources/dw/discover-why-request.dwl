@@ -1,6 +1,6 @@
 %dw 2.0
 // Ask the AI for ONE short "why it fits" line per company that the provider returned (and only those).
-// Output: Vercel AI Gateway body (Anthropic Messages format), no tools.
+// Output: Anthropic Messages API request body, no tools.
 output application/json
 // The ranked rows, cut to the facts the AI needs.
 var facts = (vars.discoverRows default []) map ((r) -> {domain: r.domain, company: r.company, score: r.score, tier: r.tier, top_signals: r.top_signals, missing_data: r.missing_data} ++ (r.facts default {}))

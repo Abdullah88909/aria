@@ -11,7 +11,7 @@ fun num(name, dflt, lo, hi) = do { var n = try(() -> (p(name) default dflt) as N
 ---
 {
   // Gateway model id for outreach drafts.
-  model: text('ai.outreach.model', text('ai.model', "nvidia/nemotron-3.5-lightning-free")),
+  model: text('ai.outreach.model', text('ai.model', "claude-haiku-4-5-20251001")),
   // Output token cap.
   maxTokens: num('ai.outreach.maxTokens', "1500", 300, 8000),
   // Reasoning off unless set to "on" (faster, and the model writes the JSON instead of thinking).

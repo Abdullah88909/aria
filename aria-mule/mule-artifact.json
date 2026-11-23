@@ -4,7 +4,7 @@
     "17"
   ],
   "secureProperties": [
-    "ai.gateway.apiKey",
+    "anthropic.apiKey",
     "anypoint.platform.client_secret",
     "search.apiKey",
     "clay.apiKey",

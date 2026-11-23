@@ -1,5 +1,5 @@
 %dw 2.0
-// Build the body Vercel AI Gateway expects (Anthropic Messages format), now with the web_search tool.
+// Build the Anthropic Messages API request body, now with the web_search tool.
 output application/json
 // Is this the last allowed call? Then the model must answer in words, not ask for another search.
 // Uses the plan from model-call-plan.dwl when present (it can also end early to stay inside the time budget).

@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- ask.xml: answer one question with the AI. The AI may ask for web searches or company lookups; Mule checks and runs them (max 3 rounds). -->
 <mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
-  <!-- How to reach Vercel AI Gateway: one outgoing HTTPS connection setting. -->
-  <http:request-config name="ARIA_Vercel_Gateway">
-    <!-- Always use encrypted HTTPS to Vercel's gateway host on the standard port 443. -->
-    <http:request-connection protocol="HTTPS" host="ai-gateway.vercel.sh" port="443" />
+  <!-- How to reach Anthropic API: one outgoing HTTPS connection setting. -->
+  <http:request-config name="ARIA_Anthropic">
+    <!-- Always use encrypted HTTPS to Anthropic's API host on the standard port 443. -->
+    <http:request-connection protocol="HTTPS" host="api.anthropic.com" port="443" />
   </http:request-config>
 
   <!-- aria-ask: take one question, let the AI search if it needs to, return its answer and sources. -->
@@ -34,8 +34,8 @@
         <!-- Explain the problem in JSON, with the trace ID. -->
         <set-payload value="#[output application/json --- {error: 'INVALID_REQUEST', message: vars.validation.message, correlation_id: correlationId}]" />
       </when>
-      <!-- Case 2: this server has no AI key set, so refuse instead of calling Vercel. -->
-      <when expression="#[isEmpty(trim(p('ai.gateway.apiKey') default ''))]">
+      <!-- Case 2: this server has no Anthropic key set, so refuse before calling the API. -->
+      <when expression="#[isEmpty(trim(p('anthropic.apiKey') default ''))]">
         <!-- Answer 503 Service Unavailable: our setup is incomplete, not the caller's fault. -->
         <set-variable variableName="httpStatus" value="#[503]" />
         <!-- Say what is missing without revealing any value. -->
@@ -132,10 +132,10 @@ vars.loopStart.usage]]></ee:set-variable>
               </ee:transform>
               <!-- Breadcrumb: calling the model. -->
               <set-variable variableName="step" value="model_call" />
-              <!-- Send it to Vercel AI Gateway's Messages endpoint; wait as long as the plan allows (up to 90 seconds). -->
-              <http:request method="POST" config-ref="ARIA_Vercel_Gateway" path="/v1/messages" responseTimeout="#[vars.plan.timeoutMs]">
+              <!-- Send it to Anthropic's Messages endpoint; wait as long as the plan allows (up to 90 seconds). -->
+              <http:request method="POST" config-ref="ARIA_Anthropic" path="/v1/messages" responseTimeout="#[vars.plan.timeoutMs]">
                 <!-- Headers: the key comes from the protected property, never from code or files. -->
-                <http:headers>#[{'x-api-key': p('ai.gateway.apiKey'), 'anthropic-version': '2023-06-01'}]</http:headers>
+                <http:headers>#[{'x-api-key': p('anthropic.apiKey'), 'anthropic-version': '2023-06-01'}]</http:headers>
                 <!-- Do not throw on 4xx/5xx; we read the status ourselves and reply safely. -->
                 <http:response-validator>
                   <!-- Treat every status from 100 to 599 as received, so the choice below can inspect it. -->
@@ -596,7 +596,7 @@ output application/java
         <!-- Share the short reason and Clay's status number only; no headers, body, or key. -->
         <set-payload value="#[output application/json --- {error: 'CLAY_FAILED', reason: vars.clayError default null, provider_status: vars.clayStatus default null, correlation_id: correlationId}]" />
       </on-error-continue>
-      <!-- Could not reach Vercel, or it took longer than 60 seconds. -->
+      <!-- Could not reach Anthropic API, or it took longer than 60 seconds. -->
       <on-error-continue type="HTTP:CONNECTIVITY, HTTP:TIMEOUT">
         <!-- Log the Mule error type only (no headers or key). -->
         <logger level="WARN" message='#[output text/plain --- "ARIA ask provider unreachable, error=" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />

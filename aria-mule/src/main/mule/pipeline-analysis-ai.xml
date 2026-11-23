@@ -26,13 +26,13 @@
         <ee:set-payload resource="dw/pipeline-analysis-ai-request.dwl" />
       </ee:message>
     </ee:transform>
-    <!-- Call the Vercel AI Gateway (no tools, single-turn). -->
+    <!-- Call the Anthropic Messages API (no tools, single-turn). -->
     <set-variable variableName="step" value="pipeline_analysis_ai_call" />
     <http:request method="POST"
-                  config-ref="ARIA_Vercel_Gateway"
+                  config-ref="ARIA_Anthropic"
                   path="/v1/messages"
                   responseTimeout="30000">
-      <http:headers>#[{'x-api-key': p('ai.gateway.apiKey'), 'anthropic-version': '2023-06-01'}]</http:headers>
+      <http:headers>#[{'x-api-key': p('anthropic.apiKey'), 'anthropic-version': '2023-06-01'}]</http:headers>
       <http:response-validator>
         <!-- Do not throw on 4xx/5xx; read status ourselves. -->
         <http:success-status-code-validator values="1..599" />

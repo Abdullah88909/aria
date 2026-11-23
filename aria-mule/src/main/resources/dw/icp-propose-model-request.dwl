@@ -1,8 +1,7 @@
 %dw 2.0
-// Build the Vercel AI Gateway body (Anthropic Messages format) that asks the AI to draft one ICP (0.7.2: fast and short; 0.7.3: firmer weights and bands rules).
+// Build the Anthropic Messages API request body that asks the AI to draft one ICP (0.7.2: fast and short; 0.7.3: firmer weights and bands rules).
 // - model and max_tokens come from vars.proposeConfig (ai.propose.model, ai.propose.maxTokens; see dw/icp-propose-config.dwl).
 // - Reasoning is turned off with thinking {type: "disabled"} unless ai.propose.reasoning is "on".
-//   Docs: https://vercel.com/docs/ai-gateway/models-and-providers/reasoning (Messages on/off comes from thinking.type)
 //   and https://docs.anthropic.com/en/api/messages (ThinkingConfigDisabled {type: "disabled"}).
 // - One compact example instead of the whole icp.json; JSON only; the answer must start with "{".
 // No tools are offered: the AI only writes JSON, which Mule then checks with icp-validate.dwl.

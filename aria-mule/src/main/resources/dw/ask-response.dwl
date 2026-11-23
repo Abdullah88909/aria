@@ -21,7 +21,7 @@ output application/json
   pipeline: {
     research: {
       latency_ms: vars.pipelineResearchLatencyMs default null,
-      provider:   vars.pipelineResearchProvider  default "vercel_gateway",
+      provider:   vars.pipelineResearchProvider  default "anthropic",
       model_used: vars.pipelineResearchModel     default null
     },
     analysis: {

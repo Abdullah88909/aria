@@ -603,7 +603,7 @@
             </ee:message>
           </ee:transform>
             <!-- Same gateway and key header as ask.xml; up to 45 seconds. -->
-            <http:request method="POST" config-ref="ARIA_Vercel_Gateway" path="/v1/messages" responseTimeout="45000">
+            <http:request method="POST" config-ref="ARIA_Anthropic" path="/v1/messages" responseTimeout="45000">
               <!-- The key comes from the protected property. -->
               <http:headers>#[{'x-api-key': p('ai.gateway.apiKey'), 'anthropic-version': '2023-06-01'}]</http:headers>
               <!-- Read every status ourselves. -->

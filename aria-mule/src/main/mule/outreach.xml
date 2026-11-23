@@ -41,7 +41,7 @@
     <!-- Stop early when a needed key is missing. -->
     <choice>
       <!-- No AI key. -->
-      <when expression="#[isEmpty(trim(p('ai.gateway.apiKey') default ''))]">
+      <when expression="#[isEmpty(trim(p('anthropic.apiKey') default ''))]">
         <!-- 503. -->
         <set-variable variableName="httpStatus" value="#[503]" />
         <!-- Say so. -->
@@ -134,10 +134,10 @@
                       <ee:set-payload resource="dw/outreach-model-request.dwl" />
                     </ee:message>
                   </ee:transform>
-                  <!-- Call Vercel AI Gateway (ask.xml holds the config); the key comes from the protected property. -->
-                  <http:request method="POST" config-ref="ARIA_Vercel_Gateway" path="/v1/messages" responseTimeout="${ai.outreach.timeoutMs}">
+                  <!-- Call Anthropic API (ask.xml holds the config); the key comes from the protected property. -->
+                  <http:request method="POST" config-ref="ARIA_Anthropic" path="/v1/messages" responseTimeout="${ai.outreach.timeoutMs}">
                     <!-- Key and API version headers. -->
-                    <http:headers>#[{'x-api-key': p('ai.gateway.apiKey'), 'anthropic-version': '2023-06-01'}]</http:headers>
+                    <http:headers>#[{'x-api-key': p('anthropic.apiKey'), 'anthropic-version': '2023-06-01'}]</http:headers>
                     <!-- Read every status ourselves. -->
                     <http:response-validator>
                       <!-- All statuses. -->

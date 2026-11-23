@@ -52,6 +52,6 @@ var whatWould    = if (parsed.what_would_change  is String) parsed.what_would_ch
   action:            action,
   reason:            reason,
   what_would_change: whatWould,
-  provider:          "vercel_gateway",
+  provider:          "anthropic",
   model_used:        (payload.model default null)
 }

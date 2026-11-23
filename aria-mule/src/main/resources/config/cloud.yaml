@@ -5,26 +5,27 @@ http: # Group the web listener settings.
 api: # Group the API Manager settings.
   id: "21299482" # API Instance ID from API Manager (Sandbox, ARIA Experience API v1).
 ai: # Group the AI settings used by ask.xml.
-  model: "nvidia/nemotron-3.5-lightning-free" # Free model on Vercel AI Gateway; override with the ai.model property.
-  propose: # POST /api/v1/icp/propose settings (0.7.2; model re-checked in 0.7.3). None are secret.
-    model: "nvidia/nemotron-3.5-lightning-free" # Gateway model for ICP drafts. Free, and the only free model this free-tier gateway account may use (0.7.3 test: beam-free and ampersand give 403).
-    reasoning: "off" # Nemotron supports reasoning effort "none", so off works. "off" sends thinking {type: "disabled"} so the model writes the JSON instead of thinking; "on" leaves thinking out.
+  model: "claude-haiku-4-5-20251001" # Anthropic Claude Haiku — fast, cheap, good for tool calling. Override with the ai.model property.
+  propose: # POST /api/v1/icp/propose settings. None are secret.
+    model: "claude-haiku-4-5-20251001" # Haiku for ICP JSON drafts — fast and cheap.
+    reasoning: "off" # "off" sends thinking {type: "disabled"} so the model writes JSON directly; "on" enables extended thinking.
     maxTokens: "3000" # Output token cap per try (500-16000).
-    timeoutMs: "25000" # Gateway response timeout per try, in milliseconds.
-  outreach: # 0.8.0 Engage settings (model routing: this task can use a different model than chat or ICP drafting). None are secret.
-    model: "nvidia/nemotron-3.5-lightning-free" # Free model for outreach drafts.
+    timeoutMs: "25000" # Anthropic API response timeout per try, in milliseconds.
+  outreach: # 0.8.0 Engage settings. None are secret.
+    model: "claude-haiku-4-5-20251001" # Haiku for outreach email drafts.
     reasoning: "off" # Write the JSON directly instead of thinking first.
     maxTokens: "1500" # Output token cap per try.
-    timeoutMs: "30000" # Gateway response timeout per try, in milliseconds.
+    timeoutMs: "30000" # Anthropic API response timeout per try, in milliseconds.
   signals: # 0.8.1 AI signal reader (signals-ai.xml). None are secret.
     mode: "ai" # "ai" = the AI reads results and Mule verifies its quotes; "rules" = keyword rules only.
-    model: "nvidia/nemotron-3.5-lightning-free" # Free model for reading signals.
+    model: "claude-haiku-4-5-20251001" # Haiku for signal reading — one call per company.
     reasoning: "off" # Answer directly.
     timeoutMs: "15000" # One call per company; on timeout the rules stand.
 pipeline: # Phase 6 pipeline analysis settings.
   ai:
-    enabled: "false" # "false" = DW rules only (default, offline, free); "true" = AI analysis path via Vercel Gateway.
-  # ai.gateway.apiKey is NOT here on purpose. Set it as a protected property in Runtime Manager.
+    enabled: "false" # "false" = DW rules only (default, offline, free); "true" = AI analysis path via Anthropic API.
+    model: "claude-sonnet-4-6" # Sonnet for structured account analysis — needs judgment; Haiku misses nuance here.
+  # anthropic.apiKey is NOT here on purpose. Set it as a protected property in Runtime Manager.
 # search.apiKey (the Tavily key for web_search) is NOT here on purpose either. Set it as a protected property in Runtime Manager.
 discover: # Company discovery settings (0.7.0, discover.xml). None of these are secret.
   provider: "clay" # Company-search provider: "clay" (Clay Public API query-mode search) or "mock" (labelled fictional companies, no Clay results used). Anything else gives 501 PROVIDER_NOT_AVAILABLE.
