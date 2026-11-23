@@ -253,8 +253,8 @@ jobs:
         run: |
           # Stop on any error (no tracing).
           set -euo pipefail
-          # Build and publish.
-          mvn -B -ntp deploy
+          # Build and publish. MUnit skipped: EE license not available on CI runner.
+          mvn -B -ntp deploy -DskipMunitTests=true
       # Step B: redeploy the app in CloudHub 2.0 from that Exchange version and wait until it is started.
       - name: Deploy to CloudHub 2.0
         # Inside the app folder.
@@ -269,5 +269,5 @@ jobs:
           if [ -n "${DEPLOY_APP_NAME:-}" ]; then extra+=("-Ddeploy.appName=${DEPLOY_APP_NAME}"); fi
           # Mule version override.
           if [ -n "${DEPLOY_MULE_VERSION:-}" ]; then extra+=("-Ddeploy.muleVersion=${DEPLOY_MULE_VERSION}"); fi
-          # Deploy (secrets reach pom.xml only through env).
-          mvn -B -ntp deploy -DmuleDeploy "${extra[@]}"
+          # Deploy (secrets reach pom.xml only through env). MUnit skipped: EE license not available on CI runner.
+          mvn -B -ntp deploy -DmuleDeploy -DskipMunitTests=true "${extra[@]}"
