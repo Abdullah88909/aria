@@ -130,9 +130,16 @@ output application/json
               </otherwise>
             </choice>
 
-            <!-- 7. Build Gmail draft request body (RFC 2822 → base64url). -->
+            <!-- 7. Get a fresh access token for the rep's Gmail (Phase 4b AC-055). -->
+            <set-variable variableName="step" value="outreach_save_get_token" />
+            <!-- gmailUserId drives the aria-gmail-get-access-token sub-flow. -->
+            <set-variable variableName="gmailUserId" value="#[vars.outreachSaveRequest.sfUserId]" />
+            <flow-ref name="aria-gmail-get-access-token" />
+
+            <!-- 8. Build Gmail draft request body (RFC 2822 → base64url). -->
             <set-variable variableName="step" value="outreach_save_gmail_draft" />
-            <set-variable variableName="gmailSender" value="#[p('gmail.senderEmail') default 'me']" />
+            <!-- 'me' refers to the authenticated rep — the access token determines the account. -->
+            <set-variable variableName="gmailSender" value="#['me']" />
             <ee:transform>
               <ee:message>
                 <!-- payload = {message: {raw: "base64url..."}} for Gmail API. -->
@@ -140,17 +147,17 @@ output application/json
               </ee:message>
             </ee:transform>
 
-            <!-- 8. POST to Gmail API: create a draft in the rep's inbox (AC-040). -->
+            <!-- 9. POST to Gmail API: create a draft in the rep's inbox (AC-040). -->
             <http:request config-ref="ARIA_Gmail_HTTP" method="POST" path="/gmail/v1/users/me/drafts">
-              <!-- Bearer token from protected property — never logged. -->
-              <http:headers>#[output application/java --- {"Authorization": "Bearer " ++ (p('gmail.accessToken') default '')}]</http:headers>
+              <!-- Bearer token from per-user OAuth — never logged. -->
+              <http:headers>#[output application/java --- {"Authorization": "Bearer " ++ (vars.gmailAccessToken default '')}]</http:headers>
             </http:request>
 
-            <!-- 9. Store Gmail draft ID and message ID from the API response. -->
+            <!-- 10. Store Gmail draft ID and message ID from the API response. -->
             <set-variable variableName="gmailDraftId" value="#[payload.id]" />
             <set-variable variableName="gmailMessageId" value="#[payload.message.id default null]" />
 
-            <!-- 10. Upsert ARIA_Outreach__c (Correlation_Id__c as external ID — no duplicate on retry). -->
+            <!-- 11. Upsert ARIA_Outreach__c (Correlation_Id__c as external ID — no duplicate on retry). -->
             <set-variable variableName="step" value="outreach_save_sf_upsert" />
             <salesforce:upsert config-ref="ARIA_Salesforce" objectType="ARIA_Outreach__c" externalIdFieldName="Correlation_Id__c">
               <!-- One record keyed on Correlation_Id__c. -->
@@ -167,7 +174,7 @@ output application/json
               }]]</salesforce:records>
             </salesforce:upsert>
 
-            <!-- 11. Return 201 Created with the new record's identifiers. -->
+            <!-- 12. Return 201 Created with the new record's identifiers. -->
             <set-variable variableName="httpStatus" value="#[201]" />
             <set-payload value="#[output application/json --- {
               id:             payload[0].id default null,
