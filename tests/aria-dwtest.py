@@ -1601,12 +1601,13 @@ check('AC-081: open opp -> open_opportunity',                rel([{'HasOptedOutO
 check('AC-081: not opted-out + no opp -> none',              rel([{'HasOptedOutOfEmail': False}], [])           == {'type': 'none', 'owner': None})
 
 # AC-081: crm-recommendation — build ARIA_Recommendation__c payload
-def rec(briefFit, briefTiming, crmRelationship):
+def rec(briefFit, briefTiming, crmRelationship, evidenceAgainst=None):
     return run('crm-recommendation.dwl', {}, {
         'briefFit': briefFit,
         'briefTiming': briefTiming,
         'crmRelationship': crmRelationship,
         'accountSave': {'id': '001rec000001'},
+        'briefEvidenceAgainst': evidenceAgainst or [],
     })
 
 # Strong fit, hot timing, no relationship -> Contact, cold_outreach
@@ -1653,6 +1654,48 @@ rec_optout = rec(
 )
 check('AC-081: opted_out -> Skip',           rec_optout['Action__c'] == 'Skip')
 check('AC-081: opted_out route is none',     rec_optout['Route__c']  == 'none')
+
+# AC-015–022: evidenceAgainst from signal checks influences decision (via briefEvidenceAgainst)
+rec_disq = rec(
+    {'score': 85, 'tier': 'A', 'data_coverage': 70},
+    {'signals': [{'status': 'detected'}], 'summary': {'total_strength': 7}},
+    {'type': 'none'},
+    evidenceAgainst=[{'type': 'disqualifier_hit', 'signal': 'news_mentions', 'detail': 'disqualifier keyword: layoffs'}]
+)
+check('AC-022: disqualifier_hit -> Skip',       rec_disq['Action__c'] == 'Skip')
+check('AC-022: disqualifier_hit route none',    rec_disq['Route__c']  == 'none')
+
+rec_entity = rec(
+    {'score': 85, 'tier': 'A', 'data_coverage': 70},
+    {'signals': [{'status': 'detected'}], 'summary': {'total_strength': 7}},
+    {'type': 'none'},
+    evidenceAgainst=[{'type': 'entity_ambiguity', 'signal': 'news_mentions', 'detail': 'entity name not found in passage'}]
+)
+check('AC-016: entity_ambiguity -> Research (buying unclear)', rec_entity['Action__c'] == 'Research')
+
+rec_franchise = rec(
+    {'score': 85, 'tier': 'A', 'data_coverage': 70},
+    {'signals': [{'status': 'detected'}], 'summary': {'total_strength': 7}},
+    {'type': 'none'},
+    evidenceAgainst=[{'type': 'franchise_authority', 'signal': 'hiring_surge', 'detail': 'franchise keyword: franchise'}]
+)
+check('AC-018: franchise_authority -> Research (buying unclear)', rec_franchise['Action__c'] == 'Research')
+
+rec_clear = rec(
+    {'score': 85, 'tier': 'A', 'data_coverage': 70},
+    {'signals': [{'status': 'detected'}], 'summary': {'total_strength': 7}},
+    {'type': 'none'},
+    evidenceAgainst=[]
+)
+check('AC-081: no evidence_against -> Contact unchanged', rec_clear['Action__c'] == 'Contact')
+# Disqualifier present: whatWouldChange should include the disqualifiers_cleared flip (Skip -> Contact if cleared)
+rec_disq_flip = rec(
+    {'score': 85, 'tier': 'A', 'data_coverage': 70},
+    {'signals': [{'status': 'detected'}], 'summary': {'total_strength': 7}},
+    {'type': 'none'},
+    evidenceAgainst=[{'type': 'disqualifier_hit', 'signal': 'news_mentions', 'detail': 'layoffs'}]
+)
+check('AC-022: disqualifiers_cleared flip appears in whatWouldChange', 'disqualifiers_cleared' in rec_disq_flip['What_Would_Change__c'])
 
 # AC-080: recommendation-route — derive Route__c from Action + Relationship
 def route(action, relationship):

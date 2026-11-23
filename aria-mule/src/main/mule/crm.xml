@@ -224,6 +224,28 @@
                       <ee:set-variable variableName="crmRelationship" resource="dw/crm-relationship.dwl" />
                     </ee:variables>
                   </ee:transform>
+                  <!-- AC-015–022: signal event and disqualifier checks feed evidenceAgainst into the decision. -->
+                  <!-- Payload must be {signals, summary} — that is exactly vars.briefTiming (from aria-tool-buying-signals). -->
+                  <set-payload value="#[vars.briefTiming]" />
+                  <!-- Entity, franchise, location, stale and syndication checks (see dw/signal-event-check.dwl). -->
+                  <ee:transform>
+                    <ee:variables>
+                      <!-- vars.briefEventCheck = {evidence_against: [...]}. -->
+                      <ee:set-variable variableName="briefEventCheck" resource="dw/signal-event-check.dwl" />
+                    </ee:variables>
+                  </ee:transform>
+                  <!-- Seller config: disqualifiers and trigger hypotheses (Stockwise defaults). -->
+                  <!-- A later phase will load this from a saved seller profile instead of inlining it. -->
+                  <set-variable variableName="seller" value="#[output application/java --- {disqualifiers: ['layoffs', 'lay off', 'laying off', 'hiring freeze', 'restructuring', 'bankruptcy', 'chapter 11'], triggers: [{signal: 'news_mentions', hypothesis: 'new locations -> inventory spread across sites'}, {signal: 'hiring_surge', hypothesis: 'hiring growth -> capacity expansion signal'}]}]" />
+                  <!-- Disqualifier and trigger checks (see dw/signal-disqualifier-check.dwl). -->
+                  <ee:transform>
+                    <ee:variables>
+                      <!-- vars.briefDisqCheck = {evidence_against: [...], matched_triggers: [...]}. -->
+                      <ee:set-variable variableName="briefDisqCheck" resource="dw/signal-disqualifier-check.dwl" />
+                    </ee:variables>
+                  </ee:transform>
+                  <!-- Merge both check results into one list for crm-recommendation.dwl. -->
+                  <set-variable variableName="briefEvidenceAgainst" value="#[(vars.briefEventCheck.evidence_against default []) ++ (vars.briefDisqCheck.evidence_against default [])]" />
                   <!-- Breadcrumb. -->
                   <set-variable variableName="step" value="crm_recommendation" />
                   <!-- Build the recommendation payload (see dw/crm-recommendation.dwl: AC-081). -->

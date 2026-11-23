@@ -34,15 +34,23 @@ var timing        = if (not signalsRan)   "unknown"
 var rel          = vars.crmRelationship default {"type": "none"}
 var relationship = (rel."type" default "none") as String
 
+// --- Evidence-against items from signal-event-check and signal-disqualifier-check ---
+var evidenceAgainst = if (vars.briefEvidenceAgainst is Array) vars.briefEvidenceAgainst else []
+
 // --- Action decision (mirrors decision-action.dwl; hand_to_owner maps to Contact) ---
-fun decide(f2, t2, rel2, cov2) =
+// ea is explicit so flips can pass a modified copy (e.g. [] to simulate cleared disqualifiers).
+fun decide(f2, t2, rel2, cov2, ea) = do {
+  var disq    = not isEmpty(ea filter ((e) -> e."type" == "disqualifier_hit"))
+  var unclear = not isEmpty(ea filter ((e) -> ["entity_ambiguity", "franchise_authority"] contains e."type"))
+  ---
   if (["customer", "open_opportunity", "owned_and_active"] contains rel2) "contact"
-  else if (rel2 == "contact_opted_out") "skip"
-  else if (cov2 == "thin") "research"
-  else if ((["strong", "mid"] contains f2) and (t2 == "hot") and (cov2 == "sufficient")) "contact"
+  else if ((rel2 == "contact_opted_out") or disq) "skip"
+  else if ((cov2 == "thin") or unclear) "research"
+  else if ((["strong", "mid"] contains f2) and (t2 == "hot") and (cov2 == "sufficient") and (isEmpty(ea))) "contact"
   else if (["strong", "mid"] contains f2) "watch"
   else "skip"
-var action = decide(fit, timing, relationship, coverage)
+}
+var action = decide(fit, timing, relationship, coverage, evidenceAgainst)
 
 // Map to Salesforce ARIAAction global value set (Contact/Research/Watch/Skip).
 var sfAction = if (action == "contact")  "Contact"
@@ -61,11 +69,13 @@ var route = if (action == "contact") (
 
 // --- What would change (mirrors decision-flip.dwl) ---
 var flips = [
-  {assumption: "fit",          flipped_to: "strong",            alt: decide("strong", timing,  relationship,     "sufficient")},
-  {assumption: "timing",       flipped_to: "hot",               alt: decide(fit,      "hot",   relationship,     coverage)},
-  {assumption: "coverage",     flipped_to: "sufficient",        alt: decide(fit,      timing,  relationship,     "sufficient")},
-  {assumption: "relationship", flipped_to: "open_opportunity",  alt: decide(fit,      timing,  "open_opportunity", coverage)},
-  {assumption: "relationship", flipped_to: "contact_opted_out", alt: decide(fit,      timing,  "contact_opted_out", coverage)}
+  {assumption: "fit",          flipped_to: "strong",            alt: decide("strong", timing,  relationship,       "sufficient", evidenceAgainst)},
+  {assumption: "timing",       flipped_to: "hot",               alt: decide(fit,      "hot",   relationship,       coverage,     evidenceAgainst)},
+  {assumption: "coverage",     flipped_to: "sufficient",        alt: decide(fit,      timing,  relationship,       "sufficient", evidenceAgainst)},
+  {assumption: "relationship", flipped_to: "open_opportunity",  alt: decide(fit,      timing,  "open_opportunity", coverage,     evidenceAgainst)},
+  {assumption: "relationship", flipped_to: "contact_opted_out", alt: decide(fit,      timing,  "contact_opted_out", coverage,    evidenceAgainst)},
+  // If all disqualifiers cleared, would the action change?
+  {assumption: "evidence_against", flipped_to: "disqualifiers_cleared", alt: decide(fit, timing, relationship, coverage, [])}
 ]
 var changing        = flips filter ((fl) -> fl.alt != action)
 var whatWouldChange = if (isEmpty(changing)) "No single assumption change would alter the action."
