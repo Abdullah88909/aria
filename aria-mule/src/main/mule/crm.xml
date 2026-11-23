@@ -202,6 +202,49 @@
                 </ee:transform>
                 <!-- Log ids only (no company data). -->
                 <logger level="INFO" message='#[output text/plain --- "ARIA crm sync done, account_action=" ++ vars.crmPlan.accountAction ++ ", task_ok=" ++ (vars.taskSave.ok as String) ++ ", correlation_id=" ++ correlationId]' />
+
+                <!-- AC-081: write ARIA_Recommendation__c (non-fatal; a failure must not break the main response). -->
+                <try>
+                  <!-- Breadcrumb. -->
+                  <set-variable variableName="step" value="crm_relationship" />
+                  <!-- CRM-derived signals: query Contacts for email opt-out. -->
+                  <salesforce:query config-ref="ARIA_Salesforce" target="crmContacts">
+                    <salesforce:salesforce-query>SELECT HasOptedOutOfEmail FROM Contact WHERE AccountId = :accountId LIMIT 10</salesforce:salesforce-query>
+                    <salesforce:parameters>#[output application/java --- {accountId: vars.accountSave.id}]</salesforce:parameters>
+                  </salesforce:query>
+                  <!-- CRM-derived signals: query open Opportunities. -->
+                  <salesforce:query config-ref="ARIA_Salesforce" target="crmOpportunities">
+                    <salesforce:salesforce-query>SELECT IsClosed FROM Opportunity WHERE AccountId = :accountId AND IsClosed = false LIMIT 1</salesforce:salesforce-query>
+                    <salesforce:parameters>#[output application/java --- {accountId: vars.accountSave.id}]</salesforce:parameters>
+                  </salesforce:query>
+                  <!-- Derive relationship type (see dw/crm-relationship.dwl: AC-081). -->
+                  <ee:transform>
+                    <ee:variables>
+                      <!-- vars.crmRelationship = {type, owner: null}. -->
+                      <ee:set-variable variableName="crmRelationship" resource="dw/crm-relationship.dwl" />
+                    </ee:variables>
+                  </ee:transform>
+                  <!-- Breadcrumb. -->
+                  <set-variable variableName="step" value="crm_recommendation" />
+                  <!-- Build the recommendation payload (see dw/crm-recommendation.dwl: AC-081). -->
+                  <ee:transform>
+                    <ee:variables>
+                      <!-- vars.crmRecommendationRecord = the ARIA_Recommendation__c payload. -->
+                      <ee:set-variable variableName="crmRecommendationRecord" resource="dw/crm-recommendation.dwl" />
+                    </ee:variables>
+                  </ee:transform>
+                  <!-- Create the ARIA_Recommendation__c record. -->
+                  <salesforce:create config-ref="ARIA_Salesforce" type="ARIA_Recommendation__c">
+                    <salesforce:records>#[[vars.crmRecommendationRecord]]</salesforce:records>
+                  </salesforce:create>
+                  <!-- Non-fatal: log and continue on any error. -->
+                  <error-handler>
+                    <on-error-continue type="ANY">
+                      <logger level="WARN" message='#[output text/plain --- "ARIA recommendation write failed, step=" ++ ((vars.step default "crm_recommendation") as String) ++ ", error=" ++ error.errorType.namespace ++ ":" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+                    </on-error-continue>
+                  </error-handler>
+                </try>
+
                 <!-- The reply with links to open the records in Salesforce. -->
                 <set-variable variableName="httpStatus" value="#[if (vars.taskSave.ok) 200 else 207]" />
                 <!-- {account, task, verdict, rating}. -->

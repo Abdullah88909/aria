@@ -19,6 +19,14 @@ const RELATIONSHIP_LABELS = {
     none: 'None', customer: 'Customer', open_opportunity: 'Open Opportunity',
     owned_active: 'Owned Active', opted_out: 'Opted Out'
 };
+// AC-082: Route label map — human-readable display of Route__c picklist values.
+const ROUTE_LABELS = {
+    cold_outreach:    'Cold outreach',
+    warm_intro:       'Warm intro',
+    inbound_follow_up: 'Inbound follow-up',
+    research_only:    'Research only',
+    none:             '—'
+};
 const VERIFICATION_LABELS = {
     verified: 'Verified', unverified: 'Unverified', failed: 'Failed', unknown: 'Unknown'
 };
@@ -112,6 +120,18 @@ export default class AriaEvidencePanel extends LightningElement {
     get actionLabel() {
         var r = this.recommendation;
         return r ? r.Action__c.replace('_', ' ') : '';
+    }
+
+    // AC-082: Route label — human-readable; hidden when Route__c is null/blank.
+    get routeLabel() {
+        var r = this.recommendation;
+        if (!r || !r.Route__c) return null;
+        return ROUTE_LABELS[r.Route__c] || r.Route__c;
+    }
+
+    // AC-082: show Route row only when a non-null label exists.
+    get hasRoute() {
+        return !!this.routeLabel;
     }
 
     get runAtFormatted() {

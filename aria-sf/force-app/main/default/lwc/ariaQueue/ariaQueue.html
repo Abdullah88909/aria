@@ -1,0 +1,58 @@
+<template>
+    <lightning-card title="My ARIA Queue" icon-name="standard:today">
+        <div class="slds-p-around_medium">
+
+            <!-- AC-085: loading state -->
+            <template if:true={isLoading}>
+                <lightning-spinner alternative-text="Loading queue" size="small"></lightning-spinner>
+            </template>
+
+            <!-- AC-085: error state -->
+            <template if:true={hasError}>
+                <p class="slds-text-color_error">Could not load queue. Please refresh.</p>
+            </template>
+
+            <!-- AC-085: empty state -->
+            <template if:true={isEmpty}>
+                <p class="slds-text-color_weak">No accounts in your queue.</p>
+            </template>
+
+            <!-- AC-085: queue rows — read-only; row click navigates to Account record -->
+            <template if:true={hasRows}>
+                <ul class="slds-has-dividers_top-space">
+                    <template for:each={rows} for:item="row">
+                        <li key={row.id} class="slds-item slds-p-vertical_x-small">
+                            <div class="slds-grid slds-wrap slds-gutters_x-small">
+                                <!-- Account name as navigation link -->
+                                <div class="slds-col slds-size_1-of-1 slds-m-bottom_xx-small">
+                                    <!-- eslint-disable-next-line -->
+                                    <a href="#" data-id={row.id} onclick={handleRowClick}
+                                       class="slds-text-heading_small slds-text-link">
+                                        {row.accountName}
+                                    </a>
+                                </div>
+                                <!-- Action badge -->
+                                <div class="slds-col slds-shrink">
+                                    <span class="slds-badge">{row.actionLabel}</span>
+                                </div>
+                                <!-- Route badge -->
+                                <template if:true={row.routeLabel}>
+                                    <div class="slds-col slds-shrink">
+                                        <span class="slds-badge slds-theme_shade">{row.routeLabel}</span>
+                                    </div>
+                                </template>
+                                <!-- What would change hint, truncated to 120 chars -->
+                                <template if:true={row.changeHint}>
+                                    <div class="slds-col slds-size_1-of-1 slds-m-top_xx-small">
+                                        <span class="slds-text-body_small slds-text-color_weak">{row.changeHint}</span>
+                                    </div>
+                                </template>
+                            </div>
+                        </li>
+                    </template>
+                </ul>
+            </template>
+
+        </div>
+    </lightning-card>
+</template>

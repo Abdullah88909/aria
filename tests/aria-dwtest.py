@@ -1587,6 +1587,126 @@ ihr_amb = ihr(
 check('AC-077: ambiguous response has match=ambiguous, account_id=None', ihr_amb['match'] == 'ambiguous' and ihr_amb['account_id'] is None)
 check('AC-077: ambiguous response has held_count=0', ihr_amb['held_count'] == 0)
 
+# AC-081: crm-relationship — derive relationship type from SF Contact + Opportunity query results
+def rel(contacts, opps):
+    return run('crm-relationship.dwl', {}, {
+        'crmContacts': contacts,
+        'crmOpportunities': opps,
+    })
+
+check('AC-081: no contacts, no opps -> none',                rel([], [])                                        == {'type': 'none', 'owner': None})
+check('AC-081: opted-out contact -> contact_opted_out',      rel([{'HasOptedOutOfEmail': True}], [])            == {'type': 'contact_opted_out', 'owner': None})
+check('AC-081: opted-out wins over open opp',                rel([{'HasOptedOutOfEmail': True}], [{'IsClosed': False}]) == {'type': 'contact_opted_out', 'owner': None})
+check('AC-081: open opp -> open_opportunity',                rel([{'HasOptedOutOfEmail': False}], [{'IsClosed': False}]) == {'type': 'open_opportunity', 'owner': None})
+check('AC-081: not opted-out + no opp -> none',              rel([{'HasOptedOutOfEmail': False}], [])           == {'type': 'none', 'owner': None})
+
+# AC-081: crm-recommendation — build ARIA_Recommendation__c payload
+def rec(briefFit, briefTiming, crmRelationship, evidenceAgainst=None):
+    return run('crm-recommendation.dwl', {}, {
+        'briefFit': briefFit,
+        'briefTiming': briefTiming,
+        'crmRelationship': crmRelationship,
+        'accountSave': {'id': '001rec000001'},
+        'briefEvidenceAgainst': evidenceAgainst or [],
+    })
+
+# Strong fit, hot timing, no relationship -> Contact, cold_outreach
+rec_contact = rec(
+    {'score': 85, 'tier': 'A', 'data_coverage': 70},
+    {'signals': [{'status': 'detected'}], 'summary': {'total_strength': 7}},
+    {'type': 'none'}
+)
+check('AC-081: rec Contact action',         rec_contact['Action__c']  == 'Contact')
+check('AC-081: rec cold_outreach route',    rec_contact['Route__c']   == 'cold_outreach')
+check('AC-081: rec account_id set',         rec_contact['Account__c'] == '001rec000001')
+
+# Strong fit, hot timing, open_opportunity -> Contact, warm_intro
+rec_warm = rec(
+    {'score': 85, 'tier': 'A', 'data_coverage': 70},
+    {'signals': [{'status': 'detected'}], 'summary': {'total_strength': 7}},
+    {'type': 'open_opportunity'}
+)
+check('AC-081: rec warm_intro for open opp',  rec_warm['Route__c']  == 'warm_intro')
+
+# Thin coverage -> Research, research_only
+rec_research = rec(
+    {'score': 85, 'tier': 'A', 'data_coverage': 30},
+    {'signals': [{'status': 'detected'}], 'summary': {'total_strength': 7}},
+    {'type': 'none'}
+)
+check('AC-081: rec Research when coverage thin', rec_research['Action__c'] == 'Research')
+check('AC-081: rec research_only route',         rec_research['Route__c']  == 'research_only')
+
+# Weak fit, low timing -> Skip, none
+rec_skip = rec(
+    {'score': 30, 'tier': 'D', 'data_coverage': 70},
+    {'signals': [{'status': 'not_detected'}], 'summary': {'total_strength': 0}},
+    {'type': 'none'}
+)
+check('AC-081: rec Skip action',  rec_skip['Action__c'] == 'Skip')
+check('AC-081: rec none route',   rec_skip['Route__c']  == 'none')
+
+# opted_out -> Skip, none
+rec_optout = rec(
+    {'score': 85, 'tier': 'A', 'data_coverage': 70},
+    {'signals': [{'status': 'detected'}], 'summary': {'total_strength': 7}},
+    {'type': 'contact_opted_out'}
+)
+check('AC-081: opted_out -> Skip',           rec_optout['Action__c'] == 'Skip')
+check('AC-081: opted_out route is none',     rec_optout['Route__c']  == 'none')
+
+# AC-015–022: evidenceAgainst from signal checks influences decision (via briefEvidenceAgainst)
+rec_disq = rec(
+    {'score': 85, 'tier': 'A', 'data_coverage': 70},
+    {'signals': [{'status': 'detected'}], 'summary': {'total_strength': 7}},
+    {'type': 'none'},
+    evidenceAgainst=[{'type': 'disqualifier_hit', 'signal': 'news_mentions', 'detail': 'disqualifier keyword: layoffs'}]
+)
+check('AC-022: disqualifier_hit -> Skip',       rec_disq['Action__c'] == 'Skip')
+check('AC-022: disqualifier_hit route none',    rec_disq['Route__c']  == 'none')
+
+rec_entity = rec(
+    {'score': 85, 'tier': 'A', 'data_coverage': 70},
+    {'signals': [{'status': 'detected'}], 'summary': {'total_strength': 7}},
+    {'type': 'none'},
+    evidenceAgainst=[{'type': 'entity_ambiguity', 'signal': 'news_mentions', 'detail': 'entity name not found in passage'}]
+)
+check('AC-016: entity_ambiguity -> Research (buying unclear)', rec_entity['Action__c'] == 'Research')
+
+rec_franchise = rec(
+    {'score': 85, 'tier': 'A', 'data_coverage': 70},
+    {'signals': [{'status': 'detected'}], 'summary': {'total_strength': 7}},
+    {'type': 'none'},
+    evidenceAgainst=[{'type': 'franchise_authority', 'signal': 'hiring_surge', 'detail': 'franchise keyword: franchise'}]
+)
+check('AC-018: franchise_authority -> Research (buying unclear)', rec_franchise['Action__c'] == 'Research')
+
+rec_clear = rec(
+    {'score': 85, 'tier': 'A', 'data_coverage': 70},
+    {'signals': [{'status': 'detected'}], 'summary': {'total_strength': 7}},
+    {'type': 'none'},
+    evidenceAgainst=[]
+)
+check('AC-081: no evidence_against -> Contact unchanged', rec_clear['Action__c'] == 'Contact')
+check('AC-081: whatWouldChange includes disqualifiers_cleared flip', 'disqualifiers_cleared' in rec_clear['What_Would_Change__c'])
+
+# AC-080: recommendation-route — derive Route__c from Action + Relationship
+def route(action, relationship):
+    return run('recommendation-route.dwl', {}, {
+        'crmRequest': {'action': action, 'relationship': relationship},
+    })
+
+check('AC-080: Contact + none -> cold_outreach',          route('Contact', 'none')              == 'cold_outreach')
+check('AC-080: Contact + open_opportunity -> warm_intro', route('Contact', 'open_opportunity')  == 'warm_intro')
+check('AC-080: Contact + customer -> warm_intro',         route('Contact', 'customer')           == 'warm_intro')
+check('AC-080: Contact + owned_and_active -> warm_intro', route('Contact', 'owned_and_active')   == 'warm_intro')
+check('AC-080: Contact + contact_opted_out -> none',      route('Contact', 'contact_opted_out')  == 'none')
+check('AC-080: Research -> research_only',                route('Research', 'none')              == 'research_only')
+check('AC-080: Research + customer -> research_only',     route('Research', 'customer')          == 'research_only')
+check('AC-080: Watch -> none',                            route('Watch', 'none')                 == 'none')
+check('AC-080: Skip -> none',                             route('Skip', 'open_opportunity')      == 'none')
+check('AC-080: unknown action -> none',                   route('Analyze', 'none')               == 'none')
+
 print('RESULT:', 'ALL PASS' if not fails else f'{len(fails)} FAILED: {fails}')
 # The exit code is what CI reads (it never reads the words above): 0 = all passed, 1 = something failed.
 sys.exit(1 if fails else 0)
