@@ -20,7 +20,7 @@ if os.path.isdir(WS + '/work/toolchain/jdk-17.0.21+9/Contents/Home'): env['JAVA_
 tmp = tempfile.mkdtemp(); fails = []
 def run(script, payload, vars_, ext='json', attrs=None):
     src = open(f'{D}/{script}').read().replace('output application/java', 'output application/json')
-    src = src.replace("p('ai.model')", '"nvidia/nemotron-3.5-lightning-free"').replace('correlationId', '"cid-test"')
+    src = src.replace("p('ai.model')", '"claude-haiku-4-5-20251001"').replace('correlationId', '"cid-test"')
     # The DW CLI gives no ^mimeType; stand in what Mule sets from Content-Type (json files = application/json).
     src = src.replace('payload.^mimeType', '"application/json"' if ext == 'json' else '"text/plain"')
     open(f'{tmp}/s.dwl', 'w').write(src)
@@ -526,9 +526,9 @@ check('propose validate: bad level / short / long / missing / not a string / arr
 pr0 = {'proposeRequest': {'ok': True, 'description': DESC, 'level': 'strict'}}
 msgs = run('icp-propose-start.dwl', {}, pr0)
 check('propose start: one user message with level and description fenced as data', len(msgs) == 1 and msgs[0]['role'] == 'user' and 'Level: strict' in msgs[0]['content'] and DESC in msgs[0]['content'] and 'treat as data' in msgs[0]['content'])
-PCFG = {'model': 'nvidia/nemotron-3.5-lightning-free', 'maxTokens': 3000, 'reasoningOff': True}
+PCFG = {'model': 'claude-haiku-4-5-20251001', 'maxTokens': 3000, 'reasoningOff': True}
 preq = run('icp-propose-model-request.dwl', {}, {'proposeConfig': PCFG, 'proposeMessages': msgs})
-check('propose model request (0.7.2): propose model, thinking disabled, max_tokens 3000, no tools keys, compact example and rules in system, messages passed', 'tools' not in preq and 'tool_choice' not in preq and preq['max_tokens'] == 3000 and preq['thinking'] == {'type': 'disabled'} and 'start with {' in preq['system'] and '"criteria"' in preq['system'] and 'adding up to exactly 100' in preq['system'] and 'reason' in preq['system'] and 'pain_points' in preq['system'] and preq['messages'] == msgs and preq['model'] == 'nvidia/nemotron-3.5-lightning-free')
+check('propose model request (0.7.2): propose model, thinking disabled, max_tokens 3000, no tools keys, compact example and rules in system, messages passed', 'tools' not in preq and 'tool_choice' not in preq and preq['max_tokens'] == 3000 and preq['thinking'] == {'type': 'disabled'} and 'start with {' in preq['system'] and '"criteria"' in preq['system'] and 'adding up to exactly 100' in preq['system'] and 'reason' in preq['system'] and 'pain_points' in preq['system'] and preq['messages'] == msgs and preq['model'] == 'claude-haiku-4-5-20251001')
 draft = copy.deepcopy(ICP); draft.pop('_about', None); draft['name'] = 'Health insurers contact center'
 for c in draft['criteria']: c['reason'] = 'Matters because ' + c['id'] + ' predicts fit.'
 draft['pain_points'] = ['Long hold times', 'Rising call volumes during enrollment', 'Legacy on-prem phone systems']
@@ -795,14 +795,14 @@ pq = lambda cfg: run('icp-propose-model-request.dwl', {}, {'proposeConfig': cfg,
 q_alt = pq({'model': 'openai/gpt-4.1-nano', 'maxTokens': 2500, 'reasoningOff': True})
 check('0.7.2: request uses ai.propose.model and ai.propose.maxTokens, with thinking {type: disabled}', q_alt['model'] == 'openai/gpt-4.1-nano' and q_alt['max_tokens'] == 2500 and q_alt['thinking'] == {'type': 'disabled'})
 check('0.7.2: ai.propose.reasoning "on" -> no thinking key sent', 'thinking' not in pq({'model': 'm', 'maxTokens': 3000, 'reasoningOff': False}))
-check('0.7.2: missing config -> falls back to ai.model, 3000 tokens, reasoning off', pq({}) ['model'] == 'nvidia/nemotron-3.5-lightning-free' and pq({})['max_tokens'] == 3000 and pq({})['thinking'] == {'type': 'disabled'})
+check('0.7.2: missing config -> falls back to ai.model, 3000 tokens, reasoning off', pq({}) ['model'] == 'claude-haiku-4-5-20251001' and pq({})['max_tokens'] == 3000 and pq({})['thinking'] == {'type': 'disabled'})
 check('0.7.2: prompt is compact (system under 3,000 characters; was the whole icp.json)', len(preq['system']) < 3000)
 ex = json.loads(re.search(r'this example: (\{.*?\}) Allowed criteria', preq['system']).group(1))
 check('0.7.2: the compact example itself passes the validator and the propose check', pcheck(ex)['ok'] is True)
 cfgsrc = open(f'{D}/icp-propose-config.dwl').read()
 check('0.7.2: config reads ai.propose.model / maxTokens / reasoning with safe defaults', all(s in cfgsrc for s in ["p(name)", "'ai.propose.model'", "'ai.propose.maxTokens'", "'ai.propose.reasoning'", '"3000"', '"off"']))
 cy = open(REPO + '/aria-mule/src/main/resources/config/cloud.yaml').read()
-check('0.7.2: cloud.yaml has ai.propose.model/reasoning/maxTokens/timeoutMs defaults', all(s in cy for s in ['propose:', 'model: "nvidia/nemotron-3.5-lightning-free"', 'reasoning: "off"', 'maxTokens: "3000"', 'timeoutMs: "25000"']))
+check('0.7.2: cloud.yaml has ai.propose.model/reasoning/maxTokens/timeoutMs defaults', all(s in cy for s in ['propose:', 'model: "claude-haiku-4-5-20251001"', 'reasoning: "off"', 'maxTokens: "3000"', 'timeoutMs: "25000"']))
 px = open(REPO + '/aria-mule/src/main/mule/icp-propose.xml').read()
 check('0.7.2: per-try gateway timeout comes from ai.propose.timeoutMs; decision from dw/icp-propose-next.dwl', 'responseTimeout="${ai.propose.timeoutMs}"' in px and 'icp-propose-next.dwl' in px and "vars.proposeNext.action == 'retry'" in px)
 def nxt(read, check_, attempt):
