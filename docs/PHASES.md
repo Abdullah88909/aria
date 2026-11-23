@@ -85,7 +85,8 @@ Exit: double-click Approve sends one email. Provider accepted but CRM write fail
 
 **Phase 5 — Inbound and crossover.** Branch `feat/phase-5-inbound`.
 Goal: demo-request intake, confident vs ambiguous match, hold on a pending cold draft, correct timeline order (A8).
-Exit: race tests pass for request-before-send and request-after-send.
+Addition (Abdullah, 2026-11-22): when a rep likes a discovered company, ARIA should be able to create a Salesforce Account for it. A new Mule endpoint (POST /api/v1/account/create) writes the company name, website, and Clay firmographics to the org. Needs /aria-spec before build — run it at the start of Phase 5.
+Exit: race tests pass for request-before-send and request-after-send. "Save to Salesforce" creates an Account record from a discover result.
 
 **Phase 6 — AI judgment and evaluation.** Branch `feat/phase-6-eval`.
 Goal: split research, analysis, verification and drafting. Run 30–50 seller cases, comparing rules, AI, and AI plus verifier. Buying-group map and reply-to-next-step (item 8). Deep research mode with source packs (item 7).
