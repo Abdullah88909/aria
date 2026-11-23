@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Route__c</fullName>
+    <label>Route</label>
+    <required>false</required>
+    <type>Picklist</type>
+    <valueSet>
+        <restricted>true</restricted>
+        <valueSetDefinition>
+            <!-- cold_outreach: no prior relationship; Contact action -->
+            <value><fullName>cold_outreach</fullName><default>false</default><label>Cold outreach</label></value>
+            <!-- warm_intro: existing relationship (open opp, customer, owned-active); Contact action -->
+            <value><fullName>warm_intro</fullName><default>false</default><label>Warm intro</label></value>
+            <!-- inbound_follow_up: inbound request matched this account -->
+            <value><fullName>inbound_follow_up</fullName><default>false</default><label>Inbound follow-up</label></value>
+            <!-- research_only: Research action regardless of relationship -->
+            <value><fullName>research_only</fullName><default>false</default><label>Research only</label></value>
+            <!-- none: Watch, Skip, or opted-out contact -->
+            <value><fullName>none</fullName><default>false</default><label>—</label></value>
+        </valueSetDefinition>
+    </valueSet>
+</CustomField>
