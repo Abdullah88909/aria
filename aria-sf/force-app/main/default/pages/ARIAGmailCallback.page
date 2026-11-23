@@ -1,0 +1,31 @@
+<apex:page controller="ARIAGmailCallbackController" showHeader="false" sidebar="false" standardStylesheets="false" applyBodyTag="false" contentType="text/html">
+<html>
+<head>
+    <meta charset="UTF-8" />
+    <title>ARIA - Gmail</title>
+    <style>
+        body { font-family: sans-serif; padding: 40px; text-align: center; }
+        .icon { font-size: 48px; margin-bottom: 16px; }
+        h2   { font-size: 20px; margin-bottom: 8px; }
+        p    { color: #555; }
+    </style>
+</head>
+<body>
+    <apex:outputPanel rendered="{!success}">
+        <div class="icon">&#10003;</div>
+        <h2>Gmail connected!</h2>
+        <apex:outputPanel rendered="{!NOT(ISNULL(gmailEmail))}">
+            <p>Connected as <strong><apex:outputText value="{!gmailEmail}" /></strong></p>
+        </apex:outputPanel>
+        <p>You can close this tab and return to Salesforce.</p>
+        <script>setTimeout(function(){ window.close(); }, 2500);</script>
+    </apex:outputPanel>
+    <apex:outputPanel rendered="{!NOT(success)}">
+        <div class="icon">&#10007;</div>
+        <h2>Connection failed</h2>
+        <p><apex:outputText value="{!errorMsg}" /></p>
+        <p>Close this tab and try again from Salesforce.</p>
+    </apex:outputPanel>
+</body>
+</html>
+</apex:page>
