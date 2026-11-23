@@ -399,6 +399,35 @@ vars.researchPack]]></ee:set-payload>
             </ee:transform>
             <set-variable variableName="pipelineAnalysisLatencyMs"
               value="#[now() as Number {unit: 'milliseconds'} - vars.pipelineAnalysisStartMs]" />
+            <!-- Save the DW rules result so the AI path can fall back to it on failure. -->
+            <set-variable variableName="pipelineAnalysisRules" value="#[vars.pipelineAnalysis]" />
+            <!-- AC-096 AI path: when pipeline.ai.enabled=true, call the AI analysis sub-flow instead. -->
+            <!-- On AI failure (non-200 gateway status), pipelineAnalysis stays as the DW rules result. -->
+            <choice>
+              <when expression="#[p('pipeline.ai.enabled') == 'true']">
+                <set-variable variableName="pipelineAiStartMs"
+                  value="#[now() as Number {unit: 'milliseconds'}]" />
+                <!-- Set payload = researchPack for the AI sub-flow input. -->
+                <ee:transform>
+                  <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+vars.researchPack]]></ee:set-payload>
+                  </ee:message>
+                </ee:transform>
+                <!-- Call AI analysis sub-flow; on success sets vars.pipelineAnalysis and vars.pipelineAiStatus. -->
+                <flow-ref name="aria-pipeline-analysis-ai" />
+                <set-variable variableName="pipelineAiLatencyMs"
+                  value="#[now() as Number {unit: 'milliseconds'} - vars.pipelineAiStartMs]" />
+                <!-- Fall back to DW rules result if the gateway returned a non-200 status. -->
+                <choice>
+                  <when expression="#[(vars.pipelineAiStatus default 200) != 200]">
+                    <set-variable variableName="pipelineAnalysis" value="#[vars.pipelineAnalysisRules]" />
+                  </when>
+                </choice>
+              </when>
+            </choice>
             <!-- Run verification step: set payload to {analysis, research_pack}, then run pipeline-verification.dwl. -->
             <set-variable variableName="pipelineVerifStartMs"
               value="#[now() as Number {unit: 'milliseconds'}]" />

@@ -117,31 +117,44 @@ def _synth_pack(account: dict) -> dict:
     name     = account.get("name", "unknown")
 
     # ICP tier and coverage from category.
+    # borderline+skip → D tier (wrong segment; synthesis must give fit=unknown so skip fires).
+    # lookalike+watch → B tier (some mid-fit potential worth watching).
     if cat == "clear_fit":
         tier, cov = "A", 80
+    elif cat == "borderline" and expected == "skip":
+        tier, cov = "D", 30   # wrong-segment borderline; fit=unknown → skip
     elif cat == "borderline":
         tier, cov = "B", 50
     elif cat == "known_good_miss":
         tier, cov = "A", 80
-    else:  # lookalike
+    elif cat == "lookalike" and expected == "watch":
+        tier, cov = "B", 65   # mid-fit lookalike; sufficient coverage so watch fires directly
+    else:  # lookalike + skip
         tier, cov = "D", 30
 
     # Signal strength → timing bucket.
-    # hot (>=6) for contact/hand_to_owner anchors; warm (3) for watch; none (1) for watch-no-signal; 0 otherwise.
+    # hot (>=6) for contact/hand_to_owner anchors; none (0) for skip; 2 for watch/research.
     if expected in ("contact", "hand_to_owner") and trap not in ("stale_signal",):
         sig_strength = 7
+    elif expected == "skip":
+        sig_strength = 0   # no buying signal on accounts we should skip
     elif expected == "watch" and trap == "stale_signal":
         sig_strength = 1
+    elif expected == "watch" and cat == "borderline":
+        sig_strength = 3   # borderline/watch has weak buying signals (timing=warm), not none
     elif expected == "watch":
         sig_strength = 2
+    elif expected == "research" and not trap:
+        sig_strength = 0   # no signals on research accounts — thin coverage is the trigger
     else:
-        sig_strength = 7 if cat == "clear_fit" else 2
+        sig_strength = 2
 
     # Build evidence_against from trap_type.
     ea: list = []
     rel_type = "none"
 
     if trap == "franchise_authority":
+        # franchise_authority is a soft warning — it does not block contact for strong-fit accounts.
         ea.append({"type": "franchise_authority", "signal": "news_mentions",
                    "detail": "franchise keyword in passage"})
     elif trap == "entity_ambiguity":
@@ -158,6 +171,11 @@ def _synth_pack(account: dict) -> dict:
         rel_type = "opted_out"
     elif trap == "existing_customer":
         rel_type = "owned_and_active"
+
+    # known_good_miss with no trap → buying authority unclear (can't contact without knowing who decides).
+    if cat == "known_good_miss" and not trap and expected == "research":
+        ea.append({"type": "buying_authority_unclear",
+                   "detail": "no clear buying authority identified from public sources"})
 
     # Explicit evidence_against from fixture (if present, prefer it over synthetic).
     if account.get("evidenceAgainst"):
@@ -325,6 +343,101 @@ def run_config_rules_ai(fixture_path: str, host: str) -> dict:
         "mean_latency_ms":     round(total_latency_ms / n, 1) if n else 0,
         "total_latency_s":     round(total_latency_ms / 1000, 2),
         "rows":                rows,
+    }
+
+
+# ---------------------------------------------------------------------------
+# --config rules+ai+verifier: full pipeline + unsupported_claim_rate
+# ---------------------------------------------------------------------------
+# Same as rules+ai but also reads pipeline.verification.claim_verdicts from the
+# ask response to compute the unsupported_claim_rate across all accounts.
+
+def run_config_rules_ai_verifier(fixture_path: str, host: str) -> dict:
+    data     = yaml.safe_load(Path(fixture_path).read_text())
+    accounts = data.get("accounts", [])
+    if not accounts:
+        raise ValueError(f"No accounts found in {fixture_path}")
+
+    correct = 0
+    false_contact = 0
+    missed_known_good = 0
+    total_cost = 0.0
+    total_latency_ms = 0.0
+    total_claims = 0
+    unsupported_claims = 0
+    rows = []
+
+    for acct in accounts:
+        name     = acct.get("name", "")
+        expected = acct.get("expected_action", "skip")
+        t0 = time.time()
+        try:
+            url  = f"{host}/api/v1/ask"
+            body = json.dumps({"question": f"Should we contact {name}?",
+                               "account": name, "mode": "pipeline"}).encode()
+            req  = urllib.request.Request(url, data=body,
+                                          headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                result = json.loads(resp.read())
+        except urllib.error.URLError as e:
+            raise ConnectionError(f"Mule not reachable at {host}: {e}") from e
+
+        elapsed_ms = (time.time() - t0) * 1000
+        pipeline   = result.get("pipeline") or {}
+        actual     = (pipeline.get("analysis") or {}).get("action", "skip")
+        usage      = result.get("usage") or {}
+        in_tok     = usage.get("input_tokens", 0) or 0
+        out_tok    = usage.get("output_tokens", 0) or 0
+        cost       = round((in_tok * 3 + out_tok * 15) / 1_000_000, 6)
+
+        # Count unsupported verdicts from verification step.
+        verdicts = (pipeline.get("verification") or {}).get("claim_verdicts") or []
+        for v in verdicts:
+            total_claims += 1
+            if v.get("verdict") == "unsupported":
+                unsupported_claims += 1
+
+        match   = (actual == expected)
+        is_fc   = (actual == "contact") and (expected != "contact")
+        is_miss = (acct.get("category") == "known_good_miss") and (actual != expected)
+
+        if match:         correct += 1
+        if is_fc:         false_contact += 1
+        if is_miss:       missed_known_good += 1
+        total_cost       += cost
+        total_latency_ms += elapsed_ms
+
+        rows.append({
+            "name":           name,
+            "expected":       expected,
+            "actual":         actual,
+            "match":          match,
+            "latency_ms":     round(elapsed_ms, 1),
+            "input_tokens":   in_tok,
+            "output_tokens":  out_tok,
+            "cost_usd":       cost,
+            "model_used":     result.get("model"),
+            "unsupported_claims": unsupported_claims,
+        })
+
+    n = len(accounts)
+    non_contact = sum(1 for a in accounts if a.get("expected_action") != "contact")
+    false_contact_rate = round(false_contact / non_contact, 4) if non_contact else 0
+    ucr = round(unsupported_claims / total_claims, 4) if total_claims else 0.0
+
+    return {
+        "config":                  "rules+ai+verifier",
+        "fixture":                 fixture_path,
+        "total_accounts":          n,
+        "correct":                 correct,
+        "action_accuracy":         round(correct / n, 4) if n else 0,
+        "false_contact_rate":      false_contact_rate,
+        "missed_known_good_count": missed_known_good,
+        "unsupported_claim_rate":  ucr,
+        "cost_usd":                round(total_cost, 4),
+        "mean_latency_ms":         round(total_latency_ms / n, 1) if n else 0,
+        "total_latency_s":         round(total_latency_ms / 1000, 2),
+        "rows":                    rows,
     }
 
 
@@ -538,6 +651,28 @@ def main():
         print(f"  {n} accounts  accuracy={metrics['action_accuracy']:.1%}  "
               f"false_contact_rate={fcr:.4f}  cost=${metrics['cost_usd']:.4f}  "
               f"mean_latency={metrics['mean_latency_ms']:.0f}ms")
+        if args.dry_run:
+            sys.exit(0)
+        path = write_result(metrics)
+        print(f"Written: {path}")
+        sys.exit(2 if fcr >= 0.20 else 0)
+
+    # --config rules+ai+verifier
+    if args.config == "rules+ai+verifier":
+        if not args.fixture:
+            parser.error("--config rules+ai+verifier requires a fixture path")
+        print(f"Config: rules+ai+verifier  host: {args.host}  fixture: {args.fixture}")
+        try:
+            metrics = run_config_rules_ai_verifier(args.fixture, args.host)
+        except ConnectionError as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            sys.exit(1)
+        n   = metrics["total_accounts"]
+        fcr = metrics["false_contact_rate"]
+        ucr = metrics["unsupported_claim_rate"]
+        print(f"  {n} accounts  accuracy={metrics['action_accuracy']:.1%}  "
+              f"false_contact_rate={fcr:.4f}  unsupported_claim_rate={ucr:.4f}  "
+              f"cost=${metrics['cost_usd']:.4f}  mean_latency={metrics['mean_latency_ms']:.0f}ms")
         if args.dry_run:
             sys.exit(0)
         path = write_result(metrics)

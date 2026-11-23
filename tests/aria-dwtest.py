@@ -1757,8 +1757,8 @@ greenway_analysis  = analysis('greenway-retail.json')
 meadowbrook_analysis = analysis('meadowbrook.json')
 clearfield_analysis  = analysis('clearfield-tools.json')
 
-# Harbor & Pine: franchise_authority in evidence_against -> research
-check('AC-098: harbor-and-pine -> research',           harbor_analysis.get('action') == 'research')
+# Harbor & Pine: franchise_authority is a soft warning — strong fit + hot timing → contact (rep verifies franchise structure)
+check('AC-098: harbor-and-pine -> contact',            harbor_analysis.get('action') == 'contact')
 check('AC-098: harbor-and-pine readings.fit strong',   harbor_analysis.get('readings', {}).get('fit') == 'strong')
 check('AC-098: harbor-and-pine what_would_change non-empty', bool(harbor_analysis.get('what_would_change')))
 check('AC-098: harbor-and-pine provider=dataweave',    harbor_analysis.get('provider') == 'dataweave')

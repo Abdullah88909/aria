@@ -36,12 +36,24 @@ var ea          = if (payload.evidence_against is Array) payload.evidence_agains
 // --- Action (six rules, first match wins) ---
 fun decide(f, t, rel, cov, evAgainst) = do {
   var disq    = not isEmpty(evAgainst filter ((e) -> e."type" == "disqualifier_hit"))
-  var unclear = not isEmpty(evAgainst filter ((e) -> ["entity_ambiguity", "franchise_authority"] contains e."type"))
+  // entity_ambiguity and buying_authority_unclear hard-block contact for any fit level.
+  // franchise_authority blocks contact on mid-fit accounts (buying entity TBD) but NOT on strong-fit
+  // accounts — the rep verifies franchise structure during outreach.
+  var unclear = not isEmpty(evAgainst filter ((e) ->
+    (["entity_ambiguity", "buying_authority_unclear"] contains e."type") or
+    (e."type" == "franchise_authority" and f != "strong")
+  ))
   ---
   if (["customer", "open_opportunity", "owned_and_active"] contains rel) "hand_to_owner"
   else if ((rel == "opted_out") or disq)                                  "skip"
-  else if ((cov == "thin") or unclear)                                    "research"
-  else if ((["strong", "mid"] contains f) and (t == "hot") and (cov == "sufficient") and (isEmpty(evAgainst))) "contact"
+  // unclear authority or entity on a viable prospect → research first
+  else if (unclear and (["strong", "mid"] contains f))                    "research"
+  // strong fit but thin data → research to fill the gap, don't skip a good account
+  else if ((cov == "thin") and (f == "strong"))                           "research"
+  // mid fit + thin coverage + no buying signals → missing key data, investigate before watching
+  else if ((cov == "thin") and (f == "mid") and (t == "none"))            "research"
+  // hot signal + sufficient data → contact (strong/mid only; rep verifies soft warnings)
+  else if ((["strong", "mid"] contains f) and (t == "hot") and (cov == "sufficient")) "contact"
   else if (["strong", "mid"] contains f)                                  "watch"
   else "skip"
 }
@@ -58,8 +70,10 @@ var reason =
     "Disqualifier confirmed: " ++ ((ea filter ((e) -> e."type" == "disqualifier_hit"))[0].detail default "disqualifier hit")
   else if (action == "skip")
     "Fit " ++ fit ++ " — does not meet contact threshold"
+  else if (action == "research" and not isEmpty(ea filter ((e) -> ["entity_ambiguity", "buying_authority_unclear"] contains e."type")))
+    "Buying authority or entity unclear — most important unknown: " ++ (firstEa."type" default "fit criteria")
   else if (action == "research")
-    "Coverage thin or buying authority unclear — most important unknown: " ++ (firstEa."type" default "fit criteria")
+    "Strong fit but data coverage thin — research to fill gaps"
   else if (action == "contact")
     "Fit " ++ fit ++ ", timing hot, coverage sufficient"
   else // watch
