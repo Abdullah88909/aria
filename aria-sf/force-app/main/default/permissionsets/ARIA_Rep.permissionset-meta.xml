@@ -55,6 +55,11 @@
         <field>ARIA_Recommendation__c.What_Would_Change__c</field>
         <readable>true</readable>
     </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>ARIA_Recommendation__c.Route__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
 
     <!-- ARIA_Recommendation__c: full CRUD -->
     <objectPermissions>
@@ -122,10 +127,4 @@
         <viewAllRecords>false</viewAllRecords>
     </objectPermissions>
 
-    <!-- AC-079: Route__c on ARIA_Recommendation__c — readable, not editable -->
-    <fieldPermissions>
-        <editable>false</editable>
-        <field>ARIA_Recommendation__c.Route__c</field>
-        <readable>true</readable>
-    </fieldPermissions>
 </PermissionSet>

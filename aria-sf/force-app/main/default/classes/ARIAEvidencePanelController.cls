@@ -309,9 +309,12 @@ public with sharing class ARIAEvidencePanelController {
             }
         }
         List<ARIA_Recommendation__c> deduped = byAccount.values();
-        // Sort by action priority again after dedup (Map doesn't preserve order).
         deduped.sort(new ActionComparator());
-        return deduped.size() > 5 ? deduped.subList(0, 5) : deduped;
+        List<ARIA_Recommendation__c> result = new List<ARIA_Recommendation__c>();
+        for (Integer i = 0; i < Math.min(5, deduped.size()); i++) {
+            result.add(deduped[i]);
+        }
+        return result;
     }
 
     // Comparator for action priority: Contact < Research < Watch < Skip.
