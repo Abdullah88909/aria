@@ -1845,6 +1845,87 @@ check('AC-100: harbor action with unsupported ea -> not an assertion with unsupp
       not any(c.get('type') == 'assertion' and c.get('verdict') == 'unsupported' for c in harbor_action_entries))
 
 # =============================================================================
+# AC-106: pipeline-buyer-role — deterministic role from matched trigger hypothesis.
+# =============================================================================
+
+def buyer_role(matched_triggers, account=None, icp_result=None):
+    pack = {
+        'matched_triggers': matched_triggers,
+        'account':          account or {},
+        'icp_result':       icp_result or {},
+    }
+    return run('pipeline-buyer-role.dwl', pack, {})
+
+# Harbor & Pine: "new locations -> inventory spread across sites" -> Head of Operations.
+hp_triggers = [{'signal': 'news_mentions', 'hypothesis': 'new locations -> inventory spread across sites'}]
+hp_role = buyer_role(hp_triggers)
+check('AC-106: matched trigger -> buyer_role non-null',   hp_role.get('buyer_role') is not None)
+check('AC-106: new-locations trigger -> Head of Operations', hp_role.get('buyer_role') == 'Head of Operations')
+check('AC-106: confidence is inferred',                   hp_role.get('confidence') == 'inferred')
+check('AC-106: trigger_hypothesis populated',             bool(hp_role.get('trigger_hypothesis')))
+
+# No matched triggers -> buyer_role is null.
+no_role = buyer_role([])
+check('AC-106: no triggers -> buyer_role null',           no_role.get('buyer_role') is None)
+check('AC-106: no triggers -> confidence unknown',        no_role.get('confidence') == 'unknown')
+
+# Hiring trigger -> COO.
+hire_triggers = [{'signal': 'hiring_surge', 'hypothesis': 'hiring growth -> capacity expansion signal'}]
+hire_role = buyer_role(hire_triggers)
+check('AC-106: hiring trigger -> Chief Operating Officer', hire_role.get('buyer_role') == 'Chief Operating Officer')
+
+# =============================================================================
+# AC-107: pipeline-next-step — action -> one-line next step string.
+# =============================================================================
+
+def next_step(action, reason='', ea=None, buyer_role_str=None, account_name='Acme Corp'):
+    pack = {
+        'action':       action,
+        'reason':       reason,
+        'readings':     {'evidence_against': ea or []},
+        'buyer_role':   buyer_role_str,
+        'account_name': account_name,
+    }
+    return run('pipeline-next-step.dwl', pack, {})
+
+# contact with buyer_role -> includes role and account name.
+ns_contact = next_step('contact', buyer_role_str='Head of Operations', account_name='Harbor & Pine')
+check('AC-107: contact -> non-empty next_step',           bool(ns_contact.get('next_step')))
+check('AC-107: contact -> starts with Send',              (ns_contact.get('next_step') or '').startswith('Send'))
+check('AC-107: contact -> includes buyer role',           'Head of Operations' in (ns_contact.get('next_step') or ''))
+
+# contact without buyer_role -> fallback.
+ns_contact_nb = next_step('contact', account_name='Ridgeline Outdoor')
+check('AC-107: contact no role -> still non-empty',       bool(ns_contact_nb.get('next_step')))
+check('AC-107: contact no role -> starts with Send',      (ns_contact_nb.get('next_step') or '').startswith('Send'))
+
+# research with entity_ambiguity -> humanised unknown.
+ns_research = next_step('research', ea=[{'type': 'entity_ambiguity', 'detail': 'ambiguous'}])
+check('AC-107: research -> non-empty',                    bool(ns_research.get('next_step')))
+check('AC-107: research -> starts with Confirm',          (ns_research.get('next_step') or '').startswith('Confirm'))
+check('AC-107: research -> mentions entity identity',     'entity identity' in (ns_research.get('next_step') or ''))
+
+# research with buying_authority_unclear.
+ns_res_ba = next_step('research', ea=[{'type': 'buying_authority_unclear', 'detail': 'unclear'}])
+check('AC-107: research buying_authority -> mentions buying authority',
+      'buying authority' in (ns_res_ba.get('next_step') or ''))
+
+# watch -> 30-day reminder.
+ns_watch = next_step('watch')
+check('AC-107: watch -> non-empty',                       bool(ns_watch.get('next_step')))
+check('AC-107: watch -> mentions 30-day',                 '30-day' in (ns_watch.get('next_step') or ''))
+
+# hand_to_owner -> route message.
+ns_hto = next_step('hand_to_owner')
+check('AC-107: hand_to_owner -> non-empty',               bool(ns_hto.get('next_step')))
+check('AC-107: hand_to_owner -> mentions owner',          'owner' in (ns_hto.get('next_step') or '').lower())
+
+# skip -> remove from list with reason.
+ns_skip = next_step('skip', reason='Fit unknown — does not meet contact threshold')
+check('AC-107: skip -> non-empty',                        bool(ns_skip.get('next_step')))
+check('AC-107: skip -> starts with Remove',               (ns_skip.get('next_step') or '').startswith('Remove'))
+
+# =============================================================================
 # AC-101: backward compat — pre-Phase-6 ask-response keys are unchanged.
 # =============================================================================
 check('AC-101: answer key present and is string', isinstance(ask_resp.get('answer'), str))

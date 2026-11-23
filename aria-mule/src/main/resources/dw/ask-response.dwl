@@ -33,7 +33,12 @@ output application/json
       readings:          if (vars.pipelineAnalysis is Object) vars.pipelineAnalysis.readings          else null,
       action:            if (vars.pipelineAnalysis is Object) vars.pipelineAnalysis.action            else null,
       reason:            if (vars.pipelineAnalysis is Object) vars.pipelineAnalysis.reason            else null,
-      what_would_change: if (vars.pipelineAnalysis is Object) vars.pipelineAnalysis.what_would_change else null
+      what_would_change: if (vars.pipelineAnalysis is Object) vars.pipelineAnalysis.what_would_change else null,
+      // AC-106: most likely buyer role inferred from matched trigger hypothesis (null when unknown).
+      buyer_role:        vars.pipelineBuyerRole.buyer_role        default null,
+      trigger_hypothesis: vars.pipelineBuyerRole.trigger_hypothesis default null,
+      // AC-107: one-line rep-facing next step derived from action.
+      next_step:         vars.pipelineNextStep.next_step          default null
     },
     verification: {
       latency_ms:    vars.pipelineVerifLatencyMs default null,

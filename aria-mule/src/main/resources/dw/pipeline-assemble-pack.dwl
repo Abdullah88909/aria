@@ -30,9 +30,9 @@ var sourcePaths = if (vars.sources is Array)
   (vars.sources map ((u) -> {url: (u as String), title: null, snippet: null, age_days: null}))
   else []
 
-// Evidence-against: not yet populated from ask loop (signal-event-check runs in crm.xml).
-// Will be non-empty once signals.xml is wired to pipeline-research.xml.
-var evidenceAgainst: Array = []
+// Evidence-against: populated by signal-event-check + signal-disqualifier-check in ask.xml
+// before this script runs. Falls back to [] if the checks were skipped.
+var evidenceAgainst = if (vars.pipelineEvidenceAgainst is Array) vars.pipelineEvidenceAgainst else []
 
 // Account from ICP result domain/company fields.
 var account = {

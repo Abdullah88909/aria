@@ -375,6 +375,54 @@ vars.recorded.sources]]></ee:set-variable>
               value="#[now() as Number {unit: 'milliseconds'} - vars.askStartMs]" />
             <set-variable variableName="pipelineResearchModel"
               value="#[vars.reply.model default null]" />
+            <!-- Run signal checks to populate evidence_against before assembling the research_pack. -->
+            <!-- Set payload = signals result (the shape signal-event-check expects). -->
+            <ee:transform>
+              <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+vars.pipelineSignalsResult default {signals: [], summary: {}}]]></ee:set-payload>
+              </ee:message>
+              <ee:variables>
+                <!-- Build vars.account from the ICP result so signal-event-check can compare names/domains. -->
+                <ee:set-variable variableName="account"><![CDATA[%dw 2.0
+output application/java
+var icp = vars.pipelineIcpResult default {}
+---
+{
+  name:    if (icp.company.name is String) icp.company.name else (icp.domain default ""),
+  domain:  if (icp.domain is String) icp.domain else "",
+  country: if (icp.company.location is String) icp.company.location else "United States"
+}]]></ee:set-variable>
+                <!-- Seller config: Stockwise disqualifiers and trigger hypotheses. -->
+                <ee:set-variable variableName="seller"><![CDATA[%dw 2.0
+output application/java
+---
+{
+  disqualifiers: ["layoffs", "lay off", "laying off", "hiring freeze", "restructuring", "bankruptcy", "chapter 11"],
+  triggers: [
+    {signal: "news_mentions", hypothesis: "new locations -> inventory spread across sites"},
+    {signal: "hiring_surge",  hypothesis: "hiring growth -> capacity expansion signal"}
+  ]
+}]]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+            <!-- Entity, franchise, location, stale and syndication checks. -->
+            <ee:transform>
+              <ee:variables>
+                <ee:set-variable variableName="pipelineEventCheck" resource="dw/signal-event-check.dwl" />
+              </ee:variables>
+            </ee:transform>
+            <!-- Disqualifier and trigger checks. -->
+            <ee:transform>
+              <ee:variables>
+                <ee:set-variable variableName="pipelineDisqCheck" resource="dw/signal-disqualifier-check.dwl" />
+              </ee:variables>
+            </ee:transform>
+            <!-- Merge both check results into the pipeline evidence_against list. -->
+            <set-variable variableName="pipelineEvidenceAgainst"
+              value="#[(vars.pipelineEventCheck.evidence_against default []) ++ (vars.pipelineDisqCheck.evidence_against default [])]" />
             <!-- Assemble research_pack from captured tool results. -->
             <ee:transform>
               <ee:variables>
@@ -428,6 +476,44 @@ vars.researchPack]]></ee:set-payload>
                 </choice>
               </when>
             </choice>
+            <!-- AC-106: buyer-role map — infer the most likely buyer role from matched trigger hypothesis. -->
+            <ee:transform>
+              <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+{
+  matched_triggers: vars.pipelineDisqCheck.matched_triggers default [],
+  account:          vars.researchPack.account  default {},
+  icp_result:       vars.researchPack.icp_result default {}
+}]]></ee:set-payload>
+              </ee:message>
+            </ee:transform>
+            <ee:transform>
+              <ee:variables>
+                <ee:set-variable variableName="pipelineBuyerRole" resource="dw/pipeline-buyer-role.dwl" />
+              </ee:variables>
+            </ee:transform>
+            <!-- AC-107: next-step — map action to a one-line rep-facing next step. -->
+            <ee:transform>
+              <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+{
+  action:       vars.pipelineAnalysis.action       default "skip",
+  reason:       vars.pipelineAnalysis.reason       default "",
+  readings:     vars.pipelineAnalysis.readings     default {},
+  buyer_role:   vars.pipelineBuyerRole.buyer_role  default null,
+  account_name: vars.researchPack.account.name     default "this account"
+}]]></ee:set-payload>
+              </ee:message>
+            </ee:transform>
+            <ee:transform>
+              <ee:variables>
+                <ee:set-variable variableName="pipelineNextStep" resource="dw/pipeline-next-step.dwl" />
+              </ee:variables>
+            </ee:transform>
             <!-- Run verification step: set payload to {analysis, research_pack}, then run pipeline-verification.dwl. -->
             <set-variable variableName="pipelineVerifStartMs"
               value="#[now() as Number {unit: 'milliseconds'}]" />

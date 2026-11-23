@@ -56,6 +56,52 @@ vars.toolCall ++ {name: "buying_signals"}]]></ee:set-variable>
     <flow-ref name="aria-tool-buying-signals" />
     <!-- Capture signals result. -->
     <set-variable variableName="pipelineSignalsResult" value="#[payload]" />
+    <!-- Run signal checks to build evidence_against. -->
+    <set-variable variableName="step" value="pipeline_research_signal_checks" />
+    <!-- Set payload = signals result for the check scripts. -->
+    <ee:transform>
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+vars.pipelineSignalsResult default {signals: [], summary: {}}]]></ee:set-payload>
+      </ee:message>
+      <ee:variables>
+        <!-- Build vars.account from ICP result. -->
+        <ee:set-variable variableName="account"><![CDATA[%dw 2.0
+output application/java
+var icp = vars.pipelineIcpResult default {}
+---
+{
+  name:    if (icp.company.name is String) icp.company.name else (icp.domain default ""),
+  domain:  if (icp.domain is String) icp.domain else "",
+  country: if (icp.company.location is String) icp.company.location else "United States"
+}]]></ee:set-variable>
+        <!-- Seller config: Stockwise defaults. -->
+        <ee:set-variable variableName="seller"><![CDATA[%dw 2.0
+output application/java
+---
+{
+  disqualifiers: ["layoffs", "lay off", "laying off", "hiring freeze", "restructuring", "bankruptcy", "chapter 11"],
+  triggers: [
+    {signal: "news_mentions", hypothesis: "new locations -> inventory spread across sites"},
+    {signal: "hiring_surge",  hypothesis: "hiring growth -> capacity expansion signal"}
+  ]
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <ee:transform>
+      <ee:variables>
+        <ee:set-variable variableName="pipelineEventCheck" resource="dw/signal-event-check.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <ee:transform>
+      <ee:variables>
+        <ee:set-variable variableName="pipelineDisqCheck" resource="dw/signal-disqualifier-check.dwl" />
+      </ee:variables>
+    </ee:transform>
+    <set-variable variableName="pipelineEvidenceAgainst"
+      value="#[(vars.pipelineEventCheck.evidence_against default []) ++ (vars.pipelineDisqCheck.evidence_against default [])]" />
     <!-- Assemble research_pack from both tool results. -->
     <set-variable variableName="step" value="pipeline_research_assemble" />
     <ee:transform>

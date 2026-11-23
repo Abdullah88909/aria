@@ -1,0 +1,83 @@
+# AC-105: Nightly eval run — runs --config rules against the 40-case fixture.
+# Fails CI when false_contact_rate >= 0.20 (score-eval-set.py exits 2 on regression).
+# Runs nightly at 02:00 UTC and on every push to main.
+name: Nightly eval
+
+on:
+  # Nightly at 02:00 UTC.
+  schedule:
+    - cron: "0 2 * * *"
+  # Also on every push to main so a merge that breaks accuracy is caught immediately.
+  push:
+    branches: [main]
+  # Allow a manual trigger from the Actions tab.
+  workflow_dispatch:
+
+# Least privilege: write only to allow committing the results file.
+permissions:
+  contents: write
+
+# Cancel a superseded scheduled run (not push — each push commit is distinct).
+concurrency:
+  group: nightly-eval-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Same DataWeave CLI version as ci.yml.
+  DW_CLI_VERSION: "2.12.3"
+  DW_CLI_SHA256: "e99fc66ca7922e7ba8a780ef24557fff3367ce129460e778d58ed05ae1b4950c"
+
+jobs:
+  eval:
+    name: Rules eval (offline DataWeave)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          # Need push access to commit the results file.
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install PyYAML
+        run: pip install --quiet pyyaml
+
+      - name: Install DataWeave CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/dw.zip" \
+            "https://github.com/mulesoft/data-weave-cli/releases/download/v${DW_CLI_VERSION}/dw-cli-${DW_CLI_VERSION}-linux-x86_64.zip"
+          echo "${DW_CLI_SHA256}  $RUNNER_TEMP/dw.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/dw.zip" -d "$RUNNER_TEMP/dw"
+          echo "DW_HOME=$RUNNER_TEMP/dw"       >> "$GITHUB_ENV"
+          echo "ARIA_DW_BIN=$RUNNER_TEMP/dw/bin/dw" >> "$GITHUB_ENV"
+
+      - name: Run rules eval
+        id: eval
+        # Exit 2 from score-eval-set.py means false_contact_rate >= 0.20 (regression).
+        # Exit 1 means a hard error (fixture missing, DW crash, etc.).
+        run: |
+          python3 scripts/score-eval-set.py \
+            --config rules \
+            evals/expected/stockwise-discovery.yml
+
+      - name: Commit results file
+        # Always commit, even on regression, so the history is preserved.
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          # Stage only the new results file; nothing else should have changed.
+          git add evals/results/
+          # Skip commit if nothing changed (e.g. collision suffix applied to same-day run).
+          git diff --cached --quiet && echo "No new results file to commit." && exit 0
+          git commit -m "chore(eval): nightly rules eval $(date -u +%Y-%m-%d)"
+          git push
