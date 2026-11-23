@@ -1,0 +1,32 @@
+{
+  "account": {"name": "Clearfield Tools", "domain": "clearfieldtools.com", "country": "United States"},
+  "icp_result": {"tier": "A", "data_coverage": 80, "missing_data": []},
+  "signals_result": {
+    "signals": [
+      {
+        "signal": "news_mentions",
+        "status": "detected",
+        "evidence": "Clearfield Tools announces layoffs amid restructuring efforts across retail division",
+        "quote": "",
+        "age_days": 5,
+        "pageKind": "news"
+      }
+    ],
+    "summary": {"total_strength": 7, "detected_count": 1, "top_signals": ["news_mentions"]},
+    "status": "ran"
+  },
+  "relationship": {"type": "none", "owner": null},
+  "evidence_against": [
+    {"type": "disqualifier_hit", "signal": "news_mentions", "detail": "layoffs keyword detected in signal passage"}
+  ],
+  "source_passages": [
+    {
+      "url": "https://news.example.com/clearfield-layoffs",
+      "title": "Clearfield Tools announces layoffs amid restructuring",
+      "snippet": "Clearfield Tools announces layoffs amid restructuring efforts across retail division",
+      "age_days": 5
+    }
+  ],
+  "tools_used": ["icp_score", "buying_signals", "web_search"],
+  "usage": {"input_tokens": 430, "output_tokens": 200}
+}

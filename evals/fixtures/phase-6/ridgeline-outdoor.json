@@ -1,0 +1,36 @@
+{
+  "account": {"name": "Ridgeline Outdoor Co", "domain": "ridgelineoutdoor.com", "country": "United States"},
+  "icp_result": {"tier": "A", "data_coverage": 75, "missing_data": []},
+  "signals_result": {
+    "signals": [
+      {
+        "signal": "news_mentions",
+        "status": "detected",
+        "evidence": "Ridgeline Outdoor expands store count across the mountain west region",
+        "quote": "",
+        "age_days": 730,
+        "event_date": "2024-02",
+        "pub_date": "2026-04",
+        "pageKind": "news"
+      }
+    ],
+    "summary": {"total_strength": 1, "detected_count": 1, "top_signals": ["news_mentions"]},
+    "status": "ran"
+  },
+  "relationship": {"type": "none", "owner": null},
+  "evidence_against": [
+    {"type": "stale_signal", "signal": "news_mentions", "detail": "age_days 730 > 180"}
+  ],
+  "source_passages": [
+    {
+      "url": "https://news.example.com/ridgeline-expansion",
+      "title": "Ridgeline Outdoor expands store count across the mountain west region",
+      "snippet": "Ridgeline Outdoor expands store count across the mountain west region",
+      "age_days": 730,
+      "event_date": "2024-02",
+      "pub_date": "2026-04"
+    }
+  ],
+  "tools_used": ["icp_score", "buying_signals", "web_search"],
+  "usage": {"input_tokens": 420, "output_tokens": 190}
+}

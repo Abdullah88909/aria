@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- pipeline-research.xml: AC-097 — research sub-flow, independently callable.
+     Calls icp_score and buying_signals for one account, assembles and returns a research_pack.
+     Does NOT call pipeline-analysis, pipeline-verification, or pipeline-draft.
+     Input:  vars.toolCall.input = {company_name, domain?} or vars.pipelineAccountName (String)
+     Output: payload = research_pack {account, icp_result, signals_result, ...}
+             vars.pipelineIcpResult, vars.pipelineSignalsResult populated as a side-effect. -->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core
+        http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/ee/core
+        http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+  <!-- aria-pipeline-research: gather ICP and signals data for one account. -->
+  <flow name="aria-pipeline-research">
+    <!-- Breadcrumb. -->
+    <set-variable variableName="step" value="pipeline_research_start" />
+    <!-- Prepare a synthetic toolCall so aria-tool-icp-score can find the account name. -->
+    <ee:transform>
+      <ee:variables>
+        <!-- vars.toolCall.input.company_name is what icp.xml reads. -->
+        <ee:set-variable variableName="toolCall"><![CDATA[%dw 2.0
+output application/java
+---
+{
+  name:  "icp_score",
+  input: {
+    company_name: (vars.pipelineAccountName default
+                   vars.toolCall.input.company_name default
+                   "unknown") as String,
+    domain: (vars.pipelineAccountDomain default
+             vars.toolCall.input.domain  default null)
+  }
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <!-- Call the icp_score tool (icp.xml). -->
+    <set-variable variableName="step" value="pipeline_research_icp" />
+    <flow-ref name="aria-tool-icp-score" />
+    <!-- Capture ICP result (payload at this point = icp-tool-result.dwl output). -->
+    <set-variable variableName="pipelineIcpResult" value="#[payload]" />
+    <!-- Reuse the same toolCall input for buying_signals. -->
+    <ee:transform>
+      <ee:variables>
+        <ee:set-variable variableName="toolCall"><![CDATA[%dw 2.0
+output application/java
+---
+vars.toolCall ++ {name: "buying_signals"}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <!-- Call the buying_signals tool (signals.xml). -->
+    <set-variable variableName="step" value="pipeline_research_signals" />
+    <flow-ref name="aria-tool-buying-signals" />
+    <!-- Capture signals result. -->
+    <set-variable variableName="pipelineSignalsResult" value="#[payload]" />
+    <!-- Assemble research_pack from both tool results. -->
+    <set-variable variableName="step" value="pipeline_research_assemble" />
+    <ee:transform>
+      <ee:message>
+        <!-- Output payload = assembled research_pack (see dw/pipeline-assemble-pack.dwl). -->
+        <ee:set-payload resource="dw/pipeline-assemble-pack.dwl" />
+      </ee:message>
+    </ee:transform>
+    <!-- Record research pack in a named variable so the caller can inspect it. -->
+    <set-variable variableName="researchPack" value="#[payload]" />
+  </flow>
+
+</mule>

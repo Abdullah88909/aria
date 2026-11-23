@@ -1,0 +1,11 @@
+config: rules
+fixture: evals/expected/stockwise-discovery.yml
+total_accounts: 40
+correct: 28
+action_accuracy: 0.7
+false_contact_rate: 0.0
+missed_known_good_count: 2
+unsupported_claim_rate: null
+cost_usd: 0.0
+mean_latency_ms: 164.2
+total_latency_s: 6.57

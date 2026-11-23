@@ -238,6 +238,8 @@ payload]]></ee:set-variable>
                             <set-variable variableName="step" value="icp_score" />
                             <!-- Look the company up and score it. -->
                             <flow-ref name="aria-tool-icp-score" />
+                            <!-- AC-096: capture structured ICP result for the pipeline analysis step. -->
+                            <set-variable variableName="pipelineIcpResult" value="#[payload]" />
                           </when>
                           <!-- buying_signals: the payload becomes the six signals plus a summary (signals.xml). -->
                           <when expression="#[vars.toolCall.name == 'buying_signals']">
@@ -245,6 +247,8 @@ payload]]></ee:set-variable>
                             <set-variable variableName="step" value="buying_signals" />
                             <!-- Look the company up and detect its signals. -->
                             <flow-ref name="aria-tool-buying-signals" />
+                            <!-- AC-096: capture structured signals result for the pipeline analysis step. -->
+                            <set-variable variableName="pipelineSignalsResult" value="#[payload]" />
                           </when>
                           <!-- discover_companies (0.7.0): the payload becomes a ranked list of provider companies for a saved ICP (discover.xml). -->
                           <when expression="#[vars.toolCall.name == 'discover_companies']">
@@ -362,6 +366,87 @@ vars.recorded.sources]]></ee:set-variable>
             </when>
           </choice>
         </foreach>
+        <!-- AC-096: after the loop, run the structured pipeline steps when ICP + signals results were captured. -->
+        <!-- This runs only when the ask succeeded (httpStatus not set = 200) and research tools were called. -->
+        <choice>
+          <when expression="#[(vars.httpStatus default 200) == 200 and (vars.pipelineIcpResult != null or vars.pipelineSignalsResult != null)]">
+            <!-- Record research step latency (from ask start to now). -->
+            <set-variable variableName="pipelineResearchLatencyMs"
+              value="#[now() as Number {unit: 'milliseconds'} - vars.askStartMs]" />
+            <set-variable variableName="pipelineResearchModel"
+              value="#[vars.reply.model default null]" />
+            <!-- Assemble research_pack from captured tool results. -->
+            <ee:transform>
+              <ee:variables>
+                <ee:set-variable variableName="researchPack" resource="dw/pipeline-assemble-pack.dwl" />
+              </ee:variables>
+            </ee:transform>
+            <!-- Run analysis step: set payload to researchPack, then run pipeline-analysis.dwl. -->
+            <set-variable variableName="pipelineAnalysisStartMs"
+              value="#[now() as Number {unit: 'milliseconds'}]" />
+            <ee:transform>
+              <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+vars.researchPack]]></ee:set-payload>
+              </ee:message>
+            </ee:transform>
+            <ee:transform>
+              <ee:variables>
+                <ee:set-variable variableName="pipelineAnalysis" resource="dw/pipeline-analysis.dwl" />
+              </ee:variables>
+            </ee:transform>
+            <set-variable variableName="pipelineAnalysisLatencyMs"
+              value="#[now() as Number {unit: 'milliseconds'} - vars.pipelineAnalysisStartMs]" />
+            <!-- Run verification step: set payload to {analysis, research_pack}, then run pipeline-verification.dwl. -->
+            <set-variable variableName="pipelineVerifStartMs"
+              value="#[now() as Number {unit: 'milliseconds'}]" />
+            <ee:transform>
+              <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+{analysis: vars.pipelineAnalysis, research_pack: vars.researchPack}]]></ee:set-payload>
+              </ee:message>
+            </ee:transform>
+            <ee:transform>
+              <ee:variables>
+                <ee:set-variable variableName="pipelineVerification" resource="dw/pipeline-verification.dwl" />
+              </ee:variables>
+            </ee:transform>
+            <set-variable variableName="pipelineVerifLatencyMs"
+              value="#[now() as Number {unit: 'milliseconds'} - vars.pipelineVerifStartMs]" />
+            <!-- Run draft claim-map step: set payload to {analysis, claim_verdicts, seller_config}. -->
+            <set-variable variableName="pipelineDraftStartMs"
+              value="#[now() as Number {unit: 'milliseconds'}]" />
+            <ee:transform>
+              <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+{
+  analysis:       vars.pipelineAnalysis,
+  claim_verdicts: vars.pipelineVerification.claim_verdicts default [],
+  seller_config:  {}
+}]]></ee:set-payload>
+              </ee:message>
+            </ee:transform>
+            <ee:transform>
+              <ee:variables>
+                <ee:set-variable variableName="pipelineDraft" resource="dw/pipeline-draft.dwl" />
+              </ee:variables>
+            </ee:transform>
+            <set-variable variableName="pipelineDraftLatencyMs"
+              value="#[now() as Number {unit: 'milliseconds'} - vars.pipelineDraftStartMs]" />
+            <!-- Rebuild vars.result now that pipeline vars are populated. -->
+            <ee:transform>
+              <ee:variables>
+                <ee:set-variable variableName="result" resource="dw/ask-response.dwl" />
+              </ee:variables>
+            </ee:transform>
+          </when>
+        </choice>
         <!-- After the loop, send back the reply it prepared (for-each puts the old payload back, so we use vars.result). -->
         <set-payload value="#[vars.result]" />
       </otherwise>

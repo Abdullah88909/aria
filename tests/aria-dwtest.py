@@ -89,7 +89,7 @@ check('reply2: text joined, null text skipped', v['reply']['text'] == 'The lates
 v['usage'] = run('add-usage.dwl', {}, v)
 check('usage summed with "500" text and null', v['usage'] == {'input_tokens': 812, 'output_tokens': 88})
 final = run('ask-response.dwl', {}, v)
-check('final response shape', sorted(final) == ['answer', 'correlation_id', 'model', 'sources', 'tools_used', 'usage'] and final['tools_used'] == [{'name': 'web_search', 'query': 'latest Mule 4 runtime version'}])
+check('final response shape', all(k in final for k in ['answer', 'correlation_id', 'model', 'sources', 'tools_used', 'usage', 'pipeline']) and final['tools_used'] == [{'name': 'web_search', 'query': 'latest Mule 4 runtime version'}])
 print('FINAL RESPONSE:', json.dumps(final)[:400])
 # Edge cases for read-model-reply and validate-tool-calls.
 check('edge: content null', run('read-model-reply.dwl', {"content": None, "usage": None}, v)['content'] == [])
@@ -1713,6 +1713,148 @@ check('AC-080: Research + customer -> research_only',     route('Research', 'cus
 check('AC-080: Watch -> none',                            route('Watch', 'none')                 == 'none')
 check('AC-080: Skip -> none',                             route('Skip', 'open_opportunity')      == 'none')
 check('AC-080: unknown action -> none',                   route('Analyze', 'none')               == 'none')
+
+# =============================================================================
+# AC-096: pipeline manifest shape — ask-response.dwl emits a pipeline object.
+# =============================================================================
+# Minimal vars that ask-response.dwl needs (all pipeline vars absent → null fields).
+ask_resp_vars = {
+    'reply': {'text': 'Test answer.', 'model': 'test-model'},
+    'usage': {'input_tokens': 10, 'output_tokens': 5},
+    'toolsUsed': [],
+    'sources': [],
+}
+ask_resp = run('ask-response.dwl', {}, ask_resp_vars)
+check('AC-096: ask-response has pipeline key',           isinstance(ask_resp.get('pipeline'), dict))
+check('AC-096: pipeline has research/analysis/verification/draft',
+      all(k in (ask_resp.get('pipeline') or {}) for k in ['research', 'analysis', 'verification', 'draft']))
+check('AC-096: each pipeline step has latency_ms and provider',
+      all(('latency_ms' in (ask_resp['pipeline'][k] or {})) and ('provider' in (ask_resp['pipeline'][k] or {}))
+          for k in ['research', 'analysis', 'verification', 'draft']))
+check('AC-096: analysis and verification model_used is null',
+      ask_resp['pipeline']['analysis']['model_used'] is None and ask_resp['pipeline']['verification']['model_used'] is None)
+check('AC-096: pre-Phase-6 keys unchanged',
+      all(k in ask_resp for k in ['answer', 'model', 'usage', 'tools_used', 'sources', 'correlation_id']))
+
+# =============================================================================
+# AC-098: pipeline-analysis — stateless, offline, 5 anchor fixtures.
+# =============================================================================
+import os as _os, json as _json
+
+_FIXTURES = _os.path.join(REPO, 'evals', 'fixtures', 'phase-6')
+
+def load_fixture(name):
+    with open(_os.path.join(_FIXTURES, name)) as f:
+        return _json.load(f)
+
+def analysis(fixture_name):
+    pack = load_fixture(fixture_name)
+    return run('pipeline-analysis.dwl', pack, {})
+
+harbor_analysis   = analysis('harbor-and-pine.json')
+ridgeline_analysis = analysis('ridgeline-outdoor.json')
+greenway_analysis  = analysis('greenway-retail.json')
+meadowbrook_analysis = analysis('meadowbrook.json')
+clearfield_analysis  = analysis('clearfield-tools.json')
+
+# Harbor & Pine: franchise_authority in evidence_against -> research
+check('AC-098: harbor-and-pine -> research',           harbor_analysis.get('action') == 'research')
+check('AC-098: harbor-and-pine readings.fit strong',   harbor_analysis.get('readings', {}).get('fit') == 'strong')
+check('AC-098: harbor-and-pine what_would_change non-empty', bool(harbor_analysis.get('what_would_change')))
+check('AC-098: harbor-and-pine provider=dataweave',    harbor_analysis.get('provider') == 'dataweave')
+check('AC-098: harbor-and-pine model_used is null',    harbor_analysis.get('model_used') is None)
+
+# Ridgeline: stale_signal in evidence_against, low total_strength -> watch
+check('AC-098: ridgeline-outdoor -> watch',            ridgeline_analysis.get('action') == 'watch')
+check('AC-098: ridgeline-outdoor readings.timing none', ridgeline_analysis.get('readings', {}).get('timing') == 'none')
+
+# Greenway: entity_ambiguity in evidence_against -> research (buying authority unclear)
+check('AC-098: greenway-retail -> research',           greenway_analysis.get('action') == 'research')
+
+# Meadowbrook: owned_and_active relationship -> hand_to_owner
+check('AC-098: meadowbrook -> hand_to_owner',          meadowbrook_analysis.get('action') == 'hand_to_owner')
+
+# Clearfield: disqualifier_hit -> skip
+check('AC-098: clearfield-tools -> skip',              clearfield_analysis.get('action') == 'skip')
+
+# =============================================================================
+# AC-099: pipeline-verification — stale timing claim on Ridgeline.
+# =============================================================================
+def verification(fixture_name, analysis_result):
+    pack = load_fixture(fixture_name)
+    return run('pipeline-verification.dwl', {'analysis': analysis_result, 'research_pack': pack}, {})
+
+ridgeline_verif = verification('ridgeline-outdoor.json', ridgeline_analysis)
+ridgeline_verdicts = ridgeline_verif.get('claim_verdicts', [])
+
+check('AC-099: verification returns claim_verdicts list',  isinstance(ridgeline_verdicts, list))
+check('AC-099: ridgeline has at least one verdict',        len(ridgeline_verdicts) > 0)
+# The detected signal has age_days=730 (> 180) -> unsupported
+signal_verdicts = [v for v in ridgeline_verdicts if v.get('claim_type') == 'signal']
+check('AC-099: ridgeline timing signal verdict is unsupported',
+      any(v.get('verdict') == 'unsupported' for v in signal_verdicts))
+# Check the specific event_date and pub_date are preserved
+check('AC-099: ridgeline verdict carries event_date=2024-02',
+      any(v.get('event_date') == '2024-02' for v in signal_verdicts))
+check('AC-099: ridgeline verdict carries pub_date=2026-04',
+      any(v.get('pub_date') == '2026-04' for v in signal_verdicts))
+# No supported verdict for Ridgeline's timing signal
+check('AC-099: ridgeline no supported signal verdict',
+      not any(v.get('verdict') == 'supported' for v in signal_verdicts))
+check('AC-099: verification provider=dataweave',  ridgeline_verif.get('provider') == 'dataweave')
+check('AC-099: verification model_used is null',  ridgeline_verif.get('model_used') is None)
+
+# Harbor & Pine has franchise_authority ea -> unsupported ea verdict
+harbor_verif = verification('harbor-and-pine.json', harbor_analysis)
+harbor_ea_verdicts = [v for v in harbor_verif.get('claim_verdicts', []) if v.get('claim_type') == 'evidence_against']
+check('AC-099: harbor ea verdict is unsupported', any(v.get('verdict') == 'unsupported' for v in harbor_ea_verdicts))
+
+# =============================================================================
+# AC-100: pipeline-draft — unsupported timing claim becomes a question.
+# =============================================================================
+def draft(fixture_name, analysis_result, claim_verdicts):
+    return run('pipeline-draft.dwl',
+               {'analysis': analysis_result, 'claim_verdicts': claim_verdicts, 'seller_config': {'name': 'Stockwise'}},
+               {})
+
+ridgeline_draft = draft('ridgeline-outdoor.json', ridgeline_analysis, ridgeline_verdicts)
+claim_map = ridgeline_draft.get('claim_map', [])
+
+check('AC-100: draft returns claim_map list',      isinstance(claim_map, list))
+check('AC-100: draft has draft_context',           isinstance(ridgeline_draft.get('draft_context'), dict))
+check('AC-100: draft provider=dataweave',          ridgeline_draft.get('provider') == 'dataweave')
+
+# Timing entry must be a question (unsupported verdict) not an assertion.
+timing_entries = [c for c in claim_map if c.get('claim_type') == 'timing']
+check('AC-100: ridgeline timing claim_map entry exists',  len(timing_entries) > 0)
+check('AC-100: ridgeline timing claim is a question',
+      all(c.get('type') == 'question' for c in timing_entries))
+check('AC-100: ridgeline timing verdict is unsupported in claim_map',
+      all(c.get('verdict') == 'unsupported' for c in timing_entries))
+
+# Safety invariant: no assertion maps to unsupported verdict anywhere in the map.
+assertion_unsupported = [c for c in claim_map if c.get('type') == 'assertion' and c.get('verdict') == 'unsupported']
+check('AC-100: no assertion entry has unsupported verdict (safety invariant)',
+      len(assertion_unsupported) == 0)
+
+# Harbor & Pine analysis -> hand_to_owner (unsupported franchise ea) -> action entry should be a question.
+harbor_draft = draft('harbor-and-pine.json', harbor_analysis, harbor_verif.get('claim_verdicts', []))
+harbor_map = harbor_draft.get('claim_map', [])
+harbor_action_entries = [c for c in harbor_map if c.get('claim_type') == 'action']
+check('AC-100: harbor action with unsupported ea -> not an assertion with unsupported verdict',
+      not any(c.get('type') == 'assertion' and c.get('verdict') == 'unsupported' for c in harbor_action_entries))
+
+# =============================================================================
+# AC-101: backward compat — pre-Phase-6 ask-response keys are unchanged.
+# =============================================================================
+check('AC-101: answer key present and is string', isinstance(ask_resp.get('answer'), str))
+check('AC-101: model key present',                'model' in ask_resp)
+check('AC-101: usage key present',                'usage' in ask_resp)
+check('AC-101: tools_used key present',           'tools_used' in ask_resp)
+check('AC-101: sources key present',              'sources' in ask_resp)
+check('AC-101: correlation_id key present',       'correlation_id' in ask_resp)
+check('AC-101: pipeline is additive (not replacing any existing key)',
+      set(['answer','model','usage','tools_used','sources','correlation_id']).issubset(set(ask_resp.keys())))
 
 print('RESULT:', 'ALL PASS' if not fails else f'{len(fails)} FAILED: {fails}')
 # The exit code is what CI reads (it never reads the words above): 0 = all passed, 1 = something failed.

@@ -14,7 +14,7 @@ Abdullah approves acceptance criteria and merges every PR. No loop does either.
 | 3b | Route field + Monday queue (Phase 3 gaps) | In Review | `feat/phase-3b-route-and-queue` | (PR pending) |
 | 4 | Outreach lifecycle | Merged | `feat/phase-4-outreach` | #15, #16, #17, #18, #19, #20 |
 | 5 | Inbound and crossover | In Review | `feat/phase-5-inbound` | (PR pending) |
-| 6 | AI judgment and evaluation | Not started | — | — |
+| 6 | AI judgment and evaluation | In progress | `feat/phase-6-eval` | (PR pending) |
 | 7 | Agentforce, observability, reporting | Not started | — | — |
 | 8 | Demo and story | Not started | — | — |
 
