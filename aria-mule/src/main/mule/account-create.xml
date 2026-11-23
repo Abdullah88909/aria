@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- account-create.xml (Phase 5 / AC-059): POST /api/v1/account/create. -->
+<!-- Lightweight "Save to Salesforce": a rep saves a discover result as an Account without re-running Clay. -->
+<!-- Idempotent (AC-062/063): same domain -> update (Id only, no field overwrites); new domain -> create. -->
+<!-- No Task is created (this is tracking, not outreach). No Clay call is made. -->
+<!-- Salesforce config (ARIA_Salesforce) is defined in crm.xml and shared across the app. -->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core     http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/ee/core  http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+        http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd">
+
+  <!-- aria-account-create-http: POST /api/v1/account/create. -->
+  <flow name="aria-account-create-http">
+
+    <!-- Breadcrumb for the error handler. -->
+    <set-variable variableName="step" value="account_create_validate" />
+
+    <!-- Log the start (no request data). -->
+    <logger level="INFO" message='#[output text/plain --- "ARIA account create received, correlation_id=" ++ correlationId]' />
+
+    <!-- Validate body (see dw/account-create-validate.dwl: AC-060). -->
+    <ee:transform>
+      <ee:variables>
+        <!-- vars.accountCreateRequest = {ok, domain, company, score|null, tier|null} or {ok:false, message}. -->
+        <ee:set-variable variableName="accountCreateRequest" resource="dw/account-create-validate.dwl" />
+      </ee:variables>
+    </ee:transform>
+
+    <choice>
+
+      <!-- AC-060: bad body. -->
+      <when expression="#[not vars.accountCreateRequest.ok]">
+        <!-- 400. -->
+        <set-variable variableName="httpStatus" value="#[400]" />
+        <!-- The first validation failure. -->
+        <set-payload value="#[output application/json --- {error: 'INVALID_REQUEST', message: vars.accountCreateRequest.message, correlation_id: correlationId}]" />
+      </when>
+
+      <!-- AC-061: Salesforce not configured (same guard as crm.xml). -->
+      <when expression="#[(['', 'not-configured'] contains trim(p('sf.clientId') default '')) or (['', 'not-configured'] contains trim(p('sf.clientSecret') default ''))]">
+        <!-- 503. -->
+        <set-variable variableName="httpStatus" value="#[503]" />
+        <!-- How to fix it. -->
+        <set-payload value="#[output application/json --- {error: 'SALESFORCE_NOT_CONFIGURED', message: 'Connect Salesforce first (sf.clientId, sf.clientSecret, sf.tokenUrl).', correlation_id: correlationId}]" />
+      </when>
+
+      <!-- Go: validate passed and Salesforce is configured. -->
+      <otherwise>
+
+        <!-- Breadcrumb. -->
+        <set-variable variableName="step" value="account_create_match" />
+
+        <!-- AC-062: query Accounts whose Website contains the domain. DataWeave keeps exact matches only. -->
+        <salesforce:query config-ref="ARIA_Salesforce" target="accountMatches">
+          <!-- Bound parameter: no string-built SOQL. -->
+          <salesforce:salesforce-query>SELECT Id, Name, Website FROM Account WHERE Website LIKE :pattern ORDER BY LastModifiedDate DESC LIMIT 10</salesforce:salesforce-query>
+          <!-- %domain% -->
+          <salesforce:parameters>#[output application/java --- {pattern: '%' ++ vars.accountCreateRequest.domain ++ '%'}]</salesforce:parameters>
+        </salesforce:query>
+
+        <!-- Build the upsert payload (see dw/account-create-records.dwl: AC-062/063). -->
+        <ee:transform>
+          <ee:variables>
+            <!-- vars.accountCreateRecords = {accountAction, account, existingId, duplicates}. -->
+            <ee:set-variable variableName="accountCreateRecords" resource="dw/account-create-records.dwl" />
+          </ee:variables>
+        </ee:transform>
+
+        <!-- Breadcrumb. -->
+        <set-variable variableName="step" value="account_create_save" />
+
+        <!-- Salesforce instance URL for building record links (strip the token path from tokenUrl). -->
+        <set-variable variableName="sfBaseUrl" value="#[(p('sf.tokenUrl') replace /\/services\/oauth2\/token.*$/ with '')]" />
+
+        <!-- Save the Account. -->
+        <choice>
+
+          <!-- AC-062: existing Account — update with Id only (no field overwrites). -->
+          <when expression="#[vars.accountCreateRecords.accountAction == 'update']">
+            <salesforce:update config-ref="ARIA_Salesforce" type="Account">
+              <!-- [{Id}] -->
+              <salesforce:records>#[[vars.accountCreateRecords.account]]</salesforce:records>
+            </salesforce:update>
+          </when>
+
+          <!-- AC-063: new Account — create with discover fields. -->
+          <otherwise>
+            <salesforce:create config-ref="ARIA_Salesforce" type="Account">
+              <!-- [{Name, Website, Rating, Description}] -->
+              <salesforce:records>#[[vars.accountCreateRecords.account]]</salesforce:records>
+            </salesforce:create>
+          </otherwise>
+
+        </choice>
+
+        <!-- Build the reply from the connector result (see dw/account-create-save-result.dwl: AC-064/065). -->
+        <ee:transform>
+          <ee:variables>
+            <!-- vars.accountCreateReply = {status, body}. -->
+            <ee:set-variable variableName="accountCreateReply" resource="dw/account-create-save-result.dwl" />
+          </ee:variables>
+        </ee:transform>
+
+        <!-- Log action only (no company data). -->
+        <logger level="INFO" message='#[output text/plain --- "ARIA account create done, action=" ++ (vars.accountCreateRecords.accountAction default "unknown") ++ ", correlation_id=" ++ correlationId]' />
+
+        <!-- Reply. -->
+        <set-variable variableName="httpStatus" value="#[vars.accountCreateReply.status]" />
+        <set-payload value="#[vars.accountCreateReply.body]" />
+
+      </otherwise>
+    </choice>
+
+    <!-- AC-065: unexpected errors (login failure, API limit, connector error). -->
+    <error-handler>
+      <on-error-continue type="ANY">
+        <!-- Log error type and step only (no company data or credentials). -->
+        <logger level="ERROR" message='#[output text/plain --- "ARIA account create error, step=" ++ ((vars.step default "unknown") as String) ++ ", error=" ++ error.errorType.namespace ++ ":" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+        <!-- 502. -->
+        <set-variable variableName="httpStatus" value="#[502]" />
+        <!-- Safe body. -->
+        <set-payload value="#[output application/json --- {error: 'SALESFORCE_ERROR', step: vars.step default null, error_type: error.errorType.namespace ++ ':' ++ error.errorType.identifier, correlation_id: correlationId}]" />
+      </on-error-continue>
+    </error-handler>
+
+  </flow>
+</mule>

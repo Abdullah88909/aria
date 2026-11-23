@@ -124,6 +124,16 @@
         <!-- Run the sync flow (crm.xml). -->
         <flow-ref name="aria-crm-sync-http" />
       </when>
+      <!-- POST /api/v1/account/create (Phase 5): save a discover result as a Salesforce Account (account-create.xml). -->
+      <when expression="#[attributes.method == 'POST' and attributes.requestPath == '/api/v1/account/create']">
+        <!-- Run the account-create flow (account-create.xml). -->
+        <flow-ref name="aria-account-create-http" />
+      </when>
+      <!-- POST /api/v1/inbound/request (Phase 5): demo request arrives; hold pending cold drafts (inbound.xml). -->
+      <when expression="#[attributes.method == 'POST' and attributes.requestPath == '/api/v1/inbound/request']">
+        <!-- Run the inbound flow. -->
+        <flow-ref name="aria-inbound-request-http" />
+      </when>
       <!-- GET /api/v1/watchlist (0.9.0 Monitor): the watched accounts and their last snapshot (monitor.xml). -->
       <when expression="#[attributes.method == 'GET' and attributes.requestPath == '/api/v1/watchlist']">
         <!-- Run the list flow. -->

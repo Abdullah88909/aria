@@ -252,6 +252,14 @@ export interface DiscoverMeta {
   budget?: unknown;
 }
 
+// Phase 5: POST /api/account/create — save a discover result as a Salesforce Account.
+export interface AccountCreateResponse {
+  action: "created" | "updated";
+  account_id: string;
+  url: string;
+  correlation_id?: string | null;
+}
+
 // 0.8.0 Engage: POST /api/v1/outreach/draft
 export interface EvidenceItem {
   id: string;

@@ -1,17 +1,40 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
     <fullName>Relationship__c</fullName>
+    <externalId>false</externalId>
     <label>Relationship</label>
     <required>false</required>
+    <trackTrending>false</trackTrending>
     <type>Picklist</type>
     <valueSet>
         <valueSetDefinition>
             <sorted>false</sorted>
-            <value><fullName>none</fullName><default>false</default><label>None</label></value>
-            <value><fullName>customer</fullName><default>false</default><label>Customer</label></value>
-            <value><fullName>open_opportunity</fullName><default>false</default><label>Open Opportunity</label></value>
-            <value><fullName>owned_active</fullName><default>false</default><label>Owned Active</label></value>
-            <value><fullName>opted_out</fullName><default>false</default><label>Opted Out</label></value>
+            <value>
+                <fullName>none</fullName>
+                <default>false</default>
+                <label>None</label>
+            </value>
+            <value>
+                <fullName>customer</fullName>
+                <default>false</default>
+                <label>Customer</label>
+            </value>
+            <value>
+                <fullName>open_opportunity</fullName>
+                <default>false</default>
+                <label>Open Opportunity</label>
+            </value>
+            <value>
+                <fullName>owned_active</fullName>
+                <default>false</default>
+                <label>Owned Active</label>
+            </value>
+            <value>
+                <fullName>opted_out</fullName>
+                <default>false</default>
+                <label>Opted Out</label>
+            </value>
         </valueSetDefinition>
     </valueSet>
+    <description>ARIA Recommendation field</description>
 </CustomField>

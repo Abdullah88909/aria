@@ -1352,6 +1352,240 @@ check('AC-048: dispatch-validate: empty allowlist blocks everything', dv_empty['
 dv_ws = run('outreach-dispatch-validate.dwl', {'recipient': '  inbox1@gmail.com  '}, {'outreachTestInboxes': 'inbox1@gmail.com'})
 check('AC-048: dispatch-validate: whitespace in recipient is trimmed', dv_ws['ok'] is True)
 
+# AC-064/065: account-create-save-result — HTTP reply builder
+def acs(sf_result, records, sf_base_url='https://aria-dev.my.salesforce.com'):
+    return run('account-create-save-result.dwl', sf_result,
+               {'accountCreateRecords': records, 'sfBaseUrl': sf_base_url})
+
+# AC-064: successful create — connector returns id.
+asr_create = acs({'items': [{'id': '001xx000001abc', 'successful': True, 'errors': []}]},
+                 {'accountAction': 'create', 'existingId': None})
+check('AC-064: create success -> status 200', asr_create['status'] == 200)
+asr_create_body = json.loads(asr_create['body'])
+check('AC-064: create body has action=created, account_id, url', asr_create_body['action'] == 'create' and asr_create_body['account_id'] == '001xx000001abc' and '001xx000001abc' in asr_create_body['url'])
+check('AC-064: url is sfBaseUrl + "/" + account_id', asr_create_body['url'] == 'https://aria-dev.my.salesforce.com/001xx000001abc')
+check('AC-064: correlation_id present', asr_create_body['correlation_id'] == 'cid-test')
+
+# AC-064: successful update — connector may not return id; falls back to existingId.
+asr_update = acs({'items': [{'id': None, 'successful': True, 'errors': []}]},
+                 {'accountAction': 'update', 'existingId': '001xx000002xyz'})
+check('AC-064: update success -> status 200', asr_update['status'] == 200)
+asr_update_body = json.loads(asr_update['body'])
+check('AC-064: update uses existingId when connector returns no id', asr_update_body['account_id'] == '001xx000002xyz' and asr_update_body['action'] == 'update')
+check('AC-064: update url built from existingId', asr_update_body['url'] == 'https://aria-dev.my.salesforce.com/001xx000002xyz')
+
+# AC-065: save failed — successful:false with SF error message.
+asr_fail = acs({'items': [{'id': None, 'successful': False, 'errors': [{'message': 'Insufficient permissions', 'statusCode': 'INSUFFICIENT_ACCESS'}]}]},
+               {'accountAction': 'create', 'existingId': None})
+check('AC-065: save failed -> status 502', asr_fail['status'] == 502)
+asr_fail_body = json.loads(asr_fail['body'])
+check('AC-065: save failed body has error=SALESFORCE_SAVE_FAILED and SF message', asr_fail_body['error'] == 'SALESFORCE_SAVE_FAILED' and asr_fail_body['message'] == 'Insufficient permissions')
+check('AC-065: save failed body has correlation_id', asr_fail_body.get('correlation_id') == 'cid-test')
+
+# AC-065: save failed with top-level successful field (alternate connector shape).
+asr_fail2 = acs({'successful': False, 'errors': [{'message': 'Required field missing'}]},
+                {'accountAction': 'create', 'existingId': None})
+check('AC-065: top-level successful:false -> 502 SALESFORCE_SAVE_FAILED', asr_fail2['status'] == 502 and json.loads(asr_fail2['body'])['error'] == 'SALESFORCE_SAVE_FAILED')
+
+# AC-064: account_id is never null on success (guard: ok=true but id missing → 502, not 200 with null id).
+asr_no_id = acs({'items': [{'id': None, 'successful': True, 'errors': []}]},
+                {'accountAction': 'create', 'existingId': None})
+check('AC-064: ok=true but no id anywhere -> 502 (never return account_id:null)', asr_no_id['status'] == 502)
+
+# AC-064: trailing slash on sfBaseUrl is stripped.
+asr_slash = acs({'items': [{'id': '001zzz', 'successful': True, 'errors': []}]},
+                {'accountAction': 'create', 'existingId': None},
+                sf_base_url='https://aria-dev.my.salesforce.com/')
+check('AC-064: trailing slash on sfBaseUrl stripped -> clean url', json.loads(asr_slash['body'])['url'] == 'https://aria-dev.my.salesforce.com/001zzz')
+
+# AC-062/063: account-create-records — idempotent upsert payload builder
+def acr(request, matches):
+    return run('account-create-records.dwl', {}, {'accountCreateRequest': request, 'accountMatches': matches})
+
+# AC-062: exact match → update with Id only, no field overwrites.
+acr_update = acr({'domain': 'stripe.com', 'company': 'Stripe', 'score': 85, 'tier': 'A'},
+                 [{'Id': '001xx000001', 'Website': 'https://www.stripe.com/about'},
+                  {'Id': '001xx000002', 'Website': 'stripe.com'}])
+check('AC-062: exact match -> accountAction=update', acr_update['accountAction'] == 'update')
+check('AC-062: update payload contains only Id (no Name or Description overwrite)', list(acr_update['account'].keys()) == ['Id'] and acr_update['account']['Id'] == '001xx000001')
+check('AC-062: existingId is the first exact match', acr_update['existingId'] == '001xx000001')
+check('AC-062: duplicates count equals number of exact matches', acr_update['duplicates'] == 2)
+
+# AC-062: LIKE hit that is not an exact match → create (substring-only match discarded).
+acr_notexact = acr({'domain': 'stripe.com', 'company': 'Stripe', 'score': None, 'tier': None},
+                   [{'Id': '001xx999', 'Website': 'notstripe.com'}])
+check('AC-062: substring-only LIKE match discarded -> accountAction=create', acr_notexact['accountAction'] == 'create')
+
+# AC-063: no matches → create with all fields.
+acr_create = acr({'domain': 'acme.io', 'company': 'Acme Corp', 'score': 72, 'tier': 'B'},
+                 [])
+check('AC-063: no match -> accountAction=create', acr_create['accountAction'] == 'create')
+check('AC-063: create payload has Name=company, Website=domain, Rating=Cold', acr_create['account']['Name'] == 'Acme Corp' and acr_create['account']['Website'] == 'acme.io' and acr_create['account']['Rating'] == 'Cold')
+check('AC-063: description contains date, score and tier', 'ARIA discover' in acr_create['account']['Description'] and 'score: 72' in acr_create['account']['Description'] and 'tier: B' in acr_create['account']['Description'])
+check('AC-063: existingId is null and duplicates is 0', acr_create['existingId'] is None and acr_create['duplicates'] == 0)
+
+# AC-063: null score and tier fall back to "unknown" in description.
+acr_nulls = acr({'domain': 'acme.io', 'company': 'Acme Corp', 'score': None, 'tier': None}, [])
+check('AC-063: null score and tier -> "unknown" in description', 'score: unknown' in acr_nulls['account']['Description'] and 'tier: unknown' in acr_nulls['account']['Description'])
+
+# AC-062: www-prefixed Website in Salesforce matches bare domain in request.
+acr_www = acr({'domain': 'example.com', 'company': 'Example', 'score': None, 'tier': None},
+              [{'Id': '001abc', 'Website': 'https://www.example.com'}])
+check('AC-062: www-prefixed SF Website matches bare domain request -> update', acr_www['accountAction'] == 'update' and acr_www['existingId'] == '001abc')
+
+# AC-062: empty matches list → create.
+acr_empty = acr({'domain': 'brand-new.io', 'company': 'Brand New', 'score': 50, 'tier': 'C'}, [])
+check('AC-062/063: empty SF result -> create', acr_empty['accountAction'] == 'create' and acr_empty['duplicates'] == 0)
+
+# AC-060: account-create-validate — POST /api/v1/account/create body validation
+acv = lambda body, ext='json': run('account-create-validate.dwl', body, {}, ext=ext)
+# Non-JSON content type.
+check('AC-060: account-create-validate: non-JSON body -> error', acv('oops', ext='txt')['ok'] is False)
+# Body not an object.
+check('AC-060: account-create-validate: array body -> error', acv([])['ok'] is False)
+# Missing domain.
+check('AC-060: account-create-validate: missing domain -> error', acv({'company': 'Stripe'})['ok'] is False)
+# Bare IP address is not a domain.
+check('AC-060: account-create-validate: IP address domain -> error', acv({'domain': '192.168.1.1', 'company': 'Stripe'})['ok'] is False)
+# Single-label (no dot) is not a domain.
+check('AC-060: account-create-validate: single-label domain -> error', acv({'domain': 'localhost', 'company': 'Stripe'})['ok'] is False)
+# Domain with scheme, www and path is tidied to bare domain.
+acv_ok = acv({'domain': 'HTTPS://WWW.Stripe.com/pricing', 'company': 'Stripe'})
+check('AC-060: account-create-validate: domain tidied to stripe.com', acv_ok.get('ok') is True and acv_ok.get('domain') == 'stripe.com')
+# Missing company.
+check('AC-060: account-create-validate: missing company -> error', acv({'domain': 'stripe.com'})['ok'] is False)
+# Blank company.
+check('AC-060: account-create-validate: blank company -> error', acv({'domain': 'stripe.com', 'company': '   '})['ok'] is False)
+# Company at exactly 255 chars is ok.
+acv_255 = acv({'domain': 'stripe.com', 'company': 'A' * 255})
+check('AC-060: account-create-validate: company 255 chars -> ok', acv_255.get('ok') is True)
+# Company at 256 chars is rejected.
+check('AC-060: account-create-validate: company 256 chars -> error', acv({'domain': 'stripe.com', 'company': 'A' * 256})['ok'] is False)
+# score as a string is rejected.
+check('AC-060: account-create-validate: score as string -> error', acv({'domain': 'stripe.com', 'company': 'Stripe', 'score': '85'})['ok'] is False)
+# tier too long (4 chars) is rejected.
+check('AC-060: account-create-validate: tier 4 chars -> error', acv({'domain': 'stripe.com', 'company': 'Stripe', 'tier': 'GOLD'})['ok'] is False)
+# Valid minimal body (no score, no tier).
+acv_min = acv({'domain': 'stripe.com', 'company': 'Stripe'})
+check('AC-060: account-create-validate: minimal valid body -> ok, score null, tier null', acv_min.get('ok') is True and acv_min.get('score') is None and acv_min.get('tier') is None)
+# Valid full body with score and tier.
+acv_full = acv({'domain': 'acme.io', 'company': 'Acme Corp', 'score': 72, 'tier': 'b'})
+check('AC-060: account-create-validate: full valid body -> ok, tier upper-cased', acv_full.get('ok') is True and acv_full.get('domain') == 'acme.io' and acv_full.get('score') == 72 and acv_full.get('tier') == 'B')
+# Null score and null tier are accepted.
+acv_nulls = acv({'domain': 'acme.io', 'company': 'Acme Corp', 'score': None, 'tier': None})
+check('AC-060: account-create-validate: explicit null score and tier -> ok', acv_nulls.get('ok') is True and acv_nulls.get('score') is None and acv_nulls.get('tier') is None)
+# Sub-domain is valid.
+check('AC-060: account-create-validate: sub-domain ok', acv({'domain': 'shop.example.co.uk', 'company': 'Example'}).get('ok') is True)
+
+# AC-068: inbound-extract — domain extraction from sender email
+ie = lambda body, ext='json': run('inbound-extract.dwl', body, {}, ext=ext)
+# Valid email: upper-case address tidied to lower-case domain.
+ie_ok = ie({'sender_email': 'John.Smith@HarborAndPine.com', 'message': 'Hi', 'received_at': '2026-11-23T10:00:00Z'})
+check('AC-068: valid email -> ok=true, domain lower-cased', ie_ok.get('ok') is True and ie_ok.get('domain') == 'harborandpine.com')
+check('AC-068: sender_email and received_at passed through', ie_ok.get('sender_email') == 'John.Smith@HarborAndPine.com' and ie_ok.get('received_at') == '2026-11-23T10:00:00Z')
+check('AC-068: message passed through', ie_ok.get('message') == 'Hi')
+# Subdomain preserved.
+ie_sub = ie({'sender_email': 'john@mail.harborandpine.com', 'received_at': '2026-11-23T10:00:00Z'})
+check('AC-068: subdomain preserved', ie_sub.get('ok') is True and ie_sub.get('domain') == 'mail.harborandpine.com')
+# Missing @.
+check('AC-068: no @ -> ok=false', ie({'sender_email': 'notanemail', 'received_at': '2026-11-23T10:00:00Z'}).get('ok') is False)
+# Blank local part (@example.com).
+check('AC-068: blank local part -> ok=false', ie({'sender_email': '@example.com', 'received_at': '2026-11-23T10:00:00Z'}).get('ok') is False)
+# Blank domain part (john@).
+check('AC-068: blank domain part -> ok=false', ie({'sender_email': 'john@', 'received_at': '2026-11-23T10:00:00Z'}).get('ok') is False)
+# Missing sender_email.
+check('AC-068: missing sender_email -> ok=false', ie({'received_at': '2026-11-23T10:00:00Z'}).get('ok') is False)
+# Missing received_at.
+check('AC-068: missing received_at -> ok=false', ie({'sender_email': 'john@example.com'}).get('ok') is False)
+# Non-JSON body.
+check('AC-068: non-JSON body -> ok=false', ie('oops', ext='txt').get('ok') is False)
+
+# AC-069: inbound-match-result — confident vs ambiguous account match
+def imr(domain, matches):
+    return run('inbound-match-result.dwl', {}, {'inboundDomain': domain, 'accountMatches': matches})
+# Exactly 1 exact match → confident.
+imr_conf = imr('harborandpine.com', [{'Id': '001aa', 'Name': 'Harbor & Pine', 'Website': 'https://www.harborandpine.com/about'}])
+check('AC-069: 1 exact match -> confident', imr_conf.get('match') == 'confident' and imr_conf.get('account_id') == '001aa')
+check('AC-069: account_name set', imr_conf.get('account_name') == 'Harbor & Pine')
+# 0 exact matches → ambiguous no_account.
+imr_none = imr('harborandpine.com', [])
+check('AC-069: 0 matches -> ambiguous no_account', imr_none.get('match') == 'ambiguous' and imr_none.get('reason') == 'no_account')
+# 2 exact matches → ambiguous multiple_accounts.
+imr_multi = imr('stripe.com', [{'Id': '001x', 'Name': 'Stripe A', 'Website': 'stripe.com'}, {'Id': '001y', 'Name': 'Stripe B', 'Website': 'https://stripe.com'}])
+check('AC-069: 2 exact matches -> ambiguous multiple_accounts', imr_multi.get('match') == 'ambiguous' and imr_multi.get('reason') == 'multiple_accounts' and imr_multi.get('count') == 2)
+# LIKE hit but no exact match → ambiguous.
+imr_sub = imr('stripe.com', [{'Id': '001z', 'Name': 'Not Stripe', 'Website': 'notstripe.com'}])
+check('AC-069: LIKE hit without exact match -> ambiguous no_account', imr_sub.get('match') == 'ambiguous' and imr_sub.get('reason') == 'no_account')
+
+# AC-070–073: inbound-hold-check — race path classification
+def ihc(records):
+    return run('inbound-hold-check.dwl', {}, {'outreachRecords': records})
+# AC-070: Draft → hold.
+ihc_draft = ihc([{'Id': 'o1', 'Status__c': 'Draft'}])
+check('AC-070: Draft -> action=hold, in records_to_hold', ihc_draft['action'] == 'hold' and ihc_draft['records_to_hold'][0]['id'] == 'o1' and ihc_draft['records_after_send'] == [])
+# AC-071: Approved → hold.
+ihc_appr = ihc([{'Id': 'o2', 'Status__c': 'Approved'}])
+check('AC-071: Approved -> action=hold', ihc_appr['action'] == 'hold' and ihc_appr['records_to_hold'][0]['status'] == 'Approved')
+# AC-071: Draft + Approved both held.
+ihc_both = ihc([{'Id': 'o1', 'Status__c': 'Draft'}, {'Id': 'o2', 'Status__c': 'Approved'}])
+check('AC-071: Draft+Approved -> both in records_to_hold', ihc_both['action'] == 'hold' and len(ihc_both['records_to_hold']) == 2)
+# AC-072: Dispatching → inbound_after_outbound.
+ihc_disp = ihc([{'Id': 'o3', 'Status__c': 'Dispatching'}])
+check('AC-072: Dispatching -> inbound_after_outbound', ihc_disp['action'] == 'inbound_after_outbound' and ihc_disp['records_after_send'][0]['id'] == 'o3' and ihc_disp['records_to_hold'] == [])
+# AC-072: Delivered → inbound_after_outbound.
+ihc_deliv = ihc([{'Id': 'o4', 'Status__c': 'Delivered'}])
+check('AC-072: Delivered -> inbound_after_outbound', ihc_deliv['action'] == 'inbound_after_outbound')
+# AC-072: Claimed → inbound_after_outbound (in-flight, concurrent-write race avoided).
+ihc_claimed = ihc([{'Id': 'o5', 'Status__c': 'Claimed'}])
+check('AC-072: Claimed -> inbound_after_outbound', ihc_claimed['action'] == 'inbound_after_outbound')
+# AC-072: mixed Draft + Delivered → hold wins, each in correct list.
+ihc_mix = ihc([{'Id': 'o1', 'Status__c': 'Draft'}, {'Id': 'o4', 'Status__c': 'Delivered'}])
+check('AC-072: Draft+Delivered -> action=hold, Draft in to_hold, Delivered in after_send', ihc_mix['action'] == 'hold' and ihc_mix['records_to_hold'][0]['id'] == 'o1' and ihc_mix['records_after_send'][0]['id'] == 'o4')
+# AC-073: Voided → none.
+ihc_void = ihc([{'Id': 'o6', 'Status__c': 'Voided'}])
+check('AC-073: Voided -> action=none', ihc_void['action'] == 'none' and ihc_void['records_to_hold'] == [] and ihc_void['records_after_send'] == [])
+# AC-073: Replied → none.
+check('AC-073: Replied -> action=none', ihc([{'Id': 'o7', 'Status__c': 'Replied'}])['action'] == 'none')
+# AC-073: Failed → none.
+check('AC-073: Failed -> action=none', ihc([{'Id': 'o8', 'Status__c': 'Failed'}])['action'] == 'none')
+# AC-073: empty list → none.
+check('AC-073: empty list -> action=none', ihc([])['action'] == 'none')
+
+# AC-077: inbound-hold-response — HTTP 200 body builder
+def ihr(match_result, hold_check, save_result):
+    return run('inbound-hold-response.dwl', {}, {
+        'inboundMatchResult': match_result,
+        'inboundHoldCheck': hold_check,
+        'inboundSave': save_result,
+    })
+
+# Confident match, hold action, two records held, inbound created.
+ihr_hold = ihr(
+    {'match': 'confident', 'account_id': '001aa'},
+    {'action': 'hold', 'records_to_hold': [{'id': 'o1', 'status': 'Draft'}, {'id': 'o2', 'status': 'Approved'}], 'records_after_send': []},
+    {'ok': True, 'id': 'a0Xxx000001'}
+)
+check('AC-077: hold response has correct match, action, held_count', ihr_hold['match'] == 'confident' and ihr_hold['action'] == 'hold' and ihr_hold['held_count'] == 2)
+check('AC-077: hold response has account_id and inbound_id', ihr_hold['account_id'] == '001aa' and ihr_hold['inbound_id'] == 'a0Xxx000001')
+check('AC-077: hold response has correlation_id', ihr_hold['correlation_id'] == 'cid-test')
+
+# Confident match, inbound_after_outbound, no records held.
+ihr_after = ihr(
+    {'match': 'confident', 'account_id': '001bb'},
+    {'action': 'inbound_after_outbound', 'records_to_hold': [], 'records_after_send': [{'id': 'o3', 'status': 'Delivered'}]},
+    {'ok': True, 'id': 'a0Xxx000002'}
+)
+check('AC-077: inbound_after_outbound response has held_count=0', ihr_after['action'] == 'inbound_after_outbound' and ihr_after['held_count'] == 0)
+
+# Ambiguous match — no account_id.
+ihr_amb = ihr(
+    {'match': 'ambiguous', 'reason': 'no_account'},
+    {'action': 'none', 'records_to_hold': [], 'records_after_send': []},
+    {'ok': True, 'id': 'a0Xxx000003'}
+)
+check('AC-077: ambiguous response has match=ambiguous, account_id=None', ihr_amb['match'] == 'ambiguous' and ihr_amb['account_id'] is None)
+check('AC-077: ambiguous response has held_count=0', ihr_amb['held_count'] == 0)
+
 print('RESULT:', 'ALL PASS' if not fails else f'{len(fails)} FAILED: {fails}')
 # The exit code is what CI reads (it never reads the words above): 0 = all passed, 1 = something failed.
 sys.exit(1 if fails else 0)
