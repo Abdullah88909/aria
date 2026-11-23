@@ -1688,7 +1688,14 @@ rec_clear = rec(
     evidenceAgainst=[]
 )
 check('AC-081: no evidence_against -> Contact unchanged', rec_clear['Action__c'] == 'Contact')
-check('AC-081: whatWouldChange includes disqualifiers_cleared flip', 'disqualifiers_cleared' in rec_clear['What_Would_Change__c'])
+# Disqualifier present: whatWouldChange should include the disqualifiers_cleared flip (Skip -> Contact if cleared)
+rec_disq_flip = rec(
+    {'score': 85, 'tier': 'A', 'data_coverage': 70},
+    {'signals': [{'status': 'detected'}], 'summary': {'total_strength': 7}},
+    {'type': 'none'},
+    evidenceAgainst=[{'type': 'disqualifier_hit', 'signal': 'news_mentions', 'detail': 'layoffs'}]
+)
+check('AC-022: disqualifiers_cleared flip appears in whatWouldChange', 'disqualifiers_cleared' in rec_disq_flip['What_Would_Change__c'])
 
 # AC-080: recommendation-route — derive Route__c from Action + Relationship
 def route(action, relationship):
