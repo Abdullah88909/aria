@@ -33,6 +33,13 @@
                     </span>
                 </div>
 
+                <!-- AC-082: Route — hidden when Route__c is null/blank -->
+                <template if:true={hasRoute}>
+                    <div class="slds-m-bottom_small">
+                        <span class="slds-badge">Route: {routeLabel}</span>
+                    </div>
+                </template>
+
                 <!-- AC-088: action picker — four buttons; active action is brand, others neutral -->
                 <div class="slds-m-bottom_medium">
                     <p class="slds-text-body_small slds-text-color_weak slds-m-bottom_x-small">
