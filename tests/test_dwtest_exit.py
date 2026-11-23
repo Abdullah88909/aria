@@ -30,6 +30,13 @@ if src.count(', 50)') != 1:
     sys.exit(1)
 open(path, 'w').write(src.replace(', 50)', ', 49)'))
 
+# Ensure ARIA_DW_BIN is set so the subprocess can locate the DW binary even without a login shell.
+# verify.sh adds ~/.local/bin to PATH; a subprocess spawned from Python may not inherit that.
+if 'ARIA_DW_BIN' not in os.environ:
+    candidate = shutil.which('dw') or os.path.expanduser('~/.local/bin/dw')
+    if os.path.isfile(candidate):
+        os.environ['ARIA_DW_BIN'] = candidate
+
 # Run the real test script against the broken copy (ARIA_DW_DIR tells it where the scripts are).
 env = dict(os.environ, ARIA_DW_DIR=broken)
 r = subprocess.run([sys.executable, os.path.join(REPO, 'tests', 'aria-dwtest.py')],
