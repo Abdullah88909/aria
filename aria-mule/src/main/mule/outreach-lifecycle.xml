@@ -617,7 +617,7 @@ output application/json
             </ee:transform>
             <!-- Accumulate this record for a bulk SF update. -->
             <set-variable variableName="replied" value="#[vars.replied + [{
-              Id:              vars.rootMessage.Id,
+              Id:              payload.Id,
               Status__c:       'Replied',
               Replied_At__c:   now(),
               Reply_Snippet__c: vars.replySnippet
