@@ -10,6 +10,7 @@ import dispatchOutreach from '@salesforce/apex/ARIAEvidencePanelController.dispa
 import getGmailAuthUrl from '@salesforce/apex/ARIAEvidencePanelController.getGmailAuthUrl';
 import getGmailConnectionStatus from '@salesforce/apex/ARIAEvidencePanelController.getGmailConnectionStatus';
 import disconnectGmail from '@salesforce/apex/ARIAEvidencePanelController.disconnectGmail';
+import overrideAction from '@salesforce/apex/ARIAEvidencePanelController.overrideAction';
 
 const FIT_LABELS          = { strong: 'Strong', mid: 'Mid', weak: 'Weak', unknown: 'Unknown' };
 const TIMING_LABELS       = { hot: 'Hot', warm: 'Warm', none: 'None', unknown: 'Unknown' };
@@ -44,6 +45,12 @@ export default class AriaEvidencePanel extends LightningElement {
     // Outreach section state (AC-051)
     @track outreachBusy    = false;
     @track confirmModalOpen = false;
+
+    // Action override state (AC-088–092)
+    @track actionFormOpen        = false;
+    @track pendingAction         = null;
+    @track actionOverrideReason  = '';
+    @track actionFormBusy        = false;
 
     // Gmail connection state (AC-057). null = not yet loaded; object after load.
     @track gmailStatus = null;
@@ -197,6 +204,72 @@ export default class AriaEvidencePanel extends LightningElement {
         return text.length > DRAFT_BODY_MAX
             ? text.substring(0, DRAFT_BODY_MAX) + '\u2026'
             : text;
+    }
+
+    // AC-088: four buttons; active action styled brand, others neutral.
+    get actionOptions() {
+        var current = (this.recommendation && this.recommendation.Action__c) || '';
+        return [
+            { value: 'Contact',  label: 'Contact',  variant: current === 'Contact'  ? 'brand' : 'neutral' },
+            { value: 'Research', label: 'Research', variant: current === 'Research' ? 'brand' : 'neutral' },
+            { value: 'Watch',    label: 'Watch',    variant: current === 'Watch'    ? 'brand' : 'neutral' },
+            { value: 'Skip',     label: 'Skip',     variant: current === 'Skip'     ? 'brand' : 'neutral' }
+        ];
+    }
+
+    // AC-090: label for the form heading.
+    get pendingActionLabel() {
+        return this.pendingAction || '';
+    }
+
+    // AC-088/089: ignore clicks on the already-active action; open reason form for others.
+    handleActionPick(event) {
+        var chosen = event.currentTarget.dataset.action;
+        var current = this.recommendation && this.recommendation.Action__c;
+        if (chosen === current) {
+            return;
+        }
+        this.pendingAction        = chosen;
+        this.actionOverrideReason = '';
+        this.actionFormOpen       = true;
+    }
+
+    handleOverrideReasonChange(event) {
+        this.actionOverrideReason = event.detail.value;
+    }
+
+    handleOverrideCancel() {
+        this.actionFormOpen  = false;
+        this.pendingAction   = null;
+    }
+
+    // AC-091/092: validate reason, call overrideAction, refresh wire on success.
+    handleOverrideSave() {
+        if (!this.actionOverrideReason || !this.actionOverrideReason.trim()) {
+            this._toast('error', 'Reason is required before saving an override.');
+            return;
+        }
+
+        this.actionFormBusy = true;
+        var self = this;
+        overrideAction({
+            recommendationId: this.recommendation.Id,
+            newAction:        this.pendingAction,
+            reason:           this.actionOverrideReason
+        })
+        .then(function(newAction) {
+            self.actionFormOpen  = false;
+            self.pendingAction   = null;
+            return refreshApex(self._wiredResult).then(function() {
+                self._toast('success', 'Action overridden to ' + newAction + '.');
+            });
+        })
+        .catch(function() {
+            self._toast('error', 'Could not save override. Please try again.');
+        })
+        .finally(function() {
+            self.actionFormBusy = false;
+        });
     }
 
     handleCorrectClick(event) {

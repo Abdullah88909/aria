@@ -11,6 +11,11 @@
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
+        <editable>false</editable>
+        <field>ARIA_Recommendation__c.Route__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
         <editable>true</editable>
         <field>ARIA_Recommendation__c.Evidence_Coverage__c</field>
         <readable>true</readable>
@@ -112,10 +117,4 @@
         <viewAllRecords>false</viewAllRecords>
     </objectPermissions>
 
-    <!-- AC-079: Route__c on ARIA_Recommendation__c — readable, not editable -->
-    <fieldPermissions>
-        <editable>false</editable>
-        <field>ARIA_Recommendation__c.Route__c</field>
-        <readable>true</readable>
-    </fieldPermissions>
 </PermissionSet>
