@@ -130,9 +130,13 @@
             connectedAt:  now() as String {format: "yyyy-MM-dd'T'HH:mm:ssXXX"}
           }, 'application/json', {indent: false})]</os:value>
         </os:store>
-        <!-- HTML response — the rep closes this tab and returns to Salesforce. -->
-        <set-variable variableName="httpHeaders" value="#[output application/java --- {'Content-Type': 'text/html; charset=UTF-8'}]" />
-        <set-payload value="#['&lt;!DOCTYPE html&gt;&lt;html&gt;&lt;head&gt;&lt;title&gt;ARIA - Gmail Connected&lt;/title&gt;&lt;/head&gt;&lt;body style=&quot;font-family:sans-serif;padding:40px&quot;&gt;&lt;h2&gt;Gmail connected successfully!&lt;/h2&gt;&lt;p&gt;You can close this tab and return to Salesforce.&lt;/p&gt;&lt;script&gt;setTimeout(function(){window.close()},3000)&lt;/script&gt;&lt;/body&gt;&lt;/html&gt;']" />
+        <!-- JSON response — this endpoint is now called by Salesforce Apex, not the browser directly.
+             The Visualforce page (ARIAGmailCallback) handles the browser-facing confirmation UI. -->
+        <set-payload value="#[output application/json --- {
+          ok:    true,
+          email: vars.callbackTokenResponse.email default null,
+          correlation_id: correlationId
+        }]" />
       </otherwise>
     </choice>
   </flow>

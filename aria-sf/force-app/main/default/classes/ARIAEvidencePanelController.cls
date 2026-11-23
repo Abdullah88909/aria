@@ -1,5 +1,23 @@
 public with sharing class ARIAEvidencePanelController {
 
+    // API Manager consumer credentials (Anypoint Exchange application "Salesforce").
+    // These are API-consumer credentials only — they cannot deploy or admin the platform.
+    private static final String MULE_BASE_URL      = 'https://aria-mule-ma-qni36i.5sc6y6-1.usa-e2.cloudhub.io';
+    private static final String MULE_CLIENT_ID     = 'd0c958fadb074a9a87443f37045e35e6';
+    private static final String MULE_CLIENT_SECRET = '64436d0229ce4B0dAa28843A84Ae9A19';
+
+    // Builds a pre-configured HttpRequest for the ARIA Mule API.
+    // Credentials go in headers — the API Manager Client ID Enforcement policy reads headers.
+    private static HttpRequest muleRequest(String path, String method, Integer timeoutMs) {
+        HttpRequest req = new HttpRequest();
+        req.setEndpoint(MULE_BASE_URL + path);
+        req.setMethod(method);
+        req.setHeader('client_id', MULE_CLIENT_ID);
+        req.setHeader('client_secret', MULE_CLIENT_SECRET);
+        req.setTimeout(timeoutMs);
+        return req;
+    }
+
     // Returns the most recent Recommendation for the Account, with child Evidence Items
     // and Corrections. Returns null when no Recommendation exists (AC-038).
     @AuraEnabled(cacheable=true)
@@ -68,11 +86,8 @@ public with sharing class ARIAEvidencePanelController {
     // Requires Named Credential ARIA_Mule configured in Setup → Named Credentials.
     @AuraEnabled
     public static String approveOutreach(Id outreachId) {
-        HttpRequest req = new HttpRequest();
-        req.setEndpoint('callout:ARIA_Mule/api/v1/outreach/approve');
-        req.setMethod('POST');
+        HttpRequest req = muleRequest('/api/v1/outreach/approve', 'POST', 30000);
         req.setHeader('Content-Type', 'application/json');
-        req.setTimeout(30000);
         // Serialize so values are properly escaped — never string-build JSON manually.
         req.setBody(JSON.serialize(new Map<String, Object>{
             'id'         => String.valueOf(outreachId),
@@ -90,11 +105,8 @@ public with sharing class ARIAEvidencePanelController {
     // Requires Named Credential ARIA_Mule configured in Setup → Named Credentials.
     @AuraEnabled
     public static String dispatchOutreach(Id outreachId) {
-        HttpRequest req = new HttpRequest();
-        req.setEndpoint('callout:ARIA_Mule/api/v1/outreach/dispatch');
-        req.setMethod('POST');
+        HttpRequest req = muleRequest('/api/v1/outreach/dispatch', 'POST', 30000);
         req.setHeader('Content-Type', 'application/json');
-        req.setTimeout(30000);
         req.setBody(JSON.serialize(new Map<String, Object>{
             'id' => String.valueOf(outreachId)
         }));
@@ -109,11 +121,7 @@ public with sharing class ARIAEvidencePanelController {
     // The LWC opens the URL in a pop-up; Google redirects back to the Mule callback, which stores the refresh token.
     @AuraEnabled
     public static String getGmailAuthUrl(String userId) {
-        HttpRequest req = new HttpRequest();
-        // userId is encoded by the LWC before calling; pass it straight through.
-        req.setEndpoint('callout:ARIA_Mule/api/v1/gmail/oauth/start?userId=' + EncodingUtil.urlEncode(userId, 'UTF-8'));
-        req.setMethod('GET');
-        req.setTimeout(10000);
+        HttpRequest req = muleRequest('/api/v1/gmail/oauth/start?userId=' + EncodingUtil.urlEncode(userId, 'UTF-8'), 'GET', 10000);
         HttpResponse res = new Http().send(req);
         if (res.getStatusCode() == 200) {
             Map<String, Object> body = (Map<String, Object>) JSON.deserializeUntyped(res.getBody());
@@ -126,10 +134,7 @@ public with sharing class ARIAEvidencePanelController {
     // Not cacheable: the state changes after the OAuth pop-up completes.
     @AuraEnabled(cacheable=false)
     public static String getGmailConnectionStatus(String userId) {
-        HttpRequest req = new HttpRequest();
-        req.setEndpoint('callout:ARIA_Mule/api/v1/gmail/oauth/status?userId=' + EncodingUtil.urlEncode(userId, 'UTF-8'));
-        req.setMethod('GET');
-        req.setTimeout(10000);
+        HttpRequest req = muleRequest('/api/v1/gmail/oauth/status?userId=' + EncodingUtil.urlEncode(userId, 'UTF-8'), 'GET', 10000);
         HttpResponse res = new Http().send(req);
         if (res.getStatusCode() == 200) {
             return res.getBody();
@@ -140,10 +145,7 @@ public with sharing class ARIAEvidencePanelController {
     // Removes the rep's stored refresh token (AC-057). Idempotent.
     @AuraEnabled
     public static String disconnectGmail(String userId) {
-        HttpRequest req = new HttpRequest();
-        req.setEndpoint('callout:ARIA_Mule/api/v1/gmail/oauth/token?userId=' + EncodingUtil.urlEncode(userId, 'UTF-8'));
-        req.setMethod('DELETE');
-        req.setTimeout(10000);
+        HttpRequest req = muleRequest('/api/v1/gmail/oauth/token?userId=' + EncodingUtil.urlEncode(userId, 'UTF-8'), 'DELETE', 10000);
         HttpResponse res = new Http().send(req);
         if (res.getStatusCode() == 200 || res.getStatusCode() == 204) {
             return 'disconnected';
