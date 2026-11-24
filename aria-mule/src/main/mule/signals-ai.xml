@@ -32,7 +32,7 @@ fun text(name, dflt) = do { var v = trim((p(name) default "") as String) --- if 
 ---
 {
   // Model for reading signals (falls back to ai.model).
-  model: text('ai.signals.model', text('ai.model', \"claude-haiku-4-5-20251001\")),
+  model: text('ai.signals.model', text('ai.model', "claude-haiku-4-5-20251001")),
   // Output cap.
   maxTokens: 1200,
   // Reasoning off unless "on".

@@ -48,6 +48,8 @@
         <deploy.vCores>0.1</deploy.vCores>
         <!-- Rolling keeps the old version up until the new one starts (needs room for one extra replica). -->
         <deploy.updateStrategy>rolling</deploy.updateStrategy>
+        <!-- Wait for the app to start after deploy (false = verify). Override with -Ddeploy.skipVerification=true. -->
+        <deploy.skipVerification>false</deploy.skipVerification>
     </properties>
     <!-- How to build the app. -->
     <build>
@@ -95,8 +97,8 @@
                         <connectedAppClientSecret>${env.ANYPOINT_CLIENT_SECRET}</connectedAppClientSecret>
                         <!-- The only supported grant type. -->
                         <connectedAppGrantType>client_credentials</connectedAppGrantType>
-                        <!-- Skip waiting for CloudHub to report STARTED (CI times out at 26 min otherwise). -->
-                        <skipDeploymentVerification>true</skipDeploymentVerification>
+                        <!-- Wait for STARTED; set deploy.skipVerification=true to skip during debugging. -->
+                        <skipDeploymentVerification>${deploy.skipVerification}</skipDeploymentVerification>
                         <!-- Non-secret app properties. Sending ANY properties replaces the whole Runtime Manager set, so every property the app needs from Runtime Manager is sent here or in secureProperties. -->
                         <properties>
                             <!-- API Autodiscovery client ID (environment credentials). -->
