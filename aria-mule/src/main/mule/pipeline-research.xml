@@ -2,7 +2,7 @@
 <!-- pipeline-research.xml: AC-097 — research sub-flow, independently callable.
      Calls icp_score and buying_signals for one account, assembles and returns a research_pack.
      Does NOT call pipeline-analysis, pipeline-verification, or pipeline-draft.
-     Input:  vars.toolCall.input = {company_name, domain?} or vars.pipelineAccountName (String)
+     Input:  vars.pipelineAccountDomain (String, required) — the domain to look up
      Output: payload = research_pack {account, icp_result, signals_result, ...}
              vars.pipelineIcpResult, vars.pipelineSignalsResult populated as a side-effect. -->
 <mule xmlns="http://www.mulesoft.org/schema/mule/core"
@@ -18,22 +18,18 @@
   <flow name="aria-pipeline-research">
     <!-- Breadcrumb. -->
     <set-variable variableName="step" value="pipeline_research_start" />
-    <!-- Prepare a synthetic toolCall so aria-tool-icp-score can find the account name. -->
+    <!-- Build a synthetic toolCall in the shape icp.xml expects: {name, id, query (domain), profile?}. -->
     <ee:transform>
       <ee:variables>
-        <!-- vars.toolCall.input.company_name is what icp.xml reads. -->
+        <!-- icp.xml reads vars.toolCall.query for the domain lookup. -->
         <ee:set-variable variableName="toolCall"><![CDATA[%dw 2.0
 output application/java
 ---
 {
-  name:  "icp_score",
-  input: {
-    company_name: (vars.pipelineAccountName default
-                   vars.toolCall.input.company_name default
-                   "unknown") as String,
-    domain: (vars.pipelineAccountDomain default
-             vars.toolCall.input.domain  default null)
-  }
+  name:    "icp_score",
+  id:      "pipeline",
+  query:   (vars.pipelineAccountDomain default "") as String,
+  profile: null
 }]]></ee:set-variable>
       </ee:variables>
     </ee:transform>
@@ -42,7 +38,7 @@ output application/java
     <flow-ref name="aria-tool-icp-score" />
     <!-- Capture ICP result (payload at this point = icp-tool-result.dwl output). -->
     <set-variable variableName="pipelineIcpResult" value="#[payload]" />
-    <!-- Reuse the same toolCall input for buying_signals. -->
+    <!-- Reuse same toolCall for buying_signals; only the name changes. -->
     <ee:transform>
       <ee:variables>
         <ee:set-variable variableName="toolCall"><![CDATA[%dw 2.0
