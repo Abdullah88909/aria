@@ -3,11 +3,12 @@
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 
+// Flat background tints for letter avatars — no gradients.
 const TINTS = [
-  "from-indigo-500/25 to-violet-500/25 text-indigo-200",
-  "from-emerald-500/25 to-indigo-500/20 text-emerald-200",
-  "from-amber-500/25 to-red-500/20 text-amber-200",
-  "from-violet-500/25 to-red-500/20 text-violet-200",
+  "bg-indigo-950/80 text-indigo-300",
+  "bg-emerald-950/80 text-emerald-300",
+  "bg-amber-950/80 text-amber-300",
+  "bg-zinc-800 text-zinc-300",
 ];
 
 export function CompanyLogo({ domain, name, size = 28, className }: { domain: string; name?: string | null; size?: number; className?: string }) {
@@ -18,7 +19,7 @@ export function CompanyLogo({ domain, name, size = 28, className }: { domain: st
   const box = { width: size, height: size };
   if (failed) {
     return (
-      <span aria-hidden style={box} className={cn("grid shrink-0 place-items-center rounded-lg bg-gradient-to-br font-semibold ring-1 ring-inset ring-zinc-700/50", tint, className)}>
+      <span aria-hidden style={box} className={cn("grid shrink-0 place-items-center rounded-lg font-semibold ring-1 ring-inset ring-zinc-700/50", tint, className)}>
         <span style={{ fontSize: Math.round(size * 0.45) }}>{letter}</span>
       </span>
     );

@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowDownRight, ArrowUpRight, ChevronRight, Info, MessageSquare, Play, Radio, TriangleAlert } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, ChevronRight, Info, MessageSquare, Play, TriangleAlert } from "lucide-react";
 import { api } from "@/lib/client";
 import { loadRun, saveRun, type AccountsRun } from "@/lib/run-store";
 import type { ApiError, ScoreResponse, ScoreResult, SignalsResponse } from "@/lib/types";
@@ -186,7 +186,6 @@ function Accounts() {
               {run.sample ? <Badge variant="warning" className="ml-2">sample</Badge> : null}
             </span>
             <span className="flex items-center gap-3">
-              {run.score.correlation_id ? <span className="font-mono text-[11px] text-zinc-600">correlation {run.score.correlation_id}</span> : null}
               <Link href={askAbout(rows, run.profile)} className={buttonClass("secondary", "sm")}>
                 <MessageSquare className="h-3.5 w-3.5" />
                 Ask ARIA about these results
@@ -198,7 +197,7 @@ function Accounts() {
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b border-zinc-800/80 text-left text-[11px] uppercase tracking-wide text-zinc-500">
+                  <tr className="border-b border-zinc-800/80 text-left text-[11px] text-zinc-500">
                     <th className="w-10 px-4 py-3 font-medium">#</th>
                     <th className="px-4 py-3 font-medium">Account</th>
                     <th className="px-4 py-3 font-medium" title="ICP Scorer: is this company a good match?">
@@ -259,7 +258,7 @@ function Accounts() {
                           ) : signalsPending.includes(row.domain) ? (
                             <Skeleton className="h-5 w-28" />
                           ) : (
-                            <span className="text-xs text-zinc-600">{row.score === null ? "—" : "not fetched"}</span>
+                            <span className="text-xs text-zinc-600">—</span>
                           )}
                         </td>
                         <td className="px-4 py-3">
@@ -283,18 +282,13 @@ function Accounts() {
             </div>
           </Card>
 
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <p className="flex max-w-2xl gap-2 text-xs text-zinc-500">
-              <Radio className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              Buying signals are fetched for the top {SIGNALS_BATCH} ranked accounts first, because the signals API takes at most {SIGNALS_BATCH} domains per call.
-              {signalsPending.length ? " Fetching signals now…" : ""}
-            </p>
-            {remaining.length && !signalsPending.length ? (
+          {remaining.length && !signalsPending.length ? (
+            <div className="flex justify-end">
               <Button size="sm" variant="outline" onClick={() => runSignals(run, remaining.slice(0, SIGNALS_BATCH))}>
-                Fetch signals for the next {Math.min(SIGNALS_BATCH, remaining.length)}
+                Load signals for remaining accounts
               </Button>
-            ) : null}
-          </div>
+            </div>
+          ) : null}
           {signalsError ? <ErrorState error={signalsError} title="Buying signals failed (scores are still valid)" /> : null}
           {run.score.results.some((r) => typeof r.data_coverage === "number") ? (
             <p className="flex gap-2 text-xs text-zinc-500">

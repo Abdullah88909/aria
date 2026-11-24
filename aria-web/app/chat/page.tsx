@@ -4,11 +4,11 @@
 // Note: the API keeps no chat history, so each question is answered on its own.
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Building2, Check, Copy, ExternalLink, Globe, Info, LoaderCircle, Radio, SendHorizontal, Target, Wrench } from "lucide-react";
+import { Building2, ExternalLink, Globe, Info, LoaderCircle, Radio, SendHorizontal, Target, Wrench } from "lucide-react";
 import { api } from "@/lib/client";
 import type { ApiError, AskResponse } from "@/lib/types";
 import { cn, hostOf } from "@/lib/utils";
-import { Badge, Button, Card, Textarea } from "@/components/ui";
+import { Button, Card, Textarea } from "@/components/ui";
 import { PageHeader } from "@/components/page-header";
 import { ErrorState, useElapsed } from "@/components/states";
 import { Markdown } from "@/components/markdown";
@@ -138,9 +138,7 @@ function Chat() {
   );
 }
 
-function Answer({ data, sample }: { data: AskResponse; sample: boolean }) {
-  const [copied, setCopied] = useState(false);
-  const tokens = (data.usage?.input_tokens ?? 0) + (data.usage?.output_tokens ?? 0);
+function Answer({ data }: { data: AskResponse; sample: boolean }) {
   return (
     <div className="animate-fade-up space-y-2">
       {data.tools_used.length ? (
@@ -158,7 +156,6 @@ function Answer({ data, sample }: { data: AskResponse; sample: boolean }) {
         </div>
       ) : null}
       <Card className="p-4">
-        {sample ? <Badge variant="warning" className="mb-2">sample answer</Badge> : null}
         <Markdown text={data.answer} />
         {data.sources.length ? (
           <div className="mt-4 flex flex-wrap gap-1.5 border-t border-zinc-800/80 pt-3">
@@ -171,25 +168,6 @@ function Answer({ data, sample }: { data: AskResponse; sample: boolean }) {
           </div>
         ) : null}
       </Card>
-      <div className="flex flex-wrap items-center gap-3 px-1 font-mono text-[10px] text-zinc-600">
-        {data.model ? <span>{data.model}</span> : null}
-        {tokens ? <span>{tokens.toLocaleString()} tokens</span> : null}
-        {data.correlation_id ? (
-          <button
-            type="button"
-            className="inline-flex items-center gap-1 hover:text-zinc-400"
-            onClick={() => {
-              void navigator.clipboard?.writeText(data.correlation_id ?? "");
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1500);
-            }}
-            title="Copy correlation ID (for backend logs)"
-          >
-            correlation {data.correlation_id}
-            {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-          </button>
-        ) : null}
-      </div>
     </div>
   );
 }

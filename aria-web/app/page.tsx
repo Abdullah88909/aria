@@ -170,7 +170,7 @@ export default function FindCompaniesPage() {
                         <span className="min-w-0">
                         <span className="flex items-center gap-2">
                           <span className="truncate font-medium text-zinc-100">{c.company ?? c.domain}</span>
-                          {/\.example$/i.test(c.domain) ? <Badge variant="danger" className="shrink-0 uppercase tracking-wide">Mock data</Badge> : null}
+                          {/\.example$/i.test(c.domain) ? <Badge variant="danger" className="shrink-0">Mock data</Badge> : null}
                         </span>
                         <span className="block truncate font-mono text-[11px] text-zinc-500">{c.domain}</span>
                         {c.why_fits ? <span className="mt-0.5 block truncate text-xs text-zinc-400">{c.why_fits}</span> : null}

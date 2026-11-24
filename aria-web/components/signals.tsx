@@ -31,7 +31,7 @@ export function TierBadge({ tier, size = "sm" }: { tier: string | null | undefin
 // Thin bar for a 0-100 score.
 export function ScoreBar({ score }: { score: number | null | undefined }) {
   if (typeof score !== "number") return <span className="text-xs text-zinc-600">not scored</span>;
-  const tone = score >= 80 ? "bg-emerald-400" : score >= 60 ? "bg-indigo-400" : score >= 40 ? "bg-amber-400" : "bg-zinc-500";
+  const tone = score >= 60 ? "bg-indigo-400" : "bg-zinc-500";
   return (
     <div className="flex items-center gap-2.5">
       <span className="w-7 text-right font-mono text-sm tabular-nums text-zinc-100">{score}</span>
@@ -74,7 +74,7 @@ export function VerdictPill({ verdict, size = "sm" }: { verdict: Verdict; size?:
   return (
     <span
       className={cn(
-        "inline-flex max-w-full items-center whitespace-nowrap rounded-full font-medium ring-1 ring-inset",
+        "inline-flex max-w-full items-center whitespace-nowrap rounded-md font-medium ring-1 ring-inset",
         VERDICT_TONE[verdict.tone],
         size === "lg" ? "px-3 py-1 text-sm" : "px-2 py-0.5 text-[11px]",
       )}
