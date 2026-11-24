@@ -97,8 +97,8 @@
                         <connectedAppGrantType>client_credentials</connectedAppGrantType>
                         <!-- Wait for Runtime Manager to report the app as started (false = verify). -->
                         <skipDeploymentVerification>false</skipDeploymentVerification>
-                        <!-- Give the deploy up to 15 minutes. -->
-                        <deploymentTimeout>900000</deploymentTimeout>
+                        <!-- Give the deploy up to 25 minutes (CloudHub startup can be slow). -->
+                        <deploymentTimeout>1500000</deploymentTimeout>
                         <!-- Non-secret app properties. Sending ANY properties replaces the whole Runtime Manager set, so every property the app needs from Runtime Manager is sent here or in secureProperties. -->
                         <properties>
                             <!-- API Autodiscovery client ID (environment credentials). -->
