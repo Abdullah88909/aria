@@ -1,5 +1,5 @@
 %dw 2.0
-// Plan the 4 Tavily searches for one account's buying signals (1 basic credit each).
+// AC-113: plan the 6 Tavily searches for one account's buying signals (1 basic credit each).
 // Input: vars.account (shared account context) and vars.lookupDomain.
 output application/java
 // Today as a date (YYYY-MM-DD).
@@ -19,5 +19,9 @@ var name = if (sizeOf(rawName) > 80) rawName[0 to 79] else rawName
   // Hiring pages and news in the last 90 days (hiring_surge); pages with no date are kept by Tavily.
   hiring: {query: name ++ " hiring jobs careers open roles", start_date: (today - |P90D|) as String {format: "yyyy-MM-dd"}},
   // Enterprise software mentions (tech_gaps), aimed at the company's own pages, job posts and vendor customer stories; no date limit.
-  tech: {query: name ++ " " ++ (vars.lookupDomain as String) ++ " customer story jobs Salesforce SAP Oracle Workday ServiceNow NetSuite"}
+  tech: {query: name ++ " " ++ (vars.lookupDomain as String) ++ " customer story jobs Salesforce SAP Oracle Workday ServiceNow NetSuite"},
+  // AC-113: careers page search — site-scoped to find open roles directly on the company's domain.
+  careers: {query: "site:" ++ (vars.lookupDomain as String) ++ " careers OR jobs OR \"open roles\""},
+  // AC-113: leadership change search — no date filter per assumption 2.
+  leadership: {query: name ++ " new VP OR Director OR Head hired appoints joins"}
 }

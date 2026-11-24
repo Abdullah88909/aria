@@ -54,6 +54,10 @@
         <set-variable variableName="step" value="start_loop" />
         <!-- Is the Clay company_research tool switched on? True only if the clay.apiKey property has a value (the value itself is never read out). -->
         <set-variable variableName="clayEnabled" value="#[not isEmpty(trim(p('clay.apiKey') default ''))]" />
+        <!-- AC-123: Apollo apollo_research tool enabled when apollo.apiKey is set. -->
+        <set-variable variableName="apolloEnabled" value="#[not isEmpty(trim(p('apollo.apiKey') default ''))]" />
+        <!-- AC-128: Maps location_research tool enabled when maps.apiKey is set. -->
+        <set-variable variableName="mapsEnabled" value="#[not isEmpty(trim(p('maps.apiKey') default ''))]" />
         <!-- Most search rounds allowed; after that the AI must answer without searching. -->
         <set-variable variableName="maxToolRounds" value="#[3]" />
         <!-- Becomes true once we have a final reply (answer or error). -->
@@ -135,7 +139,8 @@ vars.loopStart.usage]]></ee:set-variable>
               <!-- Send it to Anthropic's Messages endpoint; wait as long as the plan allows (up to 90 seconds). -->
               <http:request method="POST" config-ref="ARIA_Anthropic" path="/v1/messages" responseTimeout="#[vars.plan.timeoutMs]">
                 <!-- Headers: the key comes from the protected property, never from code or files. -->
-                <http:headers>#[{'x-api-key': p('anthropic.apiKey'), 'anthropic-version': '2023-06-01'}]</http:headers>
+                <!-- AC-109: forward the trace ID to Anthropic so a request can be correlated in both log systems. -->
+                <http:headers>#[{'x-api-key': p('anthropic.apiKey'), 'anthropic-version': '2023-06-01', 'X-Aria-Trace-ID': correlationId}]</http:headers>
                 <!-- Do not throw on 4xx/5xx; we read the status ourselves and reply safely. -->
                 <http:response-validator>
                   <!-- Treat every status from 100 to 599 as received, so the choice below can inspect it. -->
@@ -256,6 +261,16 @@ payload]]></ee:set-variable>
                             <set-variable variableName="step" value="discover_companies" />
                             <!-- Find, score and rank companies (same logic as POST /api/v1/companies/discover). -->
                             <flow-ref name="aria-tool-discover-companies" />
+                          </when>
+                          <!-- AC-123: apollo_research: contacts, tech stack, and funding from Apollo.io. -->
+                          <when expression="#[vars.toolCall.name == 'apollo_research']">
+                            <set-variable variableName="step" value="apollo_research" />
+                            <flow-ref name="aria-tool-apollo-research" />
+                          </when>
+                          <!-- AC-128: location_research: location count and expansion signal from Google Maps. -->
+                          <when expression="#[vars.toolCall.name == 'location_research']">
+                            <set-variable variableName="step" value="location_research" />
+                            <flow-ref name="aria-tool-location-research" />
                           </when>
                           <!-- web_search (the only other allowed tool): the payload becomes a list of {title, url, snippet}. -->
                           <otherwise>

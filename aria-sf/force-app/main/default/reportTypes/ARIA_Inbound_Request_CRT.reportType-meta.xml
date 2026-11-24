@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ReportType xmlns="http://soap.sforce.com/2006/04/metadata">
+    <baseObject>ARIA_Inbound_Request__c</baseObject>
+    <category>other</category>
+    <deployed>true</deployed>
+    <description>ARIA Inbound Request records for reporting.</description>
+    <label>ARIA Inbound Request</label>
+    <sections>
+        <columns>
+            <field>Name</field>
+            <table>ARIA_Inbound_Request__c</table>
+        </columns>
+        <columns>
+            <field>Sender_Domain__c</field>
+            <table>ARIA_Inbound_Request__c</table>
+        </columns>
+        <columns>
+            <field>Sender_Email__c</field>
+            <table>ARIA_Inbound_Request__c</table>
+        </columns>
+        <columns>
+            <field>Received_At__c</field>
+            <table>ARIA_Inbound_Request__c</table>
+        </columns>
+        <columns>
+            <field>Match_Type__c</field>
+            <table>ARIA_Inbound_Request__c</table>
+        </columns>
+        <columns>
+            <field>Hold_Action__c</field>
+            <table>ARIA_Inbound_Request__c</table>
+        </columns>
+        <masterLabel>ARIA Inbound Request Fields</masterLabel>
+    </sections>
+</ReportType>

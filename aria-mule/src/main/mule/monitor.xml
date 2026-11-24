@@ -4,7 +4,24 @@
 <!-- compares it with the last snapshot using fixed DataWeave rules (dw/watch-diff.dwl), and records alerts such as -->
 <!-- "Stripe is ready now" or "Funding signal got stronger". No AI decides what is an alert. -->
 <!-- Budget: at most monitor.maxPerRun accounts per run (default 5), oldest check first, so search and company-data use stays small. -->
-<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:os="http://www.mulesoft.org/schema/mule/os"
+      xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+        http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd
+        http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+
+  <!-- AC-147: Slack HTTP connection (optional; only used when slack.webhookUrl is set). -->
+  <!-- Slack incoming webhook host is always hooks.slack.com. -->
+  <http:request-config name="ARIA_Slack_HTTP">
+    <http:request-connection protocol="HTTPS" host="hooks.slack.com" port="443" />
+  </http:request-config>
 
   <!-- The watchlist: key = domain, value = JSON text {domain, profile, added_at, last}. Survives restarts. -->
   <os:object-store name="ARIA_Watchlist" persistent="true" />
@@ -350,6 +367,68 @@ if (parsed is Array) parsed else []]]></ee:set-variable>
           <!-- JSON text. -->
           <os:value>#[vars.newFeed]</os:value>
         </os:store>
+        <!-- AC-146/AC-147: for each new alert write a Salesforce Task and optionally notify Slack. -->
+        <!-- AC-146 guard: only attempt Task write when Salesforce is configured (same check as crm.xml). -->
+        <set-variable variableName="monitorSfEnabled"
+          value="#[(not (['', 'not-configured'] contains trim(p('sf.clientId') default ''))) and (not (['', 'not-configured'] contains trim(p('sf.clientSecret') default '')))]" />
+        <foreach collection="#[vars.runAlerts default []]">
+          <!-- This alert object. -->
+          <set-variable variableName="monitorAlert" value="#[output application/java --- payload]" />
+          <!-- AC-146: write a Salesforce Task (best-effort: only when SF is configured; failure logs WARN and continues). -->
+          <choice>
+            <when expression="#[vars.monitorSfEnabled]">
+              <try>
+                <!-- Build the Task record. -->
+                <ee:transform>
+                  <ee:variables>
+                    <!-- vars.monitorTask = {Subject, Description, ActivityDate, Status, OwnerId}. -->
+                    <ee:set-variable variableName="monitorTask" resource="dw/monitor-task-builder.dwl" />
+                  </ee:variables>
+                </ee:transform>
+                <!-- Create the Task; ARIA_Salesforce config is defined in crm.xml (shared global). -->
+                <salesforce:create config-ref="ARIA_Salesforce" type="Task">
+                  <salesforce:records>#[[vars.monitorTask]]</salesforce:records>
+                </salesforce:create>
+                <!-- Salesforce unavailable or field missing. -->
+                <error-handler>
+                  <on-error-continue type="ANY">
+                    <!-- Log only the error type; never the alert message (may contain account names). -->
+                    <logger level="WARN" message='#[output text/plain --- "ARIA monitor task write failed, error=" ++ error.errorType.namespace ++ ":" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+                  </on-error-continue>
+                </error-handler>
+              </try>
+            </when>
+          </choice>
+          <!-- AC-147: Slack notification (optional; skip when slack.webhookUrl not set). -->
+          <!-- slack.webhookUrl accepts full URL (https://hooks.slack.com/services/...) or path only (/services/...). -->
+          <choice>
+            <!-- Only call Slack when the webhook URL is configured. -->
+            <when expression="#[not isEmpty(trim(p('slack.webhookUrl') default ''))]">
+              <try>
+                <!-- Build the Slack payload. -->
+                <ee:transform>
+                  <ee:message>
+                    <!-- JSON body for the Slack webhook. -->
+                    <ee:set-payload resource="dw/monitor-slack-payload.dwl" />
+                  </ee:message>
+                </ee:transform>
+                <!-- Extract path from slack.webhookUrl (handles full URL or path-only format). -->
+                <set-variable variableName="slackPath" value="#[output application/java --- do { var u = p('slack.webhookUrl') default ''; var idx = u indexOf '/services/'; --- if (idx >= 0) u[idx to -1] else u }]" />
+                <!-- POST to hooks.slack.com with the extracted path. -->
+                <http:request method="POST" config-ref="ARIA_Slack_HTTP" path="#[vars.slackPath]">
+                  <http:headers>#[{'Content-Type': 'application/json'}]</http:headers>
+                </http:request>
+                <!-- Slack call failed; log and continue. -->
+                <error-handler>
+                  <on-error-continue type="ANY">
+                    <!-- Do not log the URL (contains the webhook token). -->
+                    <logger level="WARN" message='#[output text/plain --- "ARIA monitor slack notify failed, error=" ++ error.errorType.namespace ++ ":" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+                  </on-error-continue>
+                </error-handler>
+              </try>
+            </when>
+          </choice>
+        </foreach>
       </when>
     </choice>
     <!-- The run summary. -->

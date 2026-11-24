@@ -25,7 +25,7 @@ cases.
 
 ## Assumptions — to confirm
 
-1. Research still uses the Vercel AI Gateway (not direct Anthropic API); drafting likewise.
+1. ~~Research still uses the Vercel AI Gateway (not direct Anthropic API); drafting likewise.~~ [revised 2026-11-24: migrated to direct Anthropic API during Phase 6 deploy; gateway is no longer used.]
 2. Analysis and verification remain offline DataWeave — no HTTP calls in those steps.
 3. `score-eval-set.py` can be extended in-place with `--config` and `--compare` flags.
 4. A "mock" run of the full pipeline uses `ARIA_AI_MOCK=true` to stub the AI steps

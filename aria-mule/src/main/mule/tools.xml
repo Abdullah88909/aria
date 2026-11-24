@@ -1,11 +1,38 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- tools.xml: the tools Mule runs for the AI: web_search (Tavily) and company_research (Clay, via the shared lookup in account.xml). icp_score lives in icp.xml. -->
-<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
-  <!-- How to reach Tavily: the host is fixed here, so the AI can never point Mule anywhere else. -->
-  <http:request-config name="ARIA_Tavily_Search">
-    <!-- Always use encrypted HTTPS to Tavily's API host on the standard port 443. -->
-    <http:request-connection protocol="HTTPS" host="api.tavily.com" port="443" />
-  </http:request-config>
+<!-- tools.xml: the tools Mule runs for the AI: web_search (Tavily MCP) and company_research (Clay, via the shared lookup in account.xml). icp_score lives in icp.xml. -->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:mcp="http://www.mulesoft.org/schema/mule/mcp" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/mcp http://www.mulesoft.org/schema/mule/mcp/current/mule-mcp.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <!-- How to reach Tavily via MCP: host is fixed here, so the AI can never point Mule anywhere else. -->
+  <mcp:client-config name="ARIA_Tavily_MCP" clientName="aria" clientVersion="1.0">
+    <!-- Streamable HTTP transport to Tavily's MCP endpoint. -->
+    <mcp:streamable-http-client-connection serverUrl="https://mcp.tavily.com" mcpEndpointPath="/mcp">
+      <!-- The key goes as Bearer in every MCP request via a default header; never logged. -->
+      <mcp:default-request-headers>
+        <mcp:default-request-header key="Authorization" value="Bearer ${search.apiKey}" />
+      </mcp:default-request-headers>
+    </mcp:streamable-http-client-connection>
+  </mcp:client-config>
+
+  <!-- AC-122: How to reach Apollo's MCP server: host is fixed here, so the AI can never redirect Mule. -->
+  <mcp:client-config name="ARIA_Apollo_MCP" clientName="aria" clientVersion="1.0">
+    <!-- Streamable HTTP transport to Apollo's MCP endpoint. -->
+    <mcp:streamable-http-client-connection serverUrl="https://mcp.apollo.io" mcpEndpointPath="/mcp">
+      <!-- The key goes as Bearer in every MCP request via a default header; never logged. -->
+      <mcp:default-request-headers>
+        <mcp:default-request-header key="Authorization" value="Bearer ${apollo.apiKey}" />
+      </mcp:default-request-headers>
+    </mcp:streamable-http-client-connection>
+  </mcp:client-config>
+
+  <!-- AC-127: How to reach Google Maps MCP server: host is fixed here. -->
+  <mcp:client-config name="ARIA_Maps_MCP" clientName="aria" clientVersion="1.0">
+    <!-- Streamable HTTP transport to Google's Maps MCP endpoint. -->
+    <mcp:streamable-http-client-connection serverUrl="https://mcp.googleapis.com" mcpEndpointPath="/maps/mcp">
+      <!-- The key goes as Bearer in every MCP request via a default header; never logged. -->
+      <mcp:default-request-headers>
+        <mcp:default-request-header key="Authorization" value="Bearer ${maps.apiKey}" />
+      </mcp:default-request-headers>
+    </mcp:streamable-http-client-connection>
+  </mcp:client-config>
 
   <!-- How to reach Clay's Public API: the host is fixed here, so the AI can never point Mule anywhere else. -->
   <http:request-config name="ARIA_Clay_API">
@@ -38,39 +65,54 @@
         <ee:set-payload resource="dw/web-search-request.dwl" />
       </ee:message>
     </ee:transform>
-    <!-- try: catch network problems here so they are reported as search failures, not AI failures. -->
+    <!-- try: catch MCP transport problems here so they are reported as search failures, not AI failures. -->
     <try>
-      <!-- Call Tavily's search endpoint; wait at most 15 seconds. -->
-      <http:request method="POST" config-ref="ARIA_Tavily_Search" path="/search" responseTimeout="15000">
-        <!-- The key goes in the Authorization header as "Bearer <key>", read from the protected property. -->
-        <http:headers>#[{'Authorization': 'Bearer ' ++ p('search.apiKey')}]</http:headers>
-        <!-- Do not throw on 4xx/5xx; we read the status ourselves below. -->
-        <http:response-validator>
-          <!-- Treat every status from 100 to 599 as received, so the choice below can inspect it. -->
-          <http:success-status-code-validator values="100..599" />
-        </http:response-validator>
-      </http:request>
-      <!-- Remember Tavily's status number (200 means OK). -->
-      <set-variable variableName="searchStatus" value="#[attributes.statusCode]" />
-      <!-- What to do if Tavily could not be reached at all. -->
+      <!-- Call Tavily's tavily-search tool via MCP; payload (Java map from web-search-request.dwl) is the tool input. -->
+      <mcp:call-tool config-ref="ARIA_Tavily_MCP" toolName="tavily-search" />
+      <!-- Inspect the MCP protocol result: error flag means the tool itself reported a failure. -->
+      <choice>
+        <!-- The MCP tool returned an error response (bad auth, rate limit, etc.). -->
+        <when expression="#[payload.error == true]">
+          <!-- Mark as provider error; the outer choice will raise SEARCH_FAILED. -->
+          <set-variable variableName="searchError" value="provider_error" />
+        </when>
+        <!-- Success: expose the JSON text from the first content item so web-search-response.dwl can read it. -->
+        <otherwise>
+          <!-- content[0].text is the Tavily JSON body; default to empty object if missing. -->
+          <set-payload value="#[payload.contents[0].text default '{}']" />
+          <!-- Signal success to the outer choice. -->
+          <set-variable variableName="searchStatus" value="#[200]" />
+        </otherwise>
+      </choice>
+      <!-- What to do if the MCP server could not be reached or returned a protocol error. -->
       <error-handler>
-        <!-- No connection, or no answer within 15 seconds. -->
-        <on-error-continue type="HTTP:CONNECTIVITY, HTTP:TIMEOUT">
-          <!-- Save a short reason: "timeout" or "unreachable". -->
-          <set-variable variableName="searchError" value="#[if (error.errorType.identifier == 'TIMEOUT') 'timeout' else 'unreachable']" />
+        <!-- Request timed out waiting for Tavily's MCP server. -->
+        <on-error-continue type="MCP:REQUEST_TIMEOUT">
+          <!-- Save a short reason. -->
+          <set-variable variableName="searchError" value="timeout" />
+        </on-error-continue>
+        <!-- Mule could not open a connection to the MCP server host. -->
+        <on-error-continue type="MULE:CONNECTIVITY">
+          <!-- Save a short reason. -->
+          <set-variable variableName="searchError" value="unreachable" />
+        </on-error-continue>
+        <!-- Any other MCP error (protocol fault, auth, rate limit, server error, etc.). -->
+        <on-error-continue type="MCP:*">
+          <!-- Save a short reason. -->
+          <set-variable variableName="searchError" value="provider_error" />
         </on-error-continue>
       </error-handler>
     </try>
     <!-- Decide what to do with Tavily's answer. -->
     <choice>
-      <!-- Tavily could not be reached. -->
+      <!-- Tavily could not be reached or returned an MCP error. -->
       <when expression="#[vars.searchError != null]">
         <!-- Log only the short reason. -->
         <logger level="WARN" message='#[output text/plain --- "ARIA tool web_search failed, reason=" ++ vars.searchError ++ ", correlation_id=" ++ correlationId]' />
         <!-- Raise ARIA's own error; ask.xml turns it into a 502 SEARCH_FAILED reply. -->
-        <raise-error type="ARIA:SEARCH_FAILED" description="Tavily could not be reached." />
+        <raise-error type="ARIA:SEARCH_FAILED" description="Tavily MCP could not be reached or returned an error." />
       </when>
-      <!-- Tavily answered OK. -->
+      <!-- Tavily answered OK: status was set to 200 inside the try. -->
       <when expression="#[vars.searchStatus == 200]">
         <!-- Keep only title, url, and snippet for at most 5 results (see dw/web-search-response.dwl). -->
         <ee:transform>
@@ -83,14 +125,162 @@
         <!-- Log how many results came back (no titles or text). -->
         <logger level="INFO" message='#[output text/plain --- "ARIA tool web_search done, results=" ++ (sizeOf(payload) as String) ++ ", correlation_id=" ++ correlationId]' />
       </when>
-      <!-- Tavily answered with an error status (401 bad key, 429 too many requests, 432 plan limit, ...). -->
+      <!-- Neither error nor success was set (should not happen, but fail safe). -->
       <otherwise>
         <!-- Save the short reason. -->
         <set-variable variableName="searchError" value="provider_error" />
-        <!-- Log only the status number; never the headers or body. -->
-        <logger level="WARN" message='#[output text/plain --- "ARIA tool web_search provider error, status=" ++ (vars.searchStatus as String) ++ ", correlation_id=" ++ correlationId]' />
+        <!-- Log with no sensitive data. -->
+        <logger level="WARN" message='#[output text/plain --- "ARIA tool web_search unexpected state, correlation_id=" ++ correlationId]' />
         <!-- Raise ARIA's own error; ask.xml turns it into a 502 SEARCH_FAILED reply. -->
-        <raise-error type="ARIA:SEARCH_FAILED" description="Tavily returned an error status." />
+        <raise-error type="ARIA:SEARCH_FAILED" description="Tavily MCP returned an unexpected response." />
+      </otherwise>
+    </choice>
+  </flow>
+
+  <!-- aria-tool-apollo-research: look up one company in Apollo by its checked domain (vars.toolCall.query). -->
+  <flow name="aria-tool-apollo-research">
+    <!-- No listener: only ask.xml and pipeline-research.xml call this flow. -->
+    <!-- Log start; never log the domain or the key. -->
+    <logger level="INFO" message='#[output text/plain --- "ARIA tool apollo_research running, correlation_id=" ++ correlationId]' />
+    <!-- Safety net: refuse if the Apollo key is not configured. -->
+    <choice>
+      <when expression="#[isEmpty(trim(p('apollo.apiKey') default ''))]">
+        <raise-error type="ARIA:APOLLO_NOT_CONFIGURED" description="The Apollo key is not set on this server." />
+      </when>
+    </choice>
+    <!-- Start with no failure reason; filled in only if something goes wrong. -->
+    <set-variable variableName="apolloError" value="#[null]" />
+    <set-variable variableName="apolloStatus" value="#[null]" />
+    <!-- Build the Apollo request body: {domain: vars.toolCall.query}. -->
+    <ee:transform>
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+// Apollo MCP expects a plain Java map with the company domain.
+output application/java
+---
+{domain: (vars.toolCall.query default "") as String}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+    <!-- try: catch MCP transport problems so they are reported as apollo failures. -->
+    <try>
+      <!-- Call Apollo's company_enrich tool via MCP; payload (Java map) is the tool input. -->
+      <mcp:call-tool config-ref="ARIA_Apollo_MCP" toolName="company_enrich" />
+      <!-- Inspect the MCP protocol result. -->
+      <choice>
+        <when expression="#[payload.error == true]">
+          <set-variable variableName="apolloError" value="provider_error" />
+        </when>
+        <otherwise>
+          <!-- Expose the JSON text from the first content item. -->
+          <set-payload value="#[payload.contents[0].text default '{}']" />
+          <set-variable variableName="apolloStatus" value="#[200]" />
+        </otherwise>
+      </choice>
+      <error-handler>
+        <on-error-continue type="MCP:REQUEST_TIMEOUT">
+          <set-variable variableName="apolloError" value="timeout" />
+        </on-error-continue>
+        <on-error-continue type="MULE:CONNECTIVITY">
+          <set-variable variableName="apolloError" value="unreachable" />
+        </on-error-continue>
+        <on-error-continue type="MCP:*">
+          <set-variable variableName="apolloError" value="provider_error" />
+        </on-error-continue>
+      </error-handler>
+    </try>
+    <!-- Decide what to return. -->
+    <choice>
+      <when expression="#[vars.apolloError != null]">
+        <logger level="WARN" message='#[output text/plain --- "ARIA tool apollo_research failed, reason=" ++ vars.apolloError ++ ", correlation_id=" ++ correlationId]' />
+        <raise-error type="ARIA:APOLLO_FAILED" description="Apollo MCP could not be reached or returned an error." />
+      </when>
+      <when expression="#[vars.apolloStatus == 200]">
+        <!-- Shape the response with apollo-response.dwl. -->
+        <ee:transform>
+          <ee:message>
+            <ee:set-payload resource="dw/apollo-response.dwl" />
+          </ee:message>
+        </ee:transform>
+        <!-- Log only found/not-found (no names or contacts). -->
+        <logger level="INFO" message='#[output text/plain --- "ARIA tool apollo_research done, contacts=" ++ (sizeOf(payload.contacts default []) as String) ++ ", correlation_id=" ++ correlationId]' />
+      </when>
+      <otherwise>
+        <set-variable variableName="apolloError" value="provider_error" />
+        <logger level="WARN" message='#[output text/plain --- "ARIA tool apollo_research unexpected state, correlation_id=" ++ correlationId]' />
+        <raise-error type="ARIA:APOLLO_FAILED" description="Apollo MCP returned an unexpected response." />
+      </otherwise>
+    </choice>
+  </flow>
+
+  <!-- aria-tool-location-research: look up location count for one company in Google Maps by name (vars.toolCall.query). -->
+  <flow name="aria-tool-location-research">
+    <!-- No listener: only ask.xml and pipeline-research.xml call this flow. -->
+    <!-- Log start; never log the query or the key. -->
+    <logger level="INFO" message='#[output text/plain --- "ARIA tool location_research running, correlation_id=" ++ correlationId]' />
+    <!-- Safety net: refuse if the Maps key is not configured. -->
+    <choice>
+      <when expression="#[isEmpty(trim(p('maps.apiKey') default ''))]">
+        <raise-error type="ARIA:MAPS_NOT_CONFIGURED" description="The Maps key is not set on this server." />
+      </when>
+    </choice>
+    <!-- Start with no failure reason. -->
+    <set-variable variableName="mapsError" value="#[null]" />
+    <set-variable variableName="mapsStatus" value="#[null]" />
+    <!-- Build the Maps request body: {query: vars.toolCall.query}. -->
+    <ee:transform>
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+// Maps MCP expects a plain Java map with the company name query.
+output application/java
+---
+{query: (vars.toolCall.query default "") as String}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+    <!-- try: catch MCP transport problems so they are reported as maps failures. -->
+    <try>
+      <!-- Call Google's places_text_search tool via MCP; payload (Java map) is the tool input. -->
+      <mcp:call-tool config-ref="ARIA_Maps_MCP" toolName="places_text_search" />
+      <choice>
+        <when expression="#[payload.error == true]">
+          <set-variable variableName="mapsError" value="provider_error" />
+        </when>
+        <otherwise>
+          <set-payload value="#[payload.contents[0].text default '{}']" />
+          <set-variable variableName="mapsStatus" value="#[200]" />
+        </otherwise>
+      </choice>
+      <error-handler>
+        <on-error-continue type="MCP:REQUEST_TIMEOUT">
+          <set-variable variableName="mapsError" value="timeout" />
+        </on-error-continue>
+        <on-error-continue type="MULE:CONNECTIVITY">
+          <set-variable variableName="mapsError" value="unreachable" />
+        </on-error-continue>
+        <on-error-continue type="MCP:*">
+          <set-variable variableName="mapsError" value="provider_error" />
+        </on-error-continue>
+      </error-handler>
+    </try>
+    <!-- Decide what to return. -->
+    <choice>
+      <when expression="#[vars.mapsError != null]">
+        <logger level="WARN" message='#[output text/plain --- "ARIA tool location_research failed, reason=" ++ vars.mapsError ++ ", correlation_id=" ++ correlationId]' />
+        <raise-error type="ARIA:MAPS_FAILED" description="Google Maps MCP could not be reached or returned an error." />
+      </when>
+      <when expression="#[vars.mapsStatus == 200]">
+        <!-- Shape the response with maps-response.dwl. -->
+        <ee:transform>
+          <ee:message>
+            <ee:set-payload resource="dw/maps-response.dwl" />
+          </ee:message>
+        </ee:transform>
+        <!-- Log only location count (no addresses). -->
+        <logger level="INFO" message='#[output text/plain --- "ARIA tool location_research done, count=" ++ ((payload.location_count default 0) as String) ++ ", correlation_id=" ++ correlationId]' />
+      </when>
+      <otherwise>
+        <set-variable variableName="mapsError" value="provider_error" />
+        <logger level="WARN" message='#[output text/plain --- "ARIA tool location_research unexpected state, correlation_id=" ++ correlationId]' />
+        <raise-error type="ARIA:MAPS_FAILED" description="Google Maps MCP returned an unexpected response." />
       </otherwise>
     </choice>
   </flow>

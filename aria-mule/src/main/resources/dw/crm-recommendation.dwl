@@ -67,19 +67,17 @@ var route = if (action == "contact") (
   else if (action == "research") "research_only"
   else "none"
 
-// --- What would change (mirrors decision-flip.dwl) ---
-var flips = [
-  {assumption: "fit",          flipped_to: "strong",            alt: decide("strong", timing,  relationship,       "sufficient", evidenceAgainst)},
-  {assumption: "timing",       flipped_to: "hot",               alt: decide(fit,      "hot",   relationship,       coverage,     evidenceAgainst)},
-  {assumption: "coverage",     flipped_to: "sufficient",        alt: decide(fit,      timing,  relationship,       "sufficient", evidenceAgainst)},
-  {assumption: "relationship", flipped_to: "open_opportunity",  alt: decide(fit,      timing,  "open_opportunity", coverage,     evidenceAgainst)},
-  {assumption: "relationship", flipped_to: "contact_opted_out", alt: decide(fit,      timing,  "contact_opted_out", coverage,    evidenceAgainst)},
-  // If all disqualifiers cleared, would the action change?
-  {assumption: "evidence_against", flipped_to: "disqualifiers_cleared", alt: decide(fit, timing, relationship, coverage, [])}
-]
-var changing        = flips filter ((fl) -> fl.alt != action)
-var whatWouldChange = if (isEmpty(changing)) "No single assumption change would alter the action."
-  else (changing map ((fl) -> "If " ++ fl.assumption ++ " were " ++ fl.flipped_to ++ " → " ++ fl.alt)) joinBy "\n"
+// --- What would change: AI-generated explanation when available, else null (AC-137). ---
+// When AI pipeline ran, vars.pipelineWhatWouldChange carries the model's plain-language text.
+// In rules-only mode this variable is absent and the field is left null.
+var whatWouldChange = if (vars.pipelineWhatWouldChange is String and sizeOf(vars.pipelineWhatWouldChange) > 0)
+  vars.pipelineWhatWouldChange
+  else null
+
+// --- Why this moved: AI-generated explanation (AC-136). Null in rules mode. ---
+// vars.pipelineWhyMoved set by pipeline-analysis-ai.xml; truncated to 500 chars.
+var rawWhyMoved  = if (vars.pipelineWhyMoved is String and sizeOf(vars.pipelineWhyMoved) > 0) vars.pipelineWhyMoved else null
+var whyMoved     = if (rawWhyMoved != null) (if (sizeOf(rawWhyMoved) > 500) rawWhyMoved[0 to 499] else rawWhyMoved) else null
 
 // --- Timestamp ---
 var runAt = now() as String {format: "yyyy-MM-dd'T'HH:mm:ss.SSSXXX"}
@@ -94,5 +92,9 @@ var runAt = now() as String {format: "yyyy-MM-dd'T'HH:mm:ss.SSSXXX"}
   Route__c:             route,
   What_Would_Change__c: whatWouldChange,
   Run_At__c:            runAt,
-  Run_Id__c:            correlationId
+  Run_Id__c:            correlationId,
+  // AC-110: trace ID for end-to-end log correlation (text 36; matches X-Aria-Trace-ID response header).
+  ARIA_Trace_ID__c:     correlationId,
+  // AC-136: plain-language explanation of why the action changed; null in rules mode.
+  ARIA_Why_Moved__c:    whyMoved
 }

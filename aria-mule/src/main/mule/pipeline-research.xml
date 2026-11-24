@@ -98,7 +98,181 @@ output application/java
     </ee:transform>
     <set-variable variableName="pipelineEvidenceAgainst"
       value="#[(vars.pipelineEventCheck.evidence_against default []) ++ (vars.pipelineDisqCheck.evidence_against default [])]" />
-    <!-- Assemble research_pack from both tool results. -->
+
+    <!-- AC-114: Phase 2 — build follow-up specs from Phase 1 signal results. -->
+    <!-- Pre-compute before scatter-gather so all routes can read vars.followupSpecs. -->
+    <ee:transform>
+      <ee:variables>
+        <!-- vars.followupSpecs: 0-3 search specs keyed by qualifying Phase 1 signals. -->
+        <ee:set-variable variableName="followupSpecs" resource="dw/signals-followup-specs.dwl" />
+      </ee:variables>
+    </ee:transform>
+
+    <!-- AC-114: Phase 2 — Apollo, Maps, and 0-3 follow-up searches all in parallel (25s budget). -->
+    <!-- Default Phase 2 results so assemble-pack always has these variables even if scatter-gather skipped. -->
+    <set-variable variableName="pipelineApolloResult" value="#[{contacts: [], tech_stack: []}]" />
+    <set-variable variableName="pipelineMapsResult" value="#[null]" />
+    <set-variable variableName="signalFollowupSearches" value="#[[]]" />
+    <try>
+      <!-- AC-114: all Phase 2 calls in parallel. -->
+      <scatter-gather timeout="25000">
+        <!-- Route 0: Apollo company enrichment. -->
+        <route>
+          <try>
+            <ee:transform>
+              <ee:variables>
+                <!-- Set toolCall in this route's isolated context. -->
+                <ee:set-variable variableName="toolCall"><![CDATA[%dw 2.0
+output application/java
+---
+{name: "apollo_research", id: "phase2", query: (vars.pipelineAccountDomain default "") as String}]]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+            <choice>
+              <!-- Call Apollo only when key is set. -->
+              <when expression="#[not isEmpty(trim(p('apollo.apiKey') default ''))]">
+                <flow-ref name="aria-tool-apollo-research" />
+              </when>
+              <!-- No key: return empty defaults so route always succeeds. -->
+              <otherwise>
+                <set-payload value="#[{contacts: [], tech_stack: []}]" />
+              </otherwise>
+            </choice>
+            <!-- Any Apollo error: return empty defaults and let other routes continue. -->
+            <error-handler>
+              <on-error-continue type="ANY">
+                <logger level="WARN" message='#[output text/plain --- "ARIA apollo research unavailable, reason=" ++ ((error.description default "unknown") as String) ++ ", correlation_id=" ++ correlationId]' />
+                <set-payload value="#[{contacts: [], tech_stack: []}]" />
+              </on-error-continue>
+            </error-handler>
+          </try>
+        </route>
+        <!-- Route 1: Google Maps location count. -->
+        <route>
+          <try>
+            <ee:transform>
+              <ee:variables>
+                <!-- Company name for Maps query (from ICP result or domain). -->
+                <ee:set-variable variableName="toolCall"><![CDATA[%dw 2.0
+output application/java
+var icp  = vars.pipelineIcpResult default {}
+var name = if (icp.company.name is String) icp.company.name as String else (vars.pipelineAccountDomain default "")
+---
+{name: "location_research", id: "phase2", query: name}]]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+            <choice>
+              <when expression="#[not isEmpty(trim(p('maps.apiKey') default ''))]">
+                <flow-ref name="aria-tool-location-research" />
+              </when>
+              <otherwise>
+                <set-payload value="#[null]" />
+              </otherwise>
+            </choice>
+            <error-handler>
+              <on-error-continue type="ANY">
+                <logger level="WARN" message='#[output text/plain --- "ARIA location research unavailable, reason=" ++ ((error.description default "unknown") as String) ++ ", correlation_id=" ++ correlationId]' />
+                <set-payload value="#[null]" />
+              </on-error-continue>
+            </error-handler>
+          </try>
+        </route>
+        <!-- Route 2: Follow-up search 0 (runs only when vars.followupSpecs[0] exists). -->
+        <route>
+          <try>
+            <choice>
+              <when expression="#[vars.followupSpecs[0] != null]">
+                <set-variable variableName="searchSpec" value="#[vars.followupSpecs[0]]" />
+                <flow-ref name="aria-signal-search" />
+              </when>
+              <otherwise>
+                <set-payload value="#[{ok: false, reason: 'skipped'}]" />
+              </otherwise>
+            </choice>
+            <error-handler>
+              <on-error-continue type="ANY">
+                <set-payload value="#[{ok: false, reason: 'search_failed'}]" />
+              </on-error-continue>
+            </error-handler>
+          </try>
+        </route>
+        <!-- Route 3: Follow-up search 1. -->
+        <route>
+          <try>
+            <choice>
+              <when expression="#[vars.followupSpecs[1] != null]">
+                <set-variable variableName="searchSpec" value="#[vars.followupSpecs[1]]" />
+                <flow-ref name="aria-signal-search" />
+              </when>
+              <otherwise>
+                <set-payload value="#[{ok: false, reason: 'skipped'}]" />
+              </otherwise>
+            </choice>
+            <error-handler>
+              <on-error-continue type="ANY">
+                <set-payload value="#[{ok: false, reason: 'search_failed'}]" />
+              </on-error-continue>
+            </error-handler>
+          </try>
+        </route>
+        <!-- Route 4: Follow-up search 2. -->
+        <route>
+          <try>
+            <choice>
+              <when expression="#[vars.followupSpecs[2] != null]">
+                <set-variable variableName="searchSpec" value="#[vars.followupSpecs[2]]" />
+                <flow-ref name="aria-signal-search" />
+              </when>
+              <otherwise>
+                <set-payload value="#[{ok: false, reason: 'skipped'}]" />
+              </otherwise>
+            </choice>
+            <error-handler>
+              <on-error-continue type="ANY">
+                <set-payload value="#[{ok: false, reason: 'search_failed'}]" />
+              </on-error-continue>
+            </error-handler>
+          </try>
+        </route>
+      </scatter-gather>
+      <!-- Collect Phase 2 results by route index; merge followup results with their signal_type from specs. -->
+      <ee:transform>
+        <ee:variables>
+          <ee:set-variable variableName="pipelineApolloResult"><![CDATA[%dw 2.0
+output application/java
+---
+payload."0".payload default {contacts: [], tech_stack: []}]]></ee:set-variable>
+          <ee:set-variable variableName="pipelineMapsResult"><![CDATA[%dw 2.0
+output application/java
+---
+payload."1".payload default null]]></ee:set-variable>
+          <!-- Collect follow-up search results, skip 'skipped' and failed ones. -->
+          <ee:set-variable variableName="signalFollowupSearches"><![CDATA[%dw 2.0
+output application/java
+var r2 = payload."2".payload default {ok: false, reason: "skipped"}
+var r3 = payload."3".payload default {ok: false, reason: "skipped"}
+var r4 = payload."4".payload default {ok: false, reason: "skipped"}
+// Zip results with their signal_type from the follow-up specs.
+var specs = vars.followupSpecs default []
+var tagged = [
+  if (r2.ok) {ok: true, results: r2.results default [], signal_type: (specs[0].signal_type default "followup_news")} else null,
+  if (r3.ok) {ok: true, results: r3.results default [], signal_type: (specs[1].signal_type default "followup_news")} else null,
+  if (r4.ok) {ok: true, results: r4.results default [], signal_type: (specs[2].signal_type default "followup_news")} else null
+]
+---
+tagged filter ((x) -> x != null)]]></ee:set-variable>
+        </ee:variables>
+      </ee:transform>
+      <!-- AC-117: Phase 2 timeout or any composite failure — continue with Phase 1 results only. -->
+      <error-handler>
+        <on-error-continue type="ANY">
+          <logger level="WARN" message='#[output text/plain --- "ARIA deep research phase2 timeout, correlation_id=" ++ correlationId]' />
+          <!-- Defaults already set above; vars stay at their empty-default values. -->
+        </on-error-continue>
+      </error-handler>
+    </try>
+
+    <!-- Assemble research_pack from all results. -->
     <set-variable variableName="step" value="pipeline_research_assemble" />
     <ee:transform>
       <ee:message>

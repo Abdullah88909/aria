@@ -23,7 +23,7 @@ ai: # Group the AI settings used by ask.xml.
     timeoutMs: "15000" # One call per company; on timeout the rules stand.
 pipeline: # Phase 6 pipeline analysis settings.
   ai:
-    enabled: "false" # "false" = DW rules only (default, offline, free); "true" = AI analysis path via Anthropic API.
+    enabled: "true" # "false" = DW rules only (default, offline, free); "true" = AI analysis path via Anthropic API.
     model: "claude-sonnet-4-6" # Sonnet for structured account analysis — needs judgment; Haiku misses nuance here.
   # anthropic.apiKey is NOT here on purpose. Set it as a protected property in Runtime Manager.
 # search.apiKey (the Tavily key for web_search) is NOT here on purpose either. Set it as a protected property in Runtime Manager.

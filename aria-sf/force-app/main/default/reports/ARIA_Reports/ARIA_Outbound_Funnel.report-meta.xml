@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Report xmlns="http://soap.sforce.com/2006/04/metadata">
+    <columns>
+        <field>Action__c</field>
+    </columns>
+    <columns>
+        <field>Run_At__c</field>
+    </columns>
+    <columns>
+        <field>Account__c</field>
+    </columns>
+    <description>Accounts by ARIA recommended action. AC-142.</description>
+    <format>Summary</format>
+    <groupingsDown>
+        <dateGranularity>Day</dateGranularity>
+        <field>Action__c</field>
+        <sortOrder>Asc</sortOrder>
+    </groupingsDown>
+    <name>ARIA Outbound Funnel</name>
+    <reportType>ARIA_Recommendation_CRT</reportType>
+    <scope>organization</scope>
+    <showDetails>true</showDetails>
+</Report>

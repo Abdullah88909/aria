@@ -86,6 +86,25 @@
                     </div>
                 </template>
 
+                <!-- AC-139: "Why this moved" section — hidden when both AI fields are null -->
+                <template if:true={hasWhyMoved}>
+                    <div class="slds-box slds-m-top_medium slds-m-bottom_medium">
+                        <h3 class="slds-text-heading_small slds-m-bottom_x-small">Why this moved</h3>
+                        <p class="slds-text-body_regular">{whyMovedTruncated}</p>
+                        <template if:true={showWhyMovedMore}>
+                            <button
+                                class="slds-button slds-button_reset slds-text-color_weak slds-m-top_xx-small"
+                                onclick={handleToggleWhyMoved}>{whyMovedToggleLabel}</button>
+                        </template>
+                        <template if:true={hasWhatWouldChange}>
+                            <h4 class="slds-text-heading_x-small slds-m-top_small slds-m-bottom_xx-small">
+                                What would change this
+                            </h4>
+                            <p class="slds-text-body_small slds-text-color_weak">{rec.What_Would_Change__c}</p>
+                        </template>
+                    </div>
+                </template>
+
                 <!-- AC-035: evidence items -->
                 <h3 class="slds-text-heading_small slds-m-top_medium slds-m-bottom_x-small">
                     Evidence
@@ -199,6 +218,17 @@
                                 </lightning-button>
                             </template>
                         </div>
+                    </div>
+                </template>
+
+                <!-- AC-140: Run ID shown at bottom in small muted text; hidden when null -->
+                <template if:true={hasTraceId}>
+                    <div class="slds-m-top_medium">
+                        <span
+                            class="slds-text-body_small slds-text-color_weak"
+                            title={rec.ARIA_Trace_ID__c}>
+                            Run ID: {traceIdShort}
+                        </span>
                     </div>
                 </template>
 

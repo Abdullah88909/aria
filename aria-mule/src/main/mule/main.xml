@@ -167,5 +167,13 @@
         <set-payload value="#[output application/json --- {error: 'NOT_FOUND', correlation_id: correlationId}]" />
       </otherwise>
     </choice>
+    <!-- AC-108: add X-Aria-Trace-ID header to all responses except /health. -->
+    <choice>
+      <!-- Health check gets no trace header; every other path does. -->
+      <when expression="#[attributes.requestPath != '/health']">
+        <!-- Merge trace ID into whatever headers the flow already set, so none are lost. -->
+        <set-variable variableName="httpHeaders" value="#[(vars.httpHeaders default {}) ++ {'X-Aria-Trace-ID': correlationId}]" />
+      </when>
+    </choice>
   </flow>
 </mule>
