@@ -107,7 +107,7 @@ export function ProfileSelect({ value, onChange, list, disabled }: { value: stri
 export function NoProfileState({ title = "Set up your profile first", body = "Tell ARIA about your business and it drafts a scoring profile for you. Save it once and it's used here." }: { title?: string; body?: string }) {
   return (
     <div className="animate-fade-up flex flex-col items-center rounded-2xl bg-zinc-900/40 px-6 py-12 text-center ring-1 ring-inset ring-zinc-800/60 backdrop-blur">
-      <div className="grid h-12 w-12 place-items-center rounded-2xl bg-gradient-to-br from-indigo-500/20 to-violet-500/20 ring-1 ring-inset ring-indigo-500/30">
+      <div className="grid h-12 w-12 place-items-center rounded-2xl bg-indigo-950/60 ring-1 ring-inset ring-indigo-800/50">
         <SlidersHorizontal className="h-5 w-5 text-indigo-300" />
       </div>
       <h2 className="mt-4 text-base font-semibold text-zinc-50">{title}</h2>

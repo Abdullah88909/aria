@@ -6,9 +6,9 @@ type Variant = "primary" | "secondary" | "outline" | "ghost" | "danger";
 type Size = "sm" | "md" | "icon";
 
 const VARIANTS: Record<Variant, string> = {
-  // The one accent gradient, with a soft glow on hover.
+  // Solid indigo — no gradients or glows on interactive controls.
   primary:
-    "bg-gradient-to-b from-indigo-500 to-violet-600 text-white shadow-[0_1px_0_0_rgba(255,255,255,0.15)_inset,0_8px_24px_-10px_rgba(99,102,241,0.8)] hover:shadow-[0_1px_0_0_rgba(255,255,255,0.2)_inset,0_10px_30px_-8px_rgba(124,58,237,0.75)] hover:brightness-110",
+    "bg-indigo-600 text-white hover:bg-indigo-500 active:bg-indigo-700",
   secondary: "bg-zinc-800/70 text-zinc-100 hover:bg-zinc-700/70",
   outline: "bg-transparent text-zinc-200 ring-1 ring-inset ring-zinc-700/80 hover:bg-zinc-800/50 hover:ring-zinc-600",
   ghost: "text-zinc-300 hover:bg-zinc-800/50 hover:text-zinc-100",
@@ -42,7 +42,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function 
 });
 
 export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("rounded-2xl bg-zinc-900/40 ring-1 ring-inset ring-zinc-800/60 backdrop-blur-xl transition-colors duration-200", className)} {...props} />;
+  return <div className={cn("rounded-2xl bg-zinc-900/60 ring-1 ring-inset ring-zinc-800/60 transition-colors duration-200", className)} {...props} />;
 }
 export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return <div className={cn("flex flex-col gap-1 p-6 pb-3", className)} {...props} />;

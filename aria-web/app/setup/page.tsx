@@ -266,8 +266,8 @@ function reasonLabel(p: Proposal, id: CriterionId) {
 }
 
 function SourceBadge({ p, aiMeta }: { p: Proposal; aiMeta: ProposeResponse["ai"] | null }) {
-  if (p.source === "ai") return <Badge variant="accent"><Sparkles className="h-3 w-3" />AI proposal{aiMeta?.via === "ask" ? " (older backend, via /ask)" : ""}{aiMeta?.model ? ` · ${aiMeta.model}` : ""}</Badge>;
-  if (p.source === "template") return <Badge variant="warning">Starter template (no AI)</Badge>;
+  if (p.source === "ai") return <Badge variant="accent"><Sparkles className="h-3 w-3" />AI proposal</Badge>;
+  if (p.source === "template") return <Badge variant="outline">Starter template</Badge>;
   return <Badge variant="outline">Loaded from saved profile</Badge>;
 }
 
@@ -284,7 +284,7 @@ function ChipList({ items, max = 8, empty = "None" }: { items: string[]; max?: n
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/40 p-3">
-      <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-zinc-500">{label}</p>
+      <p className="mb-1.5 text-[11px] font-medium text-zinc-500">{label}</p>
       {children}
     </div>
   );
@@ -326,7 +326,7 @@ function ProposalCard({ proposal, aiMeta, tweak, setTweak, onTweak }: { proposal
           <div>
             <h3 className="mb-2 text-sm font-medium text-zinc-200">
               Buyer pain points
-              {proposal.source === "profile" ? <span className="ml-2 rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-zinc-300">Saved profile</span> : null}
+              {proposal.source === "profile" ? <span className="ml-2 rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-zinc-400">Saved profile</span> : null}
             </h3>
             <ul className="list-disc space-y-1 pl-5 text-xs leading-relaxed text-zinc-400">
               {proposal.painPoints.map((pp) => <li key={pp}>{pp}</li>)}
@@ -350,10 +350,10 @@ function ProposalCard({ proposal, aiMeta, tweak, setTweak, onTweak }: { proposal
                     <span className="font-mono text-xs tabular-nums text-zinc-400">{w === 0 ? NOT_WEIGHTED_LABEL : `${w} pts`}</span>
                   </div>
                   <div className="mt-1.5 h-2 rounded-full bg-zinc-800">
-                    <div className="h-2 rounded-full bg-gradient-to-r from-indigo-500 to-violet-500 transition-all" style={{ width: `${(w / maxW) * 100}%` }} />
+                    <div className="h-2 rounded-full bg-indigo-500 transition-all" style={{ width: `${(w / maxW) * 100}%` }} />
                   </div>
                   <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
-                    <span className={cn("mr-1.5 rounded px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide", label.tone)}>{label.text}</span>
+                    <span className={cn("mr-1.5 rounded px-1.5 py-0.5 text-[10px] font-medium", label.tone)}>{label.text}</span>
                     {proposal.reasons[c.id]}
                   </p>
                 </li>
@@ -384,14 +384,6 @@ function ProposalCard({ proposal, aiMeta, tweak, setTweak, onTweak }: { proposal
           </div>
           <p className="mt-1.5 text-[11px] text-zinc-500">Your change is sent to the AI with the original description and the AI drafts a new proposal.</p>
         </div>
-        {aiMeta?.used ? (
-          <p className="font-mono text-[11px] text-zinc-600">
-            {aiMeta.via === "propose" ? "POST /api/v1/icp/propose" : "POST /api/v1/ask"}
-            {aiMeta.level ? ` · level ${aiMeta.level}` : ""}
-            {typeof aiMeta.attempts === "number" ? ` · ${aiMeta.attempts} attempt${aiMeta.attempts === 1 ? "" : "s"}` : ""}
-            {aiMeta.correlation_id ? ` · correlation ${aiMeta.correlation_id}` : ""}
-          </p>
-        ) : null}
       </CardContent>
     </Card>
   );

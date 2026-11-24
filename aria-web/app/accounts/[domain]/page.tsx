@@ -125,7 +125,7 @@ function Detail() {
             <div className="flex items-center gap-4">
               <div className="text-right">
                 <p className="font-mono text-4xl font-semibold tabular-nums text-zinc-50">{row.score ?? "—"}<span className="text-base text-zinc-500">/100</span></p>
-                <p className="text-[11px] uppercase tracking-wide text-zinc-500">fit score</p>
+                <p className="text-[11px] text-zinc-500">fit score</p>
               </div>
               <TierBadge tier={row.tier} size="lg" />
             </div>
@@ -244,7 +244,6 @@ function Detail() {
       {/* Engage: grounded email -> guardrail -> human approval -> Salesforce. Only for companies ARIA could verify. */}
       {row && !row.error ? <EngagePanel domain={domain} profile={meta?.profile || null} /> : null}
 
-      {meta?.correlation_id ? <p className="font-mono text-[11px] text-zinc-600">score correlation {meta.correlation_id}</p> : null}
     </div>
   );
 }
@@ -303,10 +302,10 @@ function SignalItem({ s, delay = 0 }: { s: Signal; delay?: number }) {
       <div className="flex flex-wrap items-center gap-2">
         <span className={cn("text-sm font-medium", s.status === "detected" ? "text-zinc-100" : "text-zinc-400")}>{signalLabel(s.signal)}</span>
         {s.status === "detected" ? <StrengthDots value={s.strength} /> : null}
-        {s.status === "not_available" ? <Badge variant="warning">unknown, not negative</Badge> : null}
+        {s.status === "not_available" ? <Badge variant="outline">no data</Badge> : null}
         {s.status === "not_detected" ? <Badge variant="outline">not detected</Badge> : null}
         {s.method === "ai_verified" ? <Badge variant="accent">AI read · quote verified</Badge> : null}
-        <span className="ml-auto font-mono text-[11px] text-zinc-500">{s.as_of ?? "undated"}</span>
+        {s.as_of ? <span className="ml-auto font-mono text-[11px] text-zinc-500">{s.as_of}</span> : null}
       </div>
       {s.method === "ai_verified" && s.quote ? (
         <blockquote className="mt-1 border-l-2 border-indigo-500/40 pl-2 text-xs italic leading-relaxed text-zinc-300">&ldquo;{s.quote}&rdquo;</blockquote>

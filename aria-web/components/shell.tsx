@@ -20,10 +20,10 @@ const NAV = [
   { href: "/setup", label: "Setup / ICP", icon: SlidersHorizontal },
 ];
 
-// The ARIA logo: a small gradient tile.
+// The ARIA logo: a solid indigo tile with the A-shaped mark.
 export function BrandMark({ className }: { className?: string }) {
   return (
-    <span className={cn("grid h-7 w-7 place-items-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 shadow-[0_0_24px_-6px_rgba(99,102,241,0.9)]", className)}>
+    <span className={cn("grid h-7 w-7 place-items-center rounded-lg bg-indigo-600", className)}>
       <svg viewBox="0 0 24 24" className="h-4 w-4 text-white" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         <path d="M4 20 12 4l8 16" />
         <path d="M7.5 13.5h9" />
@@ -86,7 +86,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <BrandMark />
           <span>
             <span className="block text-sm font-semibold tracking-tight text-zinc-50">ARIA</span>
-            <span className="block text-[11px] text-zinc-500">Agentic Revenue Intelligence</span>
+            <span className="block text-[11px] text-zinc-500">Sales decision assistant</span>
           </span>
         </Link>
         <nav className="flex flex-col gap-1">
@@ -102,7 +102,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   active ? "bg-zinc-800/60 text-zinc-50" : "text-zinc-400 hover:bg-zinc-800/30 hover:text-zinc-100",
                 )}
               >
-                {active ? <span className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-gradient-to-b from-indigo-400 to-violet-500" /> : null}
+                {active ? <span className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-indigo-500" /> : null}
                 <Icon className={cn("h-4 w-4 transition-colors", active ? "text-indigo-300" : "text-zinc-500 group-hover:text-zinc-300")} />
                 {label}
               </Link>
@@ -153,7 +153,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </main>
         <footer className="px-4 py-6 text-xs text-zinc-500 md:px-8">
           <div className="mx-auto flex max-w-6xl items-center justify-center">
-            <span className="opacity-70">Powered by MuleSoft on CloudHub</span>
+            <span className="opacity-50">MuleSoft · CloudHub</span>
           </div>
         </footer>
       </div>

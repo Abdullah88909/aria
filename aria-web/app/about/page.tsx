@@ -19,9 +19,8 @@ const FLOW = [
 export default function AboutPage() {
   return (
     <div className="space-y-10">
-      <section className="relative overflow-hidden rounded-2xl border border-zinc-800/80 bg-gradient-to-b from-zinc-900/80 to-zinc-950 px-6 py-10 md:px-10">
-        <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-indigo-500/20 blur-3xl" />
-        <p className="text-xs font-medium uppercase tracking-[0.16em] text-indigo-300/80">ARIA · Agentic Revenue Intelligence</p>
+      <section className="relative overflow-hidden rounded-2xl border border-zinc-800/60 bg-zinc-900/50 px-6 py-10 md:px-10">
+        <p className="text-xs font-medium text-indigo-400">ARIA · Sales decision assistant</p>
         <h1 className="mt-3 max-w-2xl text-3xl font-semibold tracking-tight text-zinc-50 md:text-4xl">Find the accounts worth calling, and show why.</h1>
         <p className="mt-3 max-w-2xl text-sm leading-relaxed text-zinc-400 md:text-base">
           An AI research assistant for any business. Scores come from fixed, explainable rules, signals carry dated sources, and missing data is called out, never guessed.
