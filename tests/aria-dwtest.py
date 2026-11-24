@@ -364,7 +364,8 @@ check('B: salesforce.com tech_gaps counts SAP but never Salesforce itself', sfs[
 grow = det(ok_all(), acc=dict(a_ok, profile=dict(sp, headcount_growth=12)))
 check('B: headcount_growth from a Clay figure if present (12% -> 2)', grow['signals'][5]['status'] == 'detected' and grow['signals'][5]['strength'] == 2)
 specs = run('signals-specs.dwl', {}, {'account': a_ok, 'lookupDomain': 'stripe.com'})
-check('B: 4 search specs; news/hiring 90 days, funding 365 days, tech undated', sorted(specs) == ['company', 'funding', 'hiring', 'news', 'tech'] and specs['company'] == 'Stripe' and specs['news']['topic'] == 'news' and specs['funding']['topic'] == 'news' and 'start_date' not in specs['tech'] and 'topic' not in specs['hiring'] and all(len(specs[k]['start_date']) == 10 for k in ['news', 'funding', 'hiring']))
+# AC-113: signals-specs now has 6 keys (added careers + leadership); original 4 date/topic rules unchanged.
+check('B: 6 search specs; news/hiring 90 days, funding 365 days, tech undated; careers site-scoped; leadership no date', all(k in specs for k in ['company', 'funding', 'hiring', 'news', 'tech', 'careers', 'leadership']) and specs['company'] == 'Stripe' and specs['news']['topic'] == 'news' and specs['funding']['topic'] == 'news' and 'start_date' not in specs['tech'] and 'topic' not in specs['hiring'] and all(len(specs[k]['start_date']) == 10 for k in ['news', 'funding', 'hiring']) and 'site:stripe.com' in specs['careers']['query'] and 'start_date' not in specs.get('leadership', {}))
 check('B: specs use the domain when Clay did not match', run('signals-specs.dwl', {}, {'account': mis_acc, 'lookupDomain': 'salesforce.com'})['company'] == 'salesforce.com')
 acc_sig = run('account-with-signals.dwl', {}, {'account': a_ok, 'signalResult': sg})
 check('B: account context signals slot filled', acc_sig['signals']['summary']['detected_count'] == 4 and acc_sig['profile']['name'] == 'Stripe')
@@ -1601,13 +1602,20 @@ check('AC-081: open opp -> open_opportunity',                rel([{'HasOptedOutO
 check('AC-081: not opted-out + no opp -> none',              rel([{'HasOptedOutOfEmail': False}], [])           == {'type': 'none', 'owner': None})
 
 # AC-081: crm-recommendation — build ARIA_Recommendation__c payload
-def rec(briefFit, briefTiming, crmRelationship, evidenceAgainst=None):
+def rec(briefFit, briefTiming, crmRelationship, evidenceAgainst=None,
+        pipelineWhatWouldChange=None, pipelineWhyMoved=None):
+    extra_vars = {}
+    if pipelineWhatWouldChange is not None:
+        extra_vars['pipelineWhatWouldChange'] = pipelineWhatWouldChange
+    if pipelineWhyMoved is not None:
+        extra_vars['pipelineWhyMoved'] = pipelineWhyMoved
     return run('crm-recommendation.dwl', {}, {
         'briefFit': briefFit,
         'briefTiming': briefTiming,
         'crmRelationship': crmRelationship,
         'accountSave': {'id': '001rec000001'},
         'briefEvidenceAgainst': evidenceAgainst or [],
+        **extra_vars,
     })
 
 # Strong fit, hot timing, no relationship -> Contact, cold_outreach
@@ -1695,7 +1703,16 @@ rec_disq_flip = rec(
     {'type': 'none'},
     evidenceAgainst=[{'type': 'disqualifier_hit', 'signal': 'news_mentions', 'detail': 'layoffs'}]
 )
-check('AC-022: disqualifiers_cleared flip appears in whatWouldChange', 'disqualifiers_cleared' in rec_disq_flip['What_Would_Change__c'])
+# AC-022 / AC-137: What_Would_Change__c comes from pipelineWhatWouldChange when provided; null otherwise.
+rec_disq_flip_ai = rec(
+    {'score': 85, 'tier': 'A', 'data_coverage': 70},
+    {'signals': [{'status': 'detected'}], 'summary': {'total_strength': 7}},
+    {'type': 'none'},
+    evidenceAgainst=[{'type': 'disqualifier_hit', 'signal': 'news_mentions', 'detail': 'layoffs'}],
+    pipelineWhatWouldChange='If disqualifiers_cleared → Contact action would change',
+)
+check('AC-022: disqualifiers_cleared flip appears in whatWouldChange (AI mode)', 'disqualifiers_cleared' in (rec_disq_flip_ai.get('What_Would_Change__c') or ''))
+check('AC-137: What_Would_Change__c null in rules mode (no pipelineWhatWouldChange)', rec_disq_flip.get('What_Would_Change__c') is None)
 
 # AC-080: recommendation-route — derive Route__c from Action + Relationship
 def route(action, relationship):
@@ -1936,6 +1953,341 @@ check('AC-101: sources key present',              'sources' in ask_resp)
 check('AC-101: correlation_id key present',       'correlation_id' in ask_resp)
 check('AC-101: pipeline is additive (not replacing any existing key)',
       set(['answer','model','usage','tools_used','sources','correlation_id']).issubset(set(ask_resp.keys())))
+
+# =============================================================================
+# AC-113: signals-specs includes careers and leadership
+# =============================================================================
+# Base account context for signals-specs
+acct_ctx = {'account': {'profile': {'found': True, 'match_warning': None, 'name': 'Stockwise'}}, 'lookupDomain': 'stockwise.com'}
+specs_result = run('signals-specs.dwl', {}, acct_ctx)
+check('AC-113: signals-specs has careers key',    'careers' in specs_result)
+check('AC-113: signals-specs has leadership key', 'leadership' in specs_result)
+check('AC-113: careers query is site-scoped',     'site:stockwise.com' in specs_result['careers']['query'])
+check('AC-113: leadership query mentions company', 'Stockwise' in specs_result['leadership']['query'])
+check('AC-113: leadership has no date filter',     'start_date' not in specs_result.get('leadership', {}))
+# Original 4 search specs still present.
+for key in ['news', 'funding', 'hiring', 'tech']:
+    check(f'AC-113: original signal spec "{key}" unchanged', key in specs_result)
+
+# =============================================================================
+# AC-114: signals-followup-specs builds correct follow-up queries
+# =============================================================================
+def followup_specs(signals):
+    sigs_result = {'signals': signals}
+    return run('signals-followup-specs.dwl', {}, {
+        'pipelineSignalsResult': sigs_result,
+        'signalSpecs': {'company': 'Stockwise'},
+        'pipelineAccountDomain': 'stockwise.com'
+    })
+
+# 0 qualifying signals → []
+fu0 = followup_specs([])
+check('AC-114: 0 signals -> 0 follow-ups', fu0 == [])
+
+# funding fired → 1 follow-up
+fu1 = followup_specs([{'signal': 'funding', 'status': 'detected', 'strength': 2}])
+check('AC-114: funding fired -> 1 follow-up',              len(fu1) == 1)
+check('AC-114: funding follow-up query has expansion',     'expansion' in fu1[0].get('query', '').lower())
+check('AC-114: funding follow-up has signal_type',         fu1[0].get('signal_type') == 'followup_funding')
+
+# hiring_surge fired → 1 follow-up
+fu2 = followup_specs([{'signal': 'hiring_surge', 'status': 'detected', 'strength': 2}])
+check('AC-114: hiring fired -> 1 follow-up',               len(fu2) == 1)
+check('AC-114: hiring follow-up has signal_type',          fu2[0].get('signal_type') == 'followup_hiring')
+
+# All 3 qualifying signals → 3 follow-ups, capped at 3
+fu3 = followup_specs([
+    {'signal': 'funding',       'status': 'detected', 'strength': 2},
+    {'signal': 'hiring_surge',  'status': 'detected', 'strength': 2},
+    {'signal': 'news_mentions', 'status': 'detected', 'strength': 1}
+])
+check('AC-114: 3 signals fired -> 3 follow-ups', len(fu3) == 3)
+
+# Not-detected signals do not generate follow-ups
+fu_not = followup_specs([
+    {'signal': 'funding', 'status': 'not_detected', 'strength': 0},
+    {'signal': 'hiring_surge', 'status': 'not_detected', 'strength': 0}
+])
+check('AC-114: not_detected signals -> 0 follow-ups', fu_not == [])
+
+# =============================================================================
+# AC-123/128: ask-model-request includes apollo_research / location_research when enabled
+# =============================================================================
+# apolloEnabled=true: apollo_research tool present
+req_apollo_on = run('ask-model-request.dwl', {}, dict(v, apolloEnabled=True, mapsEnabled=False))
+tool_names_apollo = [t['name'] for t in req_apollo_on.get('tools', [])]
+check('AC-123: apollo_research present when apolloEnabled=true', 'apollo_research' in tool_names_apollo)
+check('AC-123: apollo_research absent when apolloEnabled=false', 'apollo_research' not in [t['name'] for t in req1.get('tools', [])])
+
+# mapsEnabled=true: location_research tool present
+req_maps_on = run('ask-model-request.dwl', {}, dict(v, apolloEnabled=False, mapsEnabled=True))
+tool_names_maps = [t['name'] for t in req_maps_on.get('tools', [])]
+check('AC-128: location_research present when mapsEnabled=true',  'location_research' in tool_names_maps)
+check('AC-128: location_research absent when mapsEnabled=false',  'location_research' not in tool_names_apollo)
+
+# =============================================================================
+# AC-123: validate-tool-calls accepts/rejects apollo_research
+# =============================================================================
+v_apollo = dict(v, apolloEnabled=True, mapsEnabled=False)
+# Valid apollo_research call
+v_apollo['reply'] = {'toolCalls': [{'id': 'toolu_a1', 'name': 'apollo_research', 'input': {'domain': 'stockwise.com'}}]}
+tc_apollo = run('validate-tool-calls.dwl', {}, v_apollo)
+check('AC-123: apollo_research accepted with valid domain', tc_apollo.get('ok') is True)
+check('AC-123: apollo_research query is tidied domain',     tc_apollo.get('calls', [{}])[0].get('query') == 'stockwise.com')
+# apollo_research rejected when apolloEnabled=false
+v_apollo_off = dict(v, apolloEnabled=False, mapsEnabled=False)
+v_apollo_off['reply'] = {'toolCalls': [{'id': 'toolu_a2', 'name': 'apollo_research', 'input': {'domain': 'stockwise.com'}}]}
+tc_apollo_off = run('validate-tool-calls.dwl', {}, v_apollo_off)
+check('AC-123: apollo_research rejected when apolloEnabled=false', tc_apollo_off.get('ok') is False)
+
+# Valid location_research call
+v_maps_on = dict(v, apolloEnabled=False, mapsEnabled=True)
+v_maps_on['reply'] = {'toolCalls': [{'id': 'toolu_m1', 'name': 'location_research', 'input': {'query': 'Stockwise'}}]}
+tc_maps = run('validate-tool-calls.dwl', {}, v_maps_on)
+check('AC-128: location_research accepted with valid query', tc_maps.get('ok') is True)
+
+# =============================================================================
+# AC-124: apollo-response shapes full, partial, and empty Apollo responses
+# =============================================================================
+apollo_full = {
+  'organization': {
+    'name': 'Stockwise',
+    'website_url': 'stockwise.com',
+    'current_technologies': [{'name': 'Salesforce', 'category': 'CRM'}, {'name': 'HubSpot', 'category': 'Marketing'}],
+    'funding_events': [{'type': 'Series A', 'amount': 5000000, 'date': '2024-01-15', 'investors': [{'name': 'Accel'}]}]
+  },
+  'people': [
+    {'name': 'Jane Smith', 'title': 'VP of Sales', 'linkedin_url': 'https://linkedin.com/in/janesmith'},
+    {'name': 'John Doe',   'title': 'CTO',         'linkedin_url': 'https://linkedin.com/in/johndoe'},
+    {'name': 'Alice Lee',  'title': 'CEO',          'linkedin_url': 'https://linkedin.com/in/alicelee'},
+    {'name': 'Extra Person','title': 'Dir',         'linkedin_url': None}  # 4th contact — should be dropped
+  ]
+}
+ar_full = run('apollo-response.dwl', json.dumps(apollo_full), {'toolCall': {'query': 'stockwise.com'}}, ext='txt')
+check('AC-124: apollo full: 3 contacts max',         len(ar_full.get('contacts', [])) == 3)
+check('AC-124: apollo full: tech_stack non-empty',   len(ar_full.get('tech_stack', [])) >= 1)
+check('AC-124: apollo full: funding round present',  ar_full.get('funding', {}) is not None and ar_full['funding'].get('round') == 'Series A')
+check('AC-124: apollo full: domain present',         ar_full.get('domain') == 'stockwise.com')
+
+# Partial: no funding, no people
+apollo_partial = {'organization': {'name': 'TinyCo', 'website_url': 'tinyco.com', 'current_technologies': []}, 'people': []}
+ar_partial = run('apollo-response.dwl', json.dumps(apollo_partial), {'toolCall': {'query': 'tinyco.com'}}, ext='txt')
+check('AC-124: apollo partial: contacts is []',   ar_partial.get('contacts', 'missing') == [])
+check('AC-124: apollo partial: funding is null',  ar_partial.get('funding') is None)
+
+# Empty
+ar_empty = run('apollo-response.dwl', '{}', {'toolCall': {'query': 'unknown.com'}}, ext='txt')
+check('AC-124: apollo empty: contacts []',    ar_empty.get('contacts', 'missing') == [])
+check('AC-124: apollo empty: tech_stack []',  ar_empty.get('tech_stack', 'missing') == [])
+check('AC-124: apollo empty: funding null',   ar_empty.get('funding') is None)
+
+# =============================================================================
+# AC-129: maps-response shapes responses for 8, 4, 1, and 0 locations
+# =============================================================================
+def make_maps(count, company='Stockwise'):
+    places = [{'formatted_address': f'{i} Main St, City, CA'} for i in range(count)]
+    return {'results': places, 'query': company}
+
+maps_8 = run('maps-response.dwl', json.dumps(make_maps(8)), {'toolCall': {'query': 'Stockwise'}}, ext='txt')
+check('AC-129: 8 locations -> strong',              maps_8.get('strength') == 'strong')
+check('AC-129: 8 locations -> location_expansion',  maps_8.get('signal')   == 'location_expansion')
+check('AC-129: 8 locations -> count=8',             maps_8.get('location_count') == 8)
+check('AC-129: 8 locations -> max 3 addresses',     len(maps_8.get('sample_addresses', [])) <= 3)
+
+maps_4 = run('maps-response.dwl', json.dumps(make_maps(4)), {'toolCall': {'query': 'Stockwise'}}, ext='txt')
+check('AC-129: 4 locations -> moderate',            maps_4.get('strength') == 'moderate')
+
+maps_1 = run('maps-response.dwl', json.dumps(make_maps(1)), {'toolCall': {'query': 'Stockwise'}}, ext='txt')
+check('AC-129: 1 location -> weak',                 maps_1.get('strength') == 'weak')
+check('AC-129: 1 location -> single_location',      maps_1.get('signal')   == 'single_location')
+
+maps_0 = run('maps-response.dwl', json.dumps(make_maps(0)), {'toolCall': {'query': 'Stockwise'}}, ext='txt')
+check('AC-129: 0 locations -> not_available',        maps_0.get('strength') == 'not_available')
+check('AC-129: 0 locations -> unknown signal',       maps_0.get('signal')   == 'unknown')
+
+# =============================================================================
+# AC-125/130: pipeline-assemble-pack includes contacts, tech_stack, and location signal
+# =============================================================================
+icp_a  = {'score': 85, 'tier': 'A', 'data_coverage': 70, 'domain': 'stockwise.com', 'company': {'name': 'Stockwise', 'location': 'United States'}}
+sigs_a = {'signals': [{'signal': 'hiring_surge', 'status': 'detected', 'strength': 2, 'evidence': 'x', 'source_url': 'http://x.com', 'date': '2024-01-01'}], 'summary': {'total_strength': 2, 'detected_count': 1}}
+apollo_data = {'contacts': [{'name': 'Jane Smith', 'title': 'VP Sales', 'linkedin_url': 'http://li.com/j'}], 'tech_stack': ['Salesforce', 'HubSpot'], 'funding': None, 'domain': 'stockwise.com'}
+maps_data   = {'location_count': 8, 'signal': 'location_expansion', 'strength': 'strong', 'sample_addresses': ['123 Main St'], 'company': 'Stockwise'}
+
+# Add signal search results for AC-115 source passage testing.
+signal_searches_a = {
+    'news':       {'ok': True, 'results': [{'url': 'https://news.com/stock', 'title': 'Stockwise news', 'snippet': 'x' * 500}]},
+    'funding':    {'ok': True, 'results': [{'url': 'https://funding.com/s', 'title': 'Funding', 'snippet': 'fund info'}]},
+    'hiring':     {'ok': False, 'reason': 'timeout'},
+    'tech':       {'ok': False, 'reason': 'timeout'},
+    'careers':    {'ok': True, 'results': [{'url': 'https://stockwise.com/careers', 'title': 'Jobs', 'snippet': 'Open roles'}]},
+    'leadership': {'ok': True, 'results': [{'url': 'https://news.com/leader', 'title': 'New VP', 'snippet': 'Hired'}]}
+}
+followup_searches_a = [
+    {'ok': True, 'results': [{'url': 'https://news.com/expand', 'title': 'Expansion', 'snippet': 'uses of funds'}], 'signal_type': 'followup_funding'}
+]
+
+pack_with_apollo_maps = run('pipeline-assemble-pack.dwl', {}, {
+    'pipelineIcpResult':     icp_a,
+    'pipelineSignalsResult': sigs_a,
+    'pipelineEvidenceAgainst': [],
+    'pipelineApolloResult':  apollo_data,
+    'pipelineMapsResult':    maps_data,
+    'signalSearches':        signal_searches_a,
+    'signalFollowupSearches': followup_searches_a,
+    'sources': [], 'toolsUsed': [], 'usage': {'input_tokens': 0, 'output_tokens': 0}
+})
+check('AC-125: contacts present in research_pack',                 len(pack_with_apollo_maps.get('contacts', [])) == 1)
+check('AC-125: tech_stack present in research_pack',               pack_with_apollo_maps.get('tech_stack', []) == ['Salesforce', 'HubSpot'])
+check('AC-130: location_expansion signal present in signals_result', any(s.get('signal') == 'location_expansion' for s in pack_with_apollo_maps.get('signals_result', {}).get('signals', [])))
+check('AC-130: existing signals preserved alongside location',      any(s.get('signal') == 'hiring_surge' for s in pack_with_apollo_maps.get('signals_result', {}).get('signals', [])))
+
+# AC-115: source_passages have signal_type and fetch_date.
+sp = pack_with_apollo_maps.get('source_passages', [])
+check('AC-115: source_passages non-empty',                   len(sp) > 0)
+check('AC-115: news passage has signal_type=news',           any(p.get('signal_type') == 'news' for p in sp))
+check('AC-115: funding passage has signal_type=funding',     any(p.get('signal_type') == 'funding' for p in sp))
+check('AC-115: careers passage has signal_type=careers',     any(p.get('signal_type') == 'careers' for p in sp))
+check('AC-115: leadership passage has signal_type',          any(p.get('signal_type') == 'leadership' for p in sp))
+check('AC-115: followup_funding passage present',            any(p.get('signal_type') == 'followup_funding' for p in sp))
+check('AC-115: snippet truncated at 400 chars',              all(len(p.get('snippet') or '') <= 400 for p in sp))
+check('AC-115: fetch_date present on all passages',          all('fetch_date' in p for p in sp))
+
+# AC-126/130: without Apollo/Maps, contacts=[], tech_stack=[], no location signal
+pack_no_apollo = run('pipeline-assemble-pack.dwl', {}, {
+    'pipelineIcpResult':     icp_a,
+    'pipelineSignalsResult': sigs_a,
+    'pipelineEvidenceAgainst': [],
+    'pipelineApolloResult':  None,
+    'pipelineMapsResult':    None,
+    'signalSearches': None, 'signalFollowupSearches': None,
+    'sources': [], 'toolsUsed': [], 'usage': {'input_tokens': 0, 'output_tokens': 0}
+})
+check('AC-126: contacts=[] when Apollo not configured', pack_no_apollo.get('contacts', 'missing') == [])
+check('AC-126: tech_stack=[] when Apollo not configured', pack_no_apollo.get('tech_stack', 'missing') == [])
+check('AC-130: no location_expansion when Maps not configured', not any(s.get('signal') == 'location_expansion' for s in pack_no_apollo.get('signals_result', {}).get('signals', [])))
+# Existing keys still present (backward compat).
+for key in ['account', 'icp_result', 'signals_result', 'relationship', 'evidence_against', 'source_passages', 'tools_used', 'usage']:
+    check(f'AC-125: backward-compat key "{key}" present', key in pack_no_apollo)
+
+# =============================================================================
+# AC-110: crm-recommendation includes ARIA_Trace_ID__c
+# =============================================================================
+check('AC-110: ARIA_Trace_ID__c present in recommendation output', 'ARIA_Trace_ID__c' in rec_contact)
+check('AC-110: ARIA_Trace_ID__c equals correlationId placeholder',  rec_contact['ARIA_Trace_ID__c'] == 'cid-test')
+
+# =============================================================================
+# AC-112: trace-event-record builds correct record shape for all 5 event types
+# =============================================================================
+def trace_event(event_type, account='Stockwise', extra=None):
+    return run('trace-event-record.dwl', {}, {
+        'traceEventType':    event_type,
+        'traceEventAccount': account,
+        'traceEventExtra':   extra or {},
+    })
+
+tev_received = trace_event('ask_received', extra={'step': 'validate_request'})
+check('AC-112: ask_received has Trace_ID__c',    tev_received.get('Trace_ID__c') == 'cid-test')
+check('AC-112: ask_received has Event_Type__c',  tev_received.get('Event_Type__c') == 'ask_received')
+check('AC-112: ask_received has Account_Name__c',tev_received.get('Account_Name__c') == 'Stockwise')
+check('AC-112: ask_received Extra__c is string', isinstance(tev_received.get('Extra__c'), str))
+check('AC-112: ask_received Extra__c <= 500 chars', len(tev_received.get('Extra__c', '')) <= 500)
+check('AC-112: ask_received has Event_Timestamp__c', bool(tev_received.get('Event_Timestamp__c')))
+
+tev_model = trace_event('model_call', extra={'round': 1, 'tools_offered': 'web_search'})
+check('AC-112: model_call event type',           tev_model.get('Event_Type__c') == 'model_call')
+
+tev_tool = trace_event('tool_call', extra={'tool': 'web_search', 'round': 1})
+check('AC-112: tool_call event type',            tev_tool.get('Event_Type__c') == 'tool_call')
+
+tev_crm = trace_event('crm_write', extra={'account_id': '001abc'})
+check('AC-112: crm_write event type',            tev_crm.get('Event_Type__c') == 'crm_write')
+
+tev_answered = trace_event('ask_answered', extra={'model': 'claude-haiku-4-5-20251001', 'searches': 1})
+check('AC-112: ask_answered event type',         tev_answered.get('Event_Type__c') == 'ask_answered')
+
+# Extra blob truncation: 600-char string must be cut to 500.
+big_extra = {'x': 'a' * 600}
+tev_big = trace_event('ask_received', extra=big_extra)
+check('AC-112: Extra__c truncated to 500 chars when input is large', len(tev_big.get('Extra__c', '')) <= 500)
+
+# =============================================================================
+# AC-136/137: crm-recommendation ARIA_Why_Moved__c and What_Would_Change__c (AI vs rules mode)
+# =============================================================================
+rec_ai_mode = rec(
+    {'score': 85, 'tier': 'A', 'data_coverage': 70},
+    {'signals': [{'status': 'detected'}], 'summary': {'total_strength': 7}},
+    {'type': 'none'},
+    pipelineWhyMoved='Moved from Watch to Contact: funding_round signal appeared (Series B, $12M, 6 weeks ago) and hiring_surge detected.',
+    pipelineWhatWouldChange='If funding signal disappears, action would revert to Watch.',
+)
+check('AC-136: ARIA_Why_Moved__c set in AI mode',    bool(rec_ai_mode.get('ARIA_Why_Moved__c')))
+check('AC-136: ARIA_Why_Moved__c <= 500 chars',      len(rec_ai_mode.get('ARIA_Why_Moved__c') or '') <= 500)
+check('AC-137: What_Would_Change__c set in AI mode', bool(rec_ai_mode.get('What_Would_Change__c')))
+check('AC-137: What_Would_Change__c uses AI value',  'funding' in (rec_ai_mode.get('What_Would_Change__c') or ''))
+
+# Rules mode: neither pipeline var provided → both fields null.
+rec_rules_mode = rec(
+    {'score': 85, 'tier': 'A', 'data_coverage': 70},
+    {'signals': [{'status': 'detected'}], 'summary': {'total_strength': 7}},
+    {'type': 'none'},
+)
+check('AC-136: ARIA_Why_Moved__c null in rules mode',    rec_rules_mode.get('ARIA_Why_Moved__c') is None)
+check('AC-137: What_Would_Change__c null in rules mode', rec_rules_mode.get('What_Would_Change__c') is None)
+
+# Truncation: whyMoved > 500 chars must be cut to 500.
+long_why = 'x' * 600
+rec_long = rec(
+    {'score': 85, 'tier': 'A', 'data_coverage': 70},
+    {'signals': [{'status': 'detected'}], 'summary': {'total_strength': 7}},
+    {'type': 'none'},
+    pipelineWhyMoved=long_why,
+)
+check('AC-136: ARIA_Why_Moved__c truncated to 500 chars', len(rec_long.get('ARIA_Why_Moved__c') or '') == 500)
+
+# =============================================================================
+# AC-146: monitor-task-builder builds correct Salesforce Task shape
+# =============================================================================
+def monitor_task(message, evidence='', owner_id=None):
+    vars_ = {
+        'monitorAlert': {'type': 'ready_now', 'account': 'Stockwise', 'domain': 'stockwise.com',
+                         'message': message, 'evidence': evidence},
+    }
+    if owner_id:
+        vars_['monitorAccountOwnerId'] = owner_id
+    return run('monitor-task-builder.dwl', {}, vars_)
+
+mtask = monitor_task('Stockwise is ready now — funding signal appeared', evidence='Series B $12M 6 weeks ago', owner_id='005x0000001abc')
+check('AC-146: Task Subject set',               bool(mtask.get('Subject')))
+check('AC-146: Task Subject <= 255 chars',      len(mtask.get('Subject') or '') <= 255)
+check('AC-146: Task Status = Not Started',      mtask.get('Status') == 'Not Started')
+check('AC-146: Task ActivityDate is non-null',  bool(mtask.get('ActivityDate')))
+check('AC-146: Task Description has evidence',  'Series B' in (mtask.get('Description') or ''))
+check('AC-146: Task OwnerId set when provided', mtask.get('OwnerId') == '005x0000001abc')
+
+# Subject truncation: message > 255 chars must be cut to 255.
+mtask_long = monitor_task('A' * 300)
+check('AC-146: Task Subject truncated to 255 chars', len(mtask_long.get('Subject') or '') == 255)
+
+# No owner: OwnerId should be null.
+mtask_no_owner = monitor_task('Alert with no owner')
+check('AC-146: Task OwnerId null when not provided', mtask_no_owner.get('OwnerId') is None)
+
+# =============================================================================
+# AC-147: monitor-slack-payload builds correct Slack block structure
+# =============================================================================
+def slack_payload(account, message, evidence=''):
+    return run('monitor-slack-payload.dwl', {}, {
+        'monitorAlert': {'type': 'signal_up', 'account': account, 'domain': 'example.com',
+                         'message': message, 'evidence': evidence},
+    })
+
+spay = slack_payload('Stockwise', 'Hiring surge detected', evidence='VP Sales hire 3 weeks ago')
+check('AC-147: Slack payload has text key',         'text' in spay)
+check('AC-147: Slack payload has blocks list',      isinstance(spay.get('blocks'), list))
+check('AC-147: Slack blocks[0] type=section',       (spay.get('blocks') or [{}])[0].get('type') == 'section')
+check('AC-147: Slack blocks[0].text.type=mrkdwn',   (spay.get('blocks') or [{}])[0].get('text', {}).get('type') == 'mrkdwn')
+check('AC-147: Slack text includes account',        'Stockwise' in (spay.get('text') or ''))
+check('AC-147: Slack blocks text includes account', 'Stockwise' in ((spay.get('blocks') or [{}])[0].get('text', {}).get('text') or ''))
 
 print('RESULT:', 'ALL PASS' if not fails else f'{len(fails)} FAILED: {fails}')
 # The exit code is what CI reads (it never reads the words above): 0 = all passed, 1 = something failed.

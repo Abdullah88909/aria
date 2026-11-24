@@ -56,6 +56,9 @@ export default class AriaEvidencePanel extends LightningElement {
     @track gmailStatus = null;
     @track gmailBusy   = false;
 
+    // AC-139: "Why this moved" show-more toggle state.
+    @track whyMovedExpanded = false;
+
     _wiredResult;
     _outreachResult;
 
@@ -204,6 +207,56 @@ export default class AriaEvidencePanel extends LightningElement {
         return text.length > DRAFT_BODY_MAX
             ? text.substring(0, DRAFT_BODY_MAX) + '\u2026'
             : text;
+    }
+
+    // AC-139: "Why this moved" section is shown when at least one AI field is non-null.
+    get rec() {
+        return this.recommendation;
+    }
+
+    get hasWhyMoved() {
+        var r = this.recommendation;
+        return r && (r.ARIA_Why_Moved__c || r.What_Would_Change__c);
+    }
+
+    get hasWhatWouldChange() {
+        var r = this.recommendation;
+        return r && !!r.What_Would_Change__c;
+    }
+
+    // Truncate to 500 chars; show full text when expanded.
+    get whyMovedTruncated() {
+        var r = this.recommendation;
+        var text = (r && r.ARIA_Why_Moved__c) || '';
+        if (this.whyMovedExpanded || text.length <= 500) return text;
+        return text.substring(0, 500) + '\u2026';
+    }
+
+    // Show the toggle button only when the text exceeds 500 chars.
+    get showWhyMovedMore() {
+        var r = this.recommendation;
+        var text = (r && r.ARIA_Why_Moved__c) || '';
+        return text.length > 500;
+    }
+
+    get whyMovedToggleLabel() {
+        return this.whyMovedExpanded ? 'Show less' : 'Show more';
+    }
+
+    // AC-140: Run ID — first 8 chars of ARIA_Trace_ID__c.
+    get hasTraceId() {
+        var r = this.recommendation;
+        return r && !!r.ARIA_Trace_ID__c;
+    }
+
+    get traceIdShort() {
+        var r = this.recommendation;
+        return r && r.ARIA_Trace_ID__c ? r.ARIA_Trace_ID__c.substring(0, 8) : '';
+    }
+
+    // AC-139: show/hide the full why-moved text.
+    handleToggleWhyMoved() {
+        this.whyMovedExpanded = !this.whyMovedExpanded;
     }
 
     // AC-088: four buttons; active action styled brand, others neutral.

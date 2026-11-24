@@ -4,14 +4,16 @@
 name: Nightly eval
 
 on:
-  # Nightly at 02:00 UTC.
+  # Nightly at 02:00 UTC (rules eval); Sundays at 03:00 UTC (ai eval, AC-134).
   schedule:
     - cron: "0 2 * * *"
+    - cron: "0 3 * * 0"
   # Also on every push to main so a merge that breaks accuracy is caught immediately.
   push:
     branches: [main]
   # Allow a manual trigger from the Actions tab.
   workflow_dispatch:
+
 
 # Least privilege: write only to allow committing the results file.
 permissions:
@@ -80,4 +82,48 @@ jobs:
           # Skip commit if nothing changed (e.g. collision suffix applied to same-day run).
           git diff --cached --quiet && echo "No new results file to commit." && exit 0
           git commit -m "chore(eval): nightly rules eval $(date -u +%Y-%m-%d)"
+          git push
+
+# AC-134: Weekly AI eval job — runs rules+ai against the 40-case fixture (requires live Mule).
+# Only runs on Sundays at 03:00 UTC; never on push to main (too slow).
+  ai-eval:
+    name: AI eval (rules+ai, weekly)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Only fire on the weekly schedule trigger.
+    if: github.event_name == 'schedule' && github.event.schedule == '0 3 * * 0'
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install PyYAML
+        run: pip install --quiet pyyaml
+
+      - name: Run rules+ai eval
+        # Exit 2 means false_contact_rate >= 0.20 (regression); exit 1 means hard error.
+        # ARIA_AI_MOCK=true: Mule uses a lightweight stub response (no real Anthropic calls).
+        env:
+          ARIA_AI_MOCK: "true"
+          ARIA_MULE_HOST: ${{ vars.ARIA_MULE_HOST || 'http://localhost:8081' }}
+        run: |
+          python3 scripts/score-eval-set.py \
+            --config rules+ai \
+            --host "$ARIA_MULE_HOST" \
+            evals/expected/stockwise-discovery.yml
+
+      - name: Commit results file
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add evals/results/
+          git diff --cached --quiet && echo "No new results file to commit." && exit 0
+          git commit -m "chore(eval): weekly ai eval $(date -u +%Y-%m-%d)"
           git push

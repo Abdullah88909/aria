@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Event_Type__c</fullName>
+    <label>Event Type</label>
+    <required>false</required>
+    <trackTrending>false</trackTrending>
+    <type>Picklist</type>
+    <valueSet>
+        <restricted>true</restricted>
+        <valueSetDefinition>
+            <sorted>false</sorted>
+            <value><fullName>ask_received</fullName><default>false</default><label>Ask Received</label></value>
+            <value><fullName>model_call</fullName><default>false</default><label>Model Call</label></value>
+            <value><fullName>tool_call</fullName><default>false</default><label>Tool Call</label></value>
+            <value><fullName>crm_write</fullName><default>false</default><label>CRM Write</label></value>
+            <value><fullName>ask_answered</fullName><default>false</default><label>Ask Answered</label></value>
+        </valueSetDefinition>
+    </valueSet>
+    <description>Milestone type (ask_received, model_call, tool_call, crm_write, ask_answered).</description>
+</CustomField>

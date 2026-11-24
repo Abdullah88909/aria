@@ -5,7 +5,11 @@ output application/json
 // Uses the plan from model-call-plan.dwl when present (it can also end early to stay inside the time budget).
 var finalRound = vars.plan.forceFinal default (vars.round > vars.maxToolRounds)
 // Is the Clay company_research tool switched on for this request?
-var clayOn = vars.clayEnabled default false
+var clayOn   = vars.clayEnabled  default false
+// AC-123: is Apollo apollo_research switched on?
+var apolloOn = vars.apolloEnabled default false
+// AC-128: is Maps location_research switched on?
+var mapsOn   = vars.mapsEnabled   default false
 ---
 {
   // Which model to use: the ai.model property (default lives in config/cloud.yaml).
@@ -117,6 +121,30 @@ var clayOn = vars.clayEnabled default false
       },
       // profile is mandatory.
       required: ["profile"]
+    }
+  }] else [])
+  // AC-123: apollo_research tool — only when apollo.apiKey is set.
+  ++ (if (apolloOn) [{
+    name: "apollo_research",
+    description: "Look up decision-makers, tech stack, and funding for a company by domain. Returns up to 3 contacts (name, title, LinkedIn), the tools they use, and their latest funding round.",
+    input_schema: {
+      "type": "object",
+      properties: {
+        domain: {"type": "string", description: "The company's web domain, like stripe.com (no https://, no path)."}
+      },
+      required: ["domain"]
+    }
+  }] else [])
+  // AC-128: location_research tool — only when maps.apiKey is set.
+  ++ (if (mapsOn) [{
+    name: "location_research",
+    description: "Look up how many physical locations a company has using Google Maps. Returns location count and a sample of addresses. Use this to verify office expansion or multi-site signals.",
+    input_schema: {
+      "type": "object",
+      properties: {
+        query: {"type": "string", description: "The company name to search for, at most 300 characters."}
+      },
+      required: ["query"]
     }
   }] else []),
   // "auto" lets the model choose; on the last round "none" forces a written answer.

@@ -4,11 +4,16 @@
 // Produce a plain Mule object so the flow can read .ok, .error, .message, and .calls.
 output application/java
 // The tools Mule will run: web_search always; company_research, icp_score, buying_signals and discover_companies only when the Clay key is set.
-var allowedTools = ["web_search"] ++ (if (vars.clayEnabled default false) ["company_research", "icp_score", "buying_signals", "discover_companies"] else [])
+// AC-123: apollo_research only when apollo key is set; AC-128: location_research only when maps key is set.
+var allowedTools = ["web_search"]
+  ++ (if (vars.clayEnabled   default false) ["company_research", "icp_score", "buying_signals", "discover_companies"] else [])
+  ++ (if (vars.apolloEnabled default false) ["apollo_research"] else [])
+  ++ (if (vars.mapsEnabled   default false) ["location_research"] else [])
 // discover_companies: optional limit must be a whole number 1-5.
 fun limitOk(call) = (call.name != "discover_companies") or (call."input".limit == null) or ((call."input".limit is Number) and (call."input".limit >= 1) and (call."input".limit <= 5) and ((call."input".limit as Number) == floor(call."input".limit as Number)))
 // Tools whose input is a company web domain (checked the same way).
-var domainTools = ["company_research", "icp_score", "buying_signals"]
+// AC-123: apollo_research also takes a domain.
+var domainTools = ["company_research", "icp_score", "buying_signals", "apollo_research"]
 // icp_score may name a saved ICP profile: lower-case letters, digits, hyphens, 2-40 characters (optional).
 fun profileOk(call) = (call.name != "icp_score") or (call."input".profile == null) or ((call."input".profile is String) and (lower(trim(call."input".profile as String)) matches /[a-z0-9][a-z0-9\-]{1,39}/))
 // Longest search query Mule accepts.

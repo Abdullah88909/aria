@@ -16,7 +16,7 @@ Abdullah approves acceptance criteria and merges every PR. No loop does either.
 | 4 | Outreach lifecycle | Merged | `feat/phase-4-outreach` | #15, #16, #17, #18, #19, #20 |
 | 5 | Inbound and crossover | Merged | `feat/phase-5-inbound` | #22, #24 |
 | 6 | AI judgment and evaluation | Merged | `feat/phase-6-eval` | #27 |
-| 7 | Agentforce, observability, reporting | Not started | — | — |
+| 7 | Agentforce, observability, reporting | In progress | `feat/phase-7-observability` | — |
 | 8 | Demo and story | Not started | — | — |
 
 Update this table in the phase's PR. Nothing else needs to change.

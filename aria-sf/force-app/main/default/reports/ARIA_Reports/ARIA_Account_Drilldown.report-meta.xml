@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Report xmlns="http://soap.sforce.com/2006/04/metadata">
+    <columns>
+        <field>Run_At__c</field>
+    </columns>
+    <columns>
+        <field>Action__c</field>
+    </columns>
+    <columns>
+        <field>Fit__c</field>
+    </columns>
+    <columns>
+        <field>Timing__c</field>
+    </columns>
+    <columns>
+        <field>Evidence_Coverage__c</field>
+    </columns>
+    <columns>
+        <field>Relationship__c</field>
+    </columns>
+    <columns>
+        <field>ARIA_Why_Moved__c</field>
+    </columns>
+    <columns>
+        <field>ARIA_Trace_ID__c</field>
+    </columns>
+    <description>All recommendations sorted by run date. AC-145.</description>
+    <format>Tabular</format>
+    <name>ARIA Account Drilldown</name>
+    <reportType>ARIA_Recommendation_CRT</reportType>
+    <scope>organization</scope>
+    <showDetails>true</showDetails>
+    <sortColumn>Run_At__c</sortColumn>
+    <sortOrder>Desc</sortOrder>
+</Report>

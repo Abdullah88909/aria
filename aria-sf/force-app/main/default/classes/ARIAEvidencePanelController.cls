@@ -26,6 +26,7 @@ public with sharing class ARIAEvidencePanelController {
             SELECT Id, Account__c, Run_At__c,
                    Fit__c, Timing__c, Evidence_Coverage__c, Relationship__c,
                    Action__c, Route__c, What_Would_Change__c,
+                   ARIA_Why_Moved__c, ARIA_Trace_ID__c,
                    (SELECT Id, Item_Type__c, Entity__c, Event_Date__c, Publication_Date__c,
                            Source_URL__c, Passage__c, Extraction_Method__c,
                            Verification_Status__c, Supplied_By__c
@@ -289,18 +290,14 @@ public with sharing class ARIAEvidencePanelController {
     public static List<ARIA_Recommendation__c> getRepQueue(Id userId) {
         // Latest recommendation per Account for accounts owned by the running user.
         // ORDER BY action priority: Contact=1, Research=2, Watch=3, Skip=4.
+        // ORDER BY run date descending; ActionComparator below re-sorts by action priority after dedup.
         List<ARIA_Recommendation__c> allRecs = [
             SELECT Id, Account__c, Account__r.Name,
                    Action__c, Route__c, What_Would_Change__c, Run_At__c
             FROM   ARIA_Recommendation__c
             WHERE  Account__r.OwnerId = :userId
             WITH   USER_MODE
-            ORDER BY
-                CASE WHEN Action__c = 'Contact'  THEN 1
-                     WHEN Action__c = 'Research' THEN 2
-                     WHEN Action__c = 'Watch'    THEN 3
-                     ELSE 4 END ASC,
-                Run_At__c DESC NULLS LAST
+            ORDER BY Run_At__c DESC NULLS LAST
             LIMIT  50
         ];
         // Keep only the latest recommendation per Account, then cap at 5.
@@ -313,7 +310,15 @@ public with sharing class ARIAEvidencePanelController {
         List<ARIA_Recommendation__c> deduped = byAccount.values();
         // Sort by action priority again after dedup (Map doesn't preserve order).
         deduped.sort(new ActionComparator());
-        return deduped.size() > 5 ? deduped.subList(0, 5) : deduped;
+        // Cap at 5 without subList (returns List<Object> in some API versions).
+        if (deduped.size() <= 5) {
+            return deduped;
+        }
+        List<ARIA_Recommendation__c> top5 = new List<ARIA_Recommendation__c>();
+        for (Integer i = 0; i < 5; i++) {
+            top5.add(deduped.get(i));
+        }
+        return top5;
     }
 
     // Comparator for action priority: Contact < Research < Watch < Skip.

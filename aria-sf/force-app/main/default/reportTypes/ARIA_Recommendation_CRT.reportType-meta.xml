@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ReportType xmlns="http://soap.sforce.com/2006/04/metadata">
+    <baseObject>ARIA_Recommendation__c</baseObject>
+    <category>other</category>
+    <deployed>true</deployed>
+    <description>ARIA Recommendation records for reporting.</description>
+    <label>ARIA Recommendation</label>
+    <sections>
+        <columns>
+            <checkedByDefault>false</checkedByDefault>
+            <field>Name</field>
+            <table>ARIA_Recommendation__c</table>
+        </columns>
+        <columns>
+            <checkedByDefault>false</checkedByDefault>
+            <field>Run_At__c</field>
+            <table>ARIA_Recommendation__c</table>
+        </columns>
+        <columns>
+            <checkedByDefault>false</checkedByDefault>
+            <field>Action__c</field>
+            <table>ARIA_Recommendation__c</table>
+        </columns>
+        <columns>
+            <checkedByDefault>false</checkedByDefault>
+            <field>Fit__c</field>
+            <table>ARIA_Recommendation__c</table>
+        </columns>
+        <columns>
+            <checkedByDefault>false</checkedByDefault>
+            <field>Timing__c</field>
+            <table>ARIA_Recommendation__c</table>
+        </columns>
+        <columns>
+            <checkedByDefault>false</checkedByDefault>
+            <field>Evidence_Coverage__c</field>
+            <table>ARIA_Recommendation__c</table>
+        </columns>
+        <columns>
+            <checkedByDefault>false</checkedByDefault>
+            <field>Relationship__c</field>
+            <table>ARIA_Recommendation__c</table>
+        </columns>
+        <columns>
+            <checkedByDefault>false</checkedByDefault>
+            <field>ARIA_Why_Moved__c</field>
+            <table>ARIA_Recommendation__c</table>
+        </columns>
+        <columns>
+            <checkedByDefault>false</checkedByDefault>
+            <field>ARIA_Trace_ID__c</field>
+            <table>ARIA_Recommendation__c</table>
+        </columns>
+        <masterLabel>ARIA Recommendation Fields</masterLabel>
+    </sections>
+</ReportType>

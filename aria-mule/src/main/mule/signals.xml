@@ -65,10 +65,10 @@ output application/java
         <ee:set-variable variableName="signalSpecs" resource="dw/signals-specs.dwl" />
       </ee:variables>
     </ee:transform>
-    <!-- Run the 4 searches in parallel; each takes at most 15 seconds, and 20 seconds is the hard stop for all. -->
+    <!-- AC-113: Run all 6 searches in parallel; 25s is the hard stop (up from 20s to handle 2 extra searches). -->
     <try>
       <!-- Parallel searches. -->
-      <scatter-gather timeout="20000">
+      <scatter-gather timeout="25000">
         <!-- News in the last 90 days. -->
         <route>
           <!-- This route's search. -->
@@ -97,12 +97,26 @@ output application/java
           <!-- Run it. -->
           <flow-ref name="aria-signal-search" />
         </route>
+        <!-- AC-113: Careers page search (site-scoped). -->
+        <route>
+          <!-- This route's search. -->
+          <set-variable variableName="searchSpec" value="#[vars.signalSpecs.careers]" />
+          <!-- Run it. -->
+          <flow-ref name="aria-signal-search" />
+        </route>
+        <!-- AC-113: Leadership change search. -->
+        <route>
+          <!-- This route's search. -->
+          <set-variable variableName="searchSpec" value="#[vars.signalSpecs.leadership]" />
+          <!-- Run it. -->
+          <flow-ref name="aria-signal-search" />
+        </route>
       </scatter-gather>
-      <!-- Collect the 4 answers by name. -->
+      <!-- Collect all 6 answers by route index. -->
       <ee:transform>
         <!-- Save as one variable. -->
         <ee:variables>
-          <!-- vars.signalSearches becomes {news, funding, hiring, tech}. -->
+          <!-- vars.signalSearches becomes {news, funding, hiring, tech, careers, leadership}. -->
           <ee:set-variable variableName="signalSearches"><![CDATA[%dw 2.0
 // Keep it as a plain Mule object.
 output application/java
@@ -115,27 +129,31 @@ output application/java
   // Route 2: hiring.
   hiring: payload."2".payload default {ok: false, reason: "no_result"},
   // Route 3: tech.
-  tech: payload."3".payload default {ok: false, reason: "no_result"}
+  tech: payload."3".payload default {ok: false, reason: "no_result"},
+  // Route 4: careers (AC-113).
+  careers: payload."4".payload default {ok: false, reason: "no_result"},
+  // Route 5: leadership (AC-113).
+  leadership: payload."5".payload default {ok: false, reason: "no_result"}
 }]]></ee:set-variable>
         </ee:variables>
       </ee:transform>
-      <!-- The whole group failed or hit the 20-second stop. -->
+      <!-- The whole group failed or hit the 25-second stop. -->
       <error-handler>
         <!-- Keep going: every search signal becomes not_available. -->
         <on-error-continue type="ANY">
           <!-- Log the error type only. -->
           <logger level="WARN" message='#[output text/plain --- "ARIA signals searches failed as a group, error=" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
-          <!-- All four marked as failed. -->
+          <!-- All six marked as failed. -->
           <ee:transform>
             <!-- Save as one variable. -->
             <ee:variables>
-              <!-- vars.signalSearches with four failures. -->
+              <!-- vars.signalSearches with six failures. -->
               <ee:set-variable variableName="signalSearches"><![CDATA[%dw 2.0
 // Keep it as a plain Mule object.
 output application/java
 ---
-// Same failure for all four searches.
-{news: {ok: false, reason: "timeout"}, funding: {ok: false, reason: "timeout"}, hiring: {ok: false, reason: "timeout"}, tech: {ok: false, reason: "timeout"}}]]></ee:set-variable>
+// Same failure for all six searches.
+{news: {ok: false, reason: "timeout"}, funding: {ok: false, reason: "timeout"}, hiring: {ok: false, reason: "timeout"}, tech: {ok: false, reason: "timeout"}, careers: {ok: false, reason: "timeout"}, leadership: {ok: false, reason: "timeout"}}]]></ee:set-variable>
             </ee:variables>
           </ee:transform>
         </on-error-continue>
@@ -143,8 +161,8 @@ output application/java
     </try>
     <!-- Clear the search plan so a later web_search tool call uses its own query. -->
     <set-variable variableName="searchSpec" value="#[null]" />
-    <!-- Count the Tavily searches made (4 per company, 1 basic credit each). -->
-    <set-variable variableName="tavilyCalls" value="#[(vars.tavilyCalls default 0) + 4]" />
+    <!-- Count the Tavily searches made (AC-113: 6 per company, 1 basic credit each). -->
+    <set-variable variableName="tavilyCalls" value="#[(vars.tavilyCalls default 0) + 6]" />
     <!-- Decide the 6 signals (see dw/signals-detect.dwl). -->
     <ee:transform>
       <!-- Save as one variable. -->
@@ -162,7 +180,7 @@ output application/java
       </ee:variables>
     </ee:transform>
     <!-- Log counts only (no domain or company details). -->
-    <logger level="INFO" message='#[output text/plain --- "ARIA signals done, detected=" ++ (vars.signalResult.summary.detected_count as String) ++ ", strength=" ++ (vars.signalResult.summary.total_strength as String) ++ ", tavily_calls=4, clay_ok=" ++ ((vars.account.ok default false) as String) ++ ", correlation_id=" ++ correlationId]' />
+    <logger level="INFO" message='#[output text/plain --- "ARIA signals done, detected=" ++ (vars.signalResult.summary.detected_count as String) ++ ", strength=" ++ (vars.signalResult.summary.total_strength as String) ++ ", tavily_calls=6, clay_ok=" ++ ((vars.account.ok default false) as String) ++ ", correlation_id=" ++ correlationId]' />
   </flow>
 
   <!-- aria-tool-buying-signals: the AI tool. Signals for vars.toolCall.query (a checked domain). -->
