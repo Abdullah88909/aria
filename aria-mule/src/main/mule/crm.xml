@@ -131,12 +131,22 @@
             <!-- Breadcrumb. -->
             <set-variable variableName="step" value="crm_match" />
             <!-- Existing Accounts whose Website contains the domain (we keep exact matches in DataWeave). -->
-            <salesforce:query config-ref="ARIA_Salesforce" target="crmMatches">
-              <!-- Bound parameter: no string-built SOQL. -->
-              <salesforce:salesforce-query>SELECT Id, Name, Website FROM Account WHERE Website LIKE :pattern ORDER BY LastModifiedDate DESC LIMIT 10</salesforce:salesforce-query>
-              <!-- %domain%. -->
-              <salesforce:parameters>#[output application/java --- {pattern: '%' ++ vars.crmRequest.domain ++ '%'}]</salesforce:parameters>
-            </salesforce:query>
+            <!-- try: some orgs reject LIKE on URL fields; fall back to empty list so the flow creates a new Account. -->
+            <try>
+              <salesforce:query config-ref="ARIA_Salesforce" target="crmMatches">
+                <!-- Bound parameter: no string-built SOQL. -->
+                <salesforce:salesforce-query>SELECT Id, Name, Website FROM Account WHERE Website LIKE :pattern ORDER BY LastModifiedDate DESC LIMIT 10</salesforce:salesforce-query>
+                <!-- %domain%. -->
+                <salesforce:parameters>#[output application/java --- {pattern: '%' ++ vars.crmRequest.domain ++ '%'}]</salesforce:parameters>
+              </salesforce:query>
+              <error-handler>
+                <!-- Query rejected: treat as no existing account found and continue. -->
+                <on-error-continue type="ANY">
+                  <logger level="WARN" message='#[output text/plain --- "ARIA crm_match query failed, treating as no match, error=" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+                  <set-variable variableName="crmMatches" value="#[[]]" />
+                </on-error-continue>
+              </error-handler>
+            </try>
             <!-- What to write (see dw/crm-records.dwl). -->
             <ee:transform>
               <!-- One variable. -->
