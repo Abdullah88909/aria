@@ -47,7 +47,7 @@ var account = {
   icp_result:     icpResult,
   signals_result: signalsResult,
   // Relationship is not available from the ask loop (CRM read is in crm.xml); default to none.
-  relationship:   {type: "none", owner: null},
+  relationship:   {"type": "none", owner: null},
   evidence_against: evidenceAgainst,
   source_passages:  sourcePaths,
   tools_used:     if (vars.toolsUsed is Array) vars.toolsUsed else [],
