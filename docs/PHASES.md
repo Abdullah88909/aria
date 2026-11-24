@@ -15,7 +15,7 @@ Abdullah approves acceptance criteria and merges every PR. No loop does either.
 | 3c | Action override UI (Phase 3 gap) | Merged | `feat/phase-3c-action-override` | #25 |
 | 4 | Outreach lifecycle | Merged | `feat/phase-4-outreach` | #15, #16, #17, #18, #19, #20 |
 | 5 | Inbound and crossover | Merged | `feat/phase-5-inbound` | #22, #24 |
-| 6 | AI judgment and evaluation | In Review | `feat/phase-6-eval` | #27 |
+| 6 | AI judgment and evaluation | Merged | `feat/phase-6-eval` | #27 |
 | 7 | Agentforce, observability, reporting | Not started | — | — |
 | 8 | Demo and story | Not started | — | — |
 
