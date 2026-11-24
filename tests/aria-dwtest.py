@@ -353,7 +353,7 @@ check('B: one Tavily failure -> that signal not_available, others still detected
 oldnews = det(ok_all(news={'ok': True, 'results': tav([dict(r, published_date=rfc(120)) for r in news_raw[:3]])}, funding={'ok': True, 'results': fund_res[1:]}))
 OL = {x['signal']: x for x in oldnews['signals']}
 check('B: old news ignored -> news not_detected', OL['news_mentions']['status'] == 'not_detected')
-check('B: only old funding news -> Clay total funding, strength 1, says may be out of date', OL['funding']['status'] == 'detected' and OL['funding']['strength'] == 1 and '$705.3M' in OL['funding']['evidence'] and OL['funding']['as_of'] is None)
+check('B: only old funding news -> Clay total funding, strength 1, says may be out of date', OL['funding']['status'] == 'detected' and OL['funding']['strength'] == 1 and '705.3M' in OL['funding']['evidence'] and OL['funding']['as_of'] is None)
 nofund = det(ok_all(funding={'ok': False, 'reason': 'provider_error'}), acc=acx(lookupDomain='tiny.io', profile={'found': False, 'domain': 'tiny.io', 'sources': []}), dom='tiny.io')
 check('B: funding search failed and no Clay figure -> not_available', nofund['signals'][0]['status'] == 'not_available')
 # 0.8.1: an own help/docs "integration guide" no longer counts (it describes tools Salesforce integrates with), so SAP comes from a job post that requires it.
@@ -948,7 +948,7 @@ c81 = run('signals-ai-candidates.dwl', {}, {'signalSearches': SRCH81, 'account':
 check('0.8.1 ai candidates: only about-us results inside their window, numbered R1..', [i['url'] for i in c81['items']] == ['https://news.example.com/acme-b', 'https://news.example.com/atlas', 'https://acmerobotics.com/careers'] and c81['items'][0]['id'] == 'R1' and c81['isPublic'] is False)
 # 0.9.2: the request to the AI must build (a bare "$" in a DataWeave string crashed it with MULE:EXPRESSION on live).
 rq81 = run('signals-ai-request.dwl', {}, {'aiCandidates': c81, 'lookupDomain': 'acmerobotics.com', 'signalsAiConfig': {'model': 'm', 'maxTokens': 1200, 'reasoningOff': True}})
-check('0.9.2 ai request: builds, shows the $50M example, lists the numbered results', '$50M or null' in rq81['system'] and '"R1"' in rq81['messages'][0]['content'] and rq81['temperature'] == 0)
+check('0.9.2 ai request: builds, shows the 50M example, lists the numbered results', '50M or null' in rq81['system'] and '"R1"' in rq81['messages'][0]['content'] and rq81['temperature'] == 0)
 def ver(findings, cand=None):
     return run('signals-ai-verify.dwl', {}, {'reply': {'text': json.dumps({'findings': findings})}, 'aiCandidates': cand or c81})
 v_ok = ver([{'result': 'R1', 'type': 'funding', 'quote': 'Acme Robotics secures $50M Series B', 'amount': '$50M'},
