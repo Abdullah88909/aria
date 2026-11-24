@@ -413,7 +413,7 @@ if (parsed is Array) parsed else []]]></ee:set-variable>
                   </ee:message>
                 </ee:transform>
                 <!-- Extract path from slack.webhookUrl (handles full URL or path-only format). -->
-                <set-variable variableName="slackPath" value="#[output application/java --- do { var u = p('slack.webhookUrl') default ''; var idx = u indexOf '/services/'; --- if (idx >= 0) u[idx to -1] else u }]" />
+                <set-variable variableName="slackPath" value="#[output application/java --- do { var u = (p('slack.webhookUrl') default '') as String var idx = u indexOf '/services/' --- if (idx >= 0) u[idx to -1] else u }]" />
                 <!-- POST to hooks.slack.com with the extracted path. -->
                 <http:request method="POST" config-ref="ARIA_Slack_HTTP" path="#[vars.slackPath]">
                   <http:headers>#[{'Content-Type': 'application/json'}]</http:headers>

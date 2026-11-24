@@ -27,6 +27,10 @@ pipeline: # Phase 6 pipeline analysis settings.
     model: "claude-sonnet-4-6" # Sonnet for structured account analysis — needs judgment; Haiku misses nuance here.
   # anthropic.apiKey is NOT here on purpose. Set it as a protected property in Runtime Manager.
 # search.apiKey (the Tavily key for web_search) is NOT here on purpose either. Set it as a protected property in Runtime Manager.
+apollo: # Empty default so ${apollo.apiKey} in tools.xml resolves at start-up; the Apollo tool stays off until a real key is set in Runtime Manager.
+  apiKey: ""
+maps: # Empty default so ${maps.apiKey} in tools.xml resolves at start-up; the Maps tool stays off until a real key is set in Runtime Manager.
+  apiKey: ""
 discover: # Company discovery settings (0.7.0, discover.xml). None of these are secret.
   provider: "clay" # Company-search provider: "clay" (Clay Public API query-mode search) or "mock" (labelled fictional companies, no Clay results used). Anything else gives 501 PROVIDER_NOT_AVAILABLE.
   maxConcurrency: "3" # How many companies are scored (with buying signals) at the same time.
