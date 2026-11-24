@@ -1,13 +1,25 @@
 {
   "_about": "ARIA ICP config, read at runtime by icp.xml. Edit values, keep weights summing to 100, rebuild. Points in each band must not exceed its criterion weight.",
-  "name": "SaaS calendar buyer (SMB / mid-market)",
-  "version": "2026-11-24.1",
+  "name": "Likely MuleSoft buyer",
+  "version": "2026-11-13.1",
   "data_note": "Company data comes from Clay and can be out of date (funding especially). Missing data scores 0 and is listed in missing_data, never guessed.",
   "tiers": [
-    { "tier": "A", "min": 80 },
-    { "tier": "B", "min": 60 },
-    { "tier": "C", "min": 40 },
-    { "tier": "D", "min": 0 }
+    {
+      "tier": "A",
+      "min": 80
+    },
+    {
+      "tier": "B",
+      "min": 60
+    },
+    {
+      "tier": "C",
+      "min": 40
+    },
+    {
+      "tier": "D",
+      "min": 0
+    }
   ],
   "criteria": [
     {
@@ -15,12 +27,23 @@
       "label": "Company size (employees)",
       "field": "size",
       "type": "employee_bands",
-      "weight": 25,
+      "weight": 30,
       "bands": [
-        { "min": 50,   "points": 25, "label": "50-999 employees (sweet spot)" },
-        { "min": 10,   "points": 15, "label": "10-49 employees (small but viable)" },
-        { "min": 1000, "points": 5,  "label": "1,000+ employees (too large, low fit)" },
-        { "min": 0,    "points": 0,  "label": "under 10 employees" }
+        {
+          "min": 1000,
+          "points": 30,
+          "label": "1,000+ employees"
+        },
+        {
+          "min": 200,
+          "points": 15,
+          "label": "200-999 employees"
+        },
+        {
+          "min": 0,
+          "points": 0,
+          "label": "under 200 employees"
+        }
       ]
     },
     {
@@ -34,36 +57,38 @@
           "points": 25,
           "label": "high-fit industry",
           "keywords": [
-            "consulting",
-            "management consulting",
-            "professional services",
-            "marketing",
-            "advertising",
-            "agency",
-            "public relations",
-            "recruiting",
-            "staffing",
-            "real estate",
-            "accounting",
-            "legal",
-            "law firm",
             "financial services",
-            "insurance"
+            "financial",
+            "banking",
+            "bank",
+            "capital markets",
+            "insurance",
+            "health care",
+            "healthcare",
+            "hospital",
+            "medical",
+            "pharmaceutical",
+            "retail",
+            "manufacturing",
+            "telecommunications",
+            "telecom",
+            "wireless",
+            "government",
+            "public sector",
+            "public administration",
+            "armed forces",
+            "utilities"
           ]
         },
         {
-          "points": 15,
-          "label": "medium-fit industry",
+          "points": 10,
+          "label": "technology (partial fit)",
           "keywords": [
             "technology",
             "software",
-            "saas",
+            "information technology",
             "it services",
-            "healthcare",
-            "medical",
-            "education",
-            "coaching",
-            "training"
+            "internet"
           ]
         }
       ]
@@ -75,16 +100,49 @@
       "type": "money_bands",
       "weight": 20,
       "bands": [
-        { "min": 5000000,   "points": 20, "label": "$5M-$100M revenue (ideal range)" },
-        { "min": 1000000,   "points": 12, "label": "$1M-$5M revenue (small but real)" },
-        { "min": 100000000, "points": 5,  "label": "$100M+ revenue (large, low priority)" },
-        { "min": 0,         "points": 0,  "label": "under $1M revenue" }
+        {
+          "min": 1000000000,
+          "points": 20,
+          "label": "$1B+ revenue"
+        },
+        {
+          "min": 100000000,
+          "points": 12,
+          "label": "$100M-$1B revenue"
+        },
+        {
+          "min": 10000000,
+          "points": 5,
+          "label": "$10M-$100M revenue"
+        },
+        {
+          "min": 0,
+          "points": 0,
+          "label": "under $10M revenue"
+        }
       ],
       "fallbackField": "total_funding_usd",
       "fallbackBands": [
-        { "min": 2000000,  "points": 12, "label": "$2M+ funding (revenue missing)" },
-        { "min": 500000,   "points": 6,  "label": "$500K-$2M funding (revenue missing)" },
-        { "min": 0,        "points": 0,  "label": "under $500K funding" }
+        {
+          "min": 500000000,
+          "points": 12,
+          "label": "$500M+ total funding (revenue missing)"
+        },
+        {
+          "min": 100000000,
+          "points": 8,
+          "label": "$100M-$500M total funding (revenue missing)"
+        },
+        {
+          "min": 20000000,
+          "points": 4,
+          "label": "$20M-$100M total funding (revenue missing)"
+        },
+        {
+          "min": 0,
+          "points": 0,
+          "label": "under $20M total funding (revenue missing)"
+        }
       ]
     },
     {
@@ -96,38 +154,77 @@
       "groups": [
         {
           "points": 15,
-          "label": "US, Canada, UK or Australia",
+          "label": "US, Canada, UK or EU",
           "values": [
-            "united states", "united states of america", "usa", "us", "u.s.",
-            "canada", "ca",
-            "united kingdom", "uk", "gb", "great britain", "england",
-            "australia", "au"
+            "united states",
+            "united states of america",
+            "usa",
+            "us",
+            "u.s.",
+            "canada",
+            "ca",
+            "united kingdom",
+            "uk",
+            "gb",
+            "great britain",
+            "england",
+            "scotland",
+            "wales",
+            "northern ireland",
+            "austria",
+            "belgium",
+            "bulgaria",
+            "croatia",
+            "cyprus",
+            "czechia",
+            "czech republic",
+            "denmark",
+            "estonia",
+            "finland",
+            "france",
+            "germany",
+            "greece",
+            "hungary",
+            "ireland",
+            "italy",
+            "latvia",
+            "lithuania",
+            "luxembourg",
+            "malta",
+            "netherlands",
+            "the netherlands",
+            "poland",
+            "portugal",
+            "romania",
+            "slovakia",
+            "slovenia",
+            "spain",
+            "sweden"
           ]
         }
       ]
     },
     {
       "id": "tech_stack",
-      "label": "Scheduling / collaboration tools in use",
+      "label": "Enterprise SaaS in use (Salesforce etc.)",
       "field": "technologies",
       "type": "keyword_groups",
-      "weight": 15,
+      "weight": 10,
       "groups": [
         {
-          "points": 15,
-          "label": "uses scheduling or collaboration tools (displacement opportunity)",
+          "points": 10,
+          "label": "uses enterprise SaaS",
           "keywords": [
-            "google workspace",
-            "google calendar",
-            "microsoft 365",
-            "outlook",
-            "calendly",
-            "hubspot",
             "salesforce",
-            "zoom",
-            "slack",
-            "notion",
-            "asana"
+            "sap",
+            "oracle",
+            "workday",
+            "servicenow",
+            "netsuite",
+            "microsoft dynamics",
+            "dynamics 365",
+            "hubspot",
+            "zendesk"
           ]
         }
       ]
