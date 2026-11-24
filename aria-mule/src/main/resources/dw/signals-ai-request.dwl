@@ -7,7 +7,7 @@ var cfg = vars.signalsAiConfig default {}
 // The candidates.
 var c = vars.aiCandidates
 // The layout we want back.
-var layout = {findings: [{result: "R1", "type": "funding", quote: "exact words copied from that result's title or snippet", amount: "\$50M or null"}]}
+var layout = {findings: [{result: "R1", "type": "funding", quote: "exact words copied from that result's title or snippet", amount: "\u002450M or null"}]}
 ---
 {
   model: (cfg.model default p('ai.model')) as String,

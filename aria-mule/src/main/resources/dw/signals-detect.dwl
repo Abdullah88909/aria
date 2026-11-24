@@ -51,7 +51,7 @@ fun resultsOf(s) = if ((s.ok default false) and (s.results is Array)) (s.results
 // Short reason a search failed.
 fun failReason(s) = "Web search failed (" ++ ((s.reason default "unknown") as String) ++ "), so this signal is unknown."
 // Money as short text, for example 705300000 -> "$705.3M".
-fun money(n) = if (n >= 1000000000) "\$" ++ ((n / 1000000000) as String {format: "#,##0.#"}) ++ "B" else if (n >= 1000000) "\$" ++ ((n / 1000000) as String {format: "#,##0.#"}) ++ "M" else "\$" ++ (n as String {format: "#,##0"})
+fun money(n) = if (n >= 1000000000) "\u0024" ++ ((n / 1000000000) as String {format: "#,##0.#"}) ++ "B" else if (n >= 1000000) "\u0024" ++ ((n / 1000000) as String {format: "#,##0.#"}) ++ "M" else "\u0024" ++ (n as String {format: "#,##0"})
 // A not_available signal with its reason.
 fun notAvailable(name, reason, rule) = {signal: name, status: "not_available", strength: 0, evidence: cut(reason), source_url: null, as_of: null, rule: rule}
 // The searches (each {ok, reason?, results?}).
