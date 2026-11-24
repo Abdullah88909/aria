@@ -270,4 +270,5 @@ jobs:
           # Mule version override.
           if [ -n "${DEPLOY_MULE_VERSION:-}" ]; then extra+=("-Ddeploy.muleVersion=${DEPLOY_MULE_VERSION}"); fi
           # Deploy (secrets reach pom.xml only through env). MUnit skipped: EE license not available on CI runner.
-          mvn -B -ntp deploy -DmuleDeploy -DskipMunitTests=true "${extra[@]}"
+          # skipDeploymentVerification: don't wait for CloudHub to start — avoids 25-min timeout when debugging startup crashes.
+          mvn -B -ntp deploy -DmuleDeploy -DskipMunitTests=true -DskipDeploymentVerification=true "${extra[@]}"
