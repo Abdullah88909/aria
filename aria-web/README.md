@@ -71,7 +71,7 @@ Response `{ results: [{ domain, company, score, tier, top_signals: [{signal, str
 - Preselection: the most recently saved profile, using `updated_at` (else `saved_at`) from `GET /api/v1/icp/profiles`. Only if the API sends no timestamps does it fall back to the name remembered in localStorage (`aria:lastSavedProfile`) after a successful PUT.
 
 ## Look and feel
-- Dark and light themes (toggle in the header, follows the system until you pick; saved in localStorage as `aria:theme`; `?theme=light|dark` also works). Palettes are CSS variables in `app/globals.css`, so every Tailwind colour class works in both themes.
+- The workspace uses a sky-blue canvas, white reading surfaces and hot-pink actions across every screen.
 - Cmd/Ctrl+K opens a quick switcher. Motion is 150-250 ms CSS only and is switched off for prefers-reduced-motion.
 
 ## Company autocomplete

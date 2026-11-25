@@ -7,9 +7,9 @@ module.exports = {
   content: ["./app/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}", "./lib/**/*.{ts,tsx}"],
   theme: {
     extend: {
-      // "font-sans" uses Inter, loaded by next/font in app/layout.tsx.
+      // Use the native interface face on each platform, including San Francisco on Apple devices.
       fontFamily: {
-        sans: ["var(--font-inter)", "ui-sans-serif", "system-ui", "sans-serif"],
+        sans: ["-apple-system", "BlinkMacSystemFont", "Segoe UI", "system-ui", "sans-serif"],
         mono: ["ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
       },
       colors: {
@@ -26,12 +26,14 @@ module.exports = {
         "fade-in": { from: { opacity: "0" }, to: { opacity: "1" } },
         "scale-in": { from: { opacity: "0", transform: "scale(0.97)" }, to: { opacity: "1", transform: "none" } },
         shimmer: { from: { backgroundPosition: "200% 0" }, to: { backgroundPosition: "-200% 0" } },
+        "bar-grow": { from: { width: "0%" }, to: { width: "var(--bar-w)" } },
       },
       animation: {
-        "fade-up": "fade-up 220ms cubic-bezier(0.2, 0.7, 0.2, 1) both",
-        "fade-in": "fade-in 180ms ease-out both",
-        "scale-in": "scale-in 160ms cubic-bezier(0.2, 0.7, 0.2, 1) both",
+        "fade-up": "fade-up 200ms cubic-bezier(0.2, 0.7, 0.2, 1) both",
+        "fade-in": "fade-in 160ms ease-out both",
+        "scale-in": "scale-in 140ms cubic-bezier(0.2, 0.7, 0.2, 1) both",
         shimmer: "shimmer 1.6s linear infinite",
+        "bar-grow": "bar-grow 600ms cubic-bezier(0.2, 0.8, 0.2, 1) both",
       },
     },
   },

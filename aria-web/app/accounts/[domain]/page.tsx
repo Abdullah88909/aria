@@ -1,36 +1,43 @@
 "use client";
-// One account: score breakdown per criterion, missing data, warnings, and the six buying signals.
+// One account: score breakdown per criterion, missing data, warnings, and the available buying signals.
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { CircleCheck, CircleHelp, CircleMinus, ExternalLink, Eye, Info, MessageSquare, TriangleAlert } from "lucide-react";
-import { api } from "@/lib/client";
+import { ArrowLeft, ArrowRight, ChartNoAxesColumnIncreasing, ChevronDown, ExternalLink, Eye, Mail, MessageSquare, Radio, TriangleAlert } from "lucide-react";
+import { api, isSampleMode } from "@/lib/client";
 import { loadRun, saveRun } from "@/lib/run-store";
 import type { ApiError, ScoreResponse, ScoreResult, Signal, SignalsResponse, SignalsResult } from "@/lib/types";
-import { cn, fmtCount, fmtMoney, hostOf } from "@/lib/utils";
-import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Skeleton, buttonClass } from "@/components/ui";
+import { fmtCount, fmtMoney, hostOf } from "@/lib/utils";
+import { Skeleton } from "@/components/ui";
 import { ErrorState, LoadingState } from "@/components/states";
-import { StrengthDots, TierBadge, signalLabel } from "@/components/signals";
+import { ScoreFill } from "@/components/score-fill";
+import { showsSignal, signalLabel } from "@/components/signals";
 import { verdictFor } from "@/lib/verdict";
 import { NOT_WEIGHTED_LABEL } from "@/lib/icp";
-import { Breadcrumbs } from "@/components/shell";
 import { CompanyLogo } from "@/components/company-logo";
 import { EngagePanel } from "@/components/engage";
 
 type Meta = { icp_name: string | null; icp_version: string | null; profile: string; data_note: string | null; correlation_id?: string | null; sample: boolean };
+// Guard against API fields that arrive as objects instead of strings.
+function str(v: unknown): string { return typeof v === "string" ? v : v != null ? JSON.stringify(v) : ""; }
 
 export default function AccountDetailPage() {
   return (
     <Suspense fallback={null}>
-      <Detail />
+      <AccountRoute />
     </Suspense>
   );
 }
 
-function Detail() {
+function AccountRoute() {
   const { domain: raw } = useParams<{ domain: string }>();
   const domain = decodeURIComponent(raw);
-  const params = useSearchParams();
+  const requestedProfile = useSearchParams().get("profile") || "";
+  // Start a fresh brief when navigation changes the account or scoring profile.
+  return <Detail key={JSON.stringify([domain, requestedProfile])} domain={domain} requestedProfile={requestedProfile} />;
+}
+
+function Detail({ domain, requestedProfile }: { domain: string; requestedProfile: string }) {
   const [row, setRow] = useState<ScoreResult | null>(null);
   const [meta, setMeta] = useState<Meta | null>(null);
   const [sig, setSig] = useState<SignalsResult | null>(null);
@@ -38,6 +45,8 @@ function Detail() {
   const [scoreAt, setScoreAt] = useState<number | null>(null);
   const [sigAt, setSigAt] = useState<number | null>(null);
   const [scoreErr, setScoreErr] = useState<ApiError | null>(null);
+  const [gapsOnly, setGapsOnly] = useState(false);
+  const [selectedSignal, setSelectedSignal] = useState("");
   const [sigErr, setSigErr] = useState<ApiError | null>(null);
 
   async function fetchScore(profile: string) {
@@ -58,193 +67,166 @@ function Detail() {
     if (!r.ok) return setSigErr(r.error);
     const s = r.data.results[0] ?? null;
     setSig(s);
-    setSigNote(r.data.data_note ?? null);
+    const dn = r.data.data_note;
+    setSigNote(typeof dn === "string" ? dn : dn ? JSON.stringify(dn) : null);
     // Remember it in the last run, so the dashboard shows it too.
     const run = loadRun();
-    if (run && s && run.score.results.some((x) => x.domain === domain)) saveRun({ ...run, signals: { ...run.signals, [domain]: s }, signalsDataNote: r.data.data_note ?? run.signalsDataNote });
+    if (run && run.sample === r.sample && s && run.score.results.some((x) => x.domain === domain)) saveRun({ ...run, signals: { ...run.signals, [domain]: s }, signalsDataNote: r.data.data_note ?? run.signalsDataNote });
   }
 
-  // Use the dashboard's last run if it has this domain; otherwise call Mule for just this one.
+  // Reuse research only when the account, requested profile and demo mode match.
   useEffect(() => {
     const run = loadRun();
-    const fromRun = run?.score.results.find((r) => r.domain === domain);
+    const matchesProfile = !requestedProfile || requestedProfile === run?.profile || requestedProfile === run?.score.icp_profile;
+    const fromRun = run && matchesProfile && run.sample === isSampleMode() ? run.score.results.find((r) => r.domain === domain) : null;
     if (run && fromRun) {
       setRow(fromRun);
       setMeta({ icp_name: run.score.icp_name, icp_version: run.score.icp_version, profile: run.score.icp_profile ?? run.profile, data_note: run.score.data_note, correlation_id: run.score.correlation_id, sample: run.sample });
       if (run.signals[domain]) {
         setSig(run.signals[domain]);
-        setSigNote(run.signalsDataNote ?? null);
+        const sdn = run.signalsDataNote;
+        setSigNote(typeof sdn === "string" ? sdn : sdn ? JSON.stringify(sdn) : null);
       } else void fetchSignals();
     } else {
-      void fetchScore(params.get("profile") || "");
+      void fetchScore(requestedProfile);
       void fetchSignals();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [domain]);
+  }, [domain, requestedProfile]);
+
+  // Use the same displayed signals for the list and both totals, including cached runs.
+  const visibleSignals = (sig?.signals ?? []).filter(item => showsSignal(item.signal)).sort(signalOrder);
+  const activeSignal = visibleSignals.find(item => item.signal === selectedSignal) ?? visibleSignals[0];
+  const detectedCount = visibleSignals.filter(item => item.status === "detected").length;
+  const totalStrength = visibleSignals.reduce((total, item) => total + item.strength, 0);
 
   const askHref = `/chat?q=${encodeURIComponent(`Give me a short account brief for ${domain}: ICP fit, buying signals, and who I should contact first.`)}`;
 
+  // Restore links to individual sections after the account finishes loading.
+  useEffect(() => {
+    function openLinkedSection() {
+      const section = document.getElementById(window.location.hash.slice(1));
+      if (!(section instanceof HTMLDetailsElement)) return;
+      section.open = true;
+      section.scrollIntoView({ block: "start" });
+    }
+    openLinkedSection();
+    window.addEventListener("hashchange", openLinkedSection);
+    return () => window.removeEventListener("hashchange", openLinkedSection);
+  }, [row]);
+
+  const verdict = row ? verdictFor(row, sig) : null;
+  // For weak-fit accounts, explain the largest gap using the actual scoring criteria.
+  const fitGap = row?.breakdown.reduce<(typeof row.breakdown)[number] | undefined>((largest, criterion) =>
+    criterion.max - criterion.points > (largest ? largest.max - largest.points : 0) ? criterion : largest, undefined);
+  const fitReason = verdict?.fit === "weak" && fitGap
+    ? row?.missing_data.includes(fitGap.criterion)
+      ? `${fitGap.label} is unknown and carries ${fitGap.max} points in this profile.`
+      : `${fitGap.label} earned ${fitGap.points} of ${fitGap.max} possible points.`
+    : null;
+  const hasDraft = Boolean(row && !row.error);
+  const next = verdict?.tone === "positive" && hasDraft ? { id: "outreach", label: "Draft outreach" }
+    : verdict?.fit === "weak" || verdict?.fit === "unknown" ? { id: "fit-evidence", label: "Review customer fit" }
+    : { id: "timing-evidence", label: "Review buying signals" };
+  const displayName = meta?.sample ? row?.company?.replace(/ \(sample\)$/i, "") : row?.company;
+
   return (
-    <div className="space-y-6">
-      {/* Desktop shows these in the header bar; small screens get them here. */}
-      <Breadcrumbs className="md:hidden" />
-
-      {scoreAt ? (
-        <LoadingState steps={["Looking up the company in Clay…", "Scoring against the ICP…"]} startedAt={scoreAt} stepMs={9000} />
-      ) : scoreErr ? (
-        <ErrorState error={scoreErr} onRetry={() => fetchScore(params.get("profile") || "")} />
-      ) : row ? (
-        <Card className="p-5">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="flex min-w-0 items-start gap-4">
-            <CompanyLogo domain={domain} name={row.company} size={48} className="rounded-xl" />
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="truncate text-2xl font-semibold tracking-tight text-zinc-50">{row.company ?? domain}</h1>
-                {meta?.sample ? <Badge variant="warning">sample</Badge> : null}
-                {row.cached ? <Badge variant="outline">cached</Badge> : null}
-              </div>
-              <a href={`https://${domain}`} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 font-mono text-xs text-zinc-400 hover:text-zinc-200">
-                {domain}
-                <ExternalLink className="h-3 w-3" />
-              </a>
-              <p className="mt-3 text-xs text-zinc-500">
-                ICP <span className="text-zinc-300">{meta?.icp_name ?? "?"}</span>
-                {meta?.icp_version ? ` v${meta.icp_version}` : ""} · profile <span className="font-mono text-zinc-300">{meta?.profile}</span>
-              </p>
-              {/* Combined takeaway from fit and timing, shown once signals have loaded (or failed). */}
-              <div className="mt-4">
-                {sigAt && !sig ? (
-                  <Skeleton className="h-8 w-64" />
-                ) : (
-                  <HeroVerdict row={row} sig={sig} />
-                )}
-              </div>
-            </div>
-            </div>
-            <div className="flex items-center gap-4">
-              <div className="text-right">
-                <p className="font-mono text-4xl font-semibold tabular-nums text-zinc-50">{row.score ?? "—"}<span className="text-base text-zinc-500">/100</span></p>
-                <p className="text-[11px] text-zinc-500">fit score</p>
-              </div>
-              <TierBadge tier={row.tier} size="lg" />
-            </div>
+    <article className="briefing">
+      <header className="brief-cover">
+        <div className="brief-wrap account-mast">
+          <div className="brief-topline">
+            <Link href="/accounts" className="brief-back"><ArrowLeft size={15} /> Account research</Link>
+            {row && <WatchButton domain={domain} profile={meta?.profile || null} />}
           </div>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <Link href={askHref} className={buttonClass("secondary", "sm")}>
-              <MessageSquare className="h-3.5 w-3.5" />
-              Ask ARIA about this account
-            </Link>
-            <WatchButton domain={domain} profile={meta?.profile || null} />
+          <div className="brief-identity">
+            <div>
+              <div className="brief-domain"><CompanyLogo domain={domain} name={row?.company} size={26} /><a href={`https://${domain}`} target="_blank" rel="noreferrer">{domain} <ExternalLink size={11} /></a>{meta?.sample && <span>Sample</span>}{row?.cached && <span>Cached</span>}</div>
+              <h1>{displayName || domain}</h1>
+            </div>
+            {row && <div className="brief-score"><span>Fit score</span><strong>{row.score ?? "—"}<small> / 100</small></strong>{row.tier && <span>Tier {row.tier}</span>}</div>}
           </div>
-        </Card>
-      ) : null}
+          {verdict && <div className="brief-decision">
+            <div><span className="brief-caption">Recommendation</span><h2>{sigAt && !sig ? "Checking buying signals…" : verdict.label}</h2>{fitReason && <p className="brief-reason">{fitReason}</p>}</div>
+            <div className="brief-actions">
+              <a className="brief-button lime" href={`#${next.id}`} onClick={() => { const target = document.getElementById(next.id); if (target instanceof HTMLDetailsElement) target.open = true; }}>{next.label}<ArrowRight size={15} /></a>
+              <Link href={askHref} className="brief-ask"><MessageSquare size={15} /> Ask ARIA</Link>
+            </div>
+          </div>}
+        </div>
+      </header>
+      <div className="brief-wrap brief-body brief-evidence">
+        {scoreAt && <LoadingState steps={["Looking up the company…", "Scoring customer fit…"]} startedAt={scoreAt} stepMs={9000} />}
+        {scoreErr && <ErrorState error={scoreErr} onRetry={() => fetchScore(requestedProfile)} />}
+        {row?.match_warning && <Callout title="Clay matched a different company">{row.match_warning}</Callout>}
+        {row?.error && !row.match_warning && <Callout title={row.error.code === "CLAY_NOT_FOUND" ? "Clay has no company for this domain" : `Couldn’t score this account (${str(row.error.code)})`}>{str(row.error.reason) || "The company data could not be verified."}</Callout>}
+        {/* The overview shows the conclusion. Each disclosure keeps its evidence and provenance together. */}
+        <BriefSection id="fit-evidence" icon={ChartNoAxesColumnIncreasing} title="Customer fit" summary={row?.breakdown.length ? `${row.breakdown.length} scoring criteria` : "Score breakdown"}>
+          {scoreAt && <Skeleton className="h-20" />}
+          {row && row.breakdown.length > 0 && <div className="evidence-toolbar">
+            <div className="paper-switch" role="group" aria-label="Scoring criteria">
+              <button type="button" aria-pressed={!gapsOnly} onClick={() => setGapsOnly(false)}>All criteria</button>
+              <button type="button" aria-pressed={gapsOnly} onClick={() => setGapsOnly(true)}>Fit gaps</button>
+            </div>
+            {meta && <span>{meta.icp_name ?? "Customer profile"}</span>}
+          </div>}
+          {gapsOnly && row?.breakdown.length && !row.breakdown.some(c => c.points < c.max) ? <p className="brief-context">All weighted criteria earned full points.</p> : null}
+          {row && !row.breakdown.length && <p className="brief-context">No scoring breakdown is available.</p>}
+          {row?.breakdown.filter(criterion => !gapsOnly || criterion.points < criterion.max).map(criterion => {
+            const pct = criterion.max > 0 ? 100 * criterion.points / criterion.max : 0;
+            return (
+              <details className="fit-criterion" key={criterion.criterion}>
+                <summary>
+                  <span>{criterion.label}</span>
+                  {criterion.max > 0 && <span className="fit-meter"><ScoreFill percent={row.missing_data.includes(criterion.criterion) ? 0 : pct} /></span>}
+                  <small>{criterion.max > 0 ? `${criterion.points} / ${criterion.max}` : NOT_WEIGHTED_LABEL}</small><ChevronDown size={14} />
+                </summary>
+                <p>{meta?.sample ? "Sample value" : "Clay"} · {formatValue(criterion.criterion, criterion.value)}. {str(criterion.reason)}</p>
+              </details>
+            );
+          })}
+          {row && <details className="studio-note"><summary>{typeof row.data_coverage === "number" ? `Data coverage · ${row.data_coverage}%` : "Data coverage and sources"}</summary>
+            {row.missing_data.length > 0 && <p>Missing fields earn zero points. Unavailable fields include {row.missing_data.map(key => key.replace(/_/g, " ")).join(", ")}.</p>}
+            {meta?.icp_version && <p>Profile version {meta.icp_version}</p>}
+            {meta?.data_note && <p>{typeof meta.data_note === "string" ? meta.data_note : JSON.stringify(meta.data_note)}</p>}
+          </details>}
+        </BriefSection>
 
-      {row?.match_warning ? <Callout title="Clay matched a different company">{row.match_warning}</Callout> : null}
-      {row?.error && !row.match_warning ? (
-        <Callout title={row.error.code === "CLAY_NOT_FOUND" ? "Clay has no company for this domain" : `Couldn't score: ${row.error.code}`}>
-          {row.error.reason ? `Reason: ${row.error.reason}. ` : ""}No score is shown rather than a guess.
-        </Callout>
-      ) : null}
+        <BriefSection id="timing-evidence" icon={Radio} title="Buying signals" summary={sigErr || sig?.error ? "Check unavailable" : sigAt ? "Checking…" : visibleSignals.length ? `${detectedCount} of ${visibleSignals.length} detected` : "Signal evidence"}>
+          {sigAt && <LoadingState steps={["Searching for news, funding and hiring…", "Checking the evidence…"]} startedAt={sigAt} stepMs={10000} />}
+          {sigErr && <ErrorState error={sigErr} onRetry={fetchSignals} />}
+          {sig && <>
+            {sig.error && <Callout title="Signal check unavailable">{str(sig.error.reason ?? sig.error.code)}</Callout>}
 
-      <div className="grid gap-6 lg:grid-cols-5">
-        <Card className="lg:col-span-3">
-          <CardHeader>
-            <CardTitle>Fit: ICP score</CardTitle>
-            <CardDescription>How well they match your ideal customer profile. Points earned per criterion, out of that criterion&rsquo;s weight, by fixed rules (no AI).</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-5">
-            {scoreAt ? <Skeleton className="h-40" /> : null}
-            {row && !row.breakdown.length ? <p className="text-sm text-zinc-500">No breakdown: this account wasn&rsquo;t scored.</p> : null}
-            {row?.breakdown.map((b) => {
-              const pct = b.max > 0 ? (b.points / b.max) * 100 : 0;
-              const missing = row.missing_data.includes(b.criterion);
-              return (
-                <div key={b.criterion}>
-                  <div className="flex items-baseline justify-between gap-3 text-sm">
-                    <span className="text-zinc-200">{b.label}</span>
-                    <span className="font-mono text-xs tabular-nums text-zinc-300">
-                      {b.max === 0 ? NOT_WEIGHTED_LABEL : `${b.points}/${b.max}`}
-                    </span>
-                  </div>
-                  <div className="mt-1.5 h-2 rounded-full bg-zinc-800">
-                    <div className={cn("h-2 rounded-full", missing ? "bg-zinc-600" : pct >= 99 ? "bg-emerald-400" : pct > 0 ? "bg-indigo-400" : "bg-zinc-600")} style={{ width: `${Math.max(missing ? 0 : 2, pct)}%` }} />
-                  </div>
-                  <p className="mt-1.5 text-xs text-zinc-400">
-                    <span className="text-zinc-500">Clay value:</span> <span className="font-mono text-zinc-300">{formatValue(b.criterion, b.value)}</span>
-                    <span className="mx-1.5 text-zinc-700">·</span>
-                    {b.reason}
-                  </p>
-                </div>
-              );
-            })}
-            {typeof row?.data_coverage === "number" ? (
-              <div className="rounded-lg border border-zinc-800 bg-zinc-950/50 p-3">
-                <p className="text-xs font-medium text-zinc-300">Data coverage{meta?.sample ? " (sample)" : ""}</p>
-                <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
-                  {row.data_coverage}% of the weighted criteria had real company data. A low number means this score is a floor, not a verdict.
-                  {row.missing_data.includes("tech_stack") && sig?.signals.some((s) => s.signal === "website_traffic" && s.status === "not_available")
-                    ? " Clay has no tech stack or website traffic data for this company, so those were not guessed."
-                    : row.missing_data.includes("tech_stack")
-                      ? " Clay has no tech stack data for this company, so it was not guessed."
-                      : sig?.signals.some((s) => s.signal === "website_traffic" && s.status === "not_available")
-                        ? " Website traffic data is not available, so it was not guessed."
-                        : ""}
-                </p>
+            {!visibleSignals.length && !sig.error && <p className="brief-context">No signal evidence is available for this account.</p>}
+            {sig.clay_error && <p className="brief-context">Company lookup failed ({str(sig.clay_error.code)}). Signals use web search only.</p>}
+            {sig.match_warning && <Callout title="Company match needs review">{sig.match_warning}</Callout>}
+            {activeSignal && <>
+              <div className="signal-picker" role="group" aria-label="Choose a buying signal">
+                {visibleSignals.map(signal => <button key={signal.signal} type="button" aria-pressed={activeSignal.signal === signal.signal} aria-controls="signal-evidence" onClick={() => setSelectedSignal(signal.signal)}>{signalLabel(signal.signal)}</button>)}
               </div>
-            ) : row?.missing_data.includes("tech_stack") || sig?.signals.some((s) => s.signal === "website_traffic" && s.status === "not_available") ? (
-              <p className="text-xs leading-relaxed text-zinc-400">
-                Data coverage: Clay has no tech stack or website traffic data for this company, so those were not guessed.
-              </p>
-            ) : null}
-            {row?.missing_data.length ? (
-              <div className="rounded-lg border border-zinc-800 bg-zinc-950/50 p-3">
-                <p className="text-xs font-medium text-zinc-300">Missing data</p>
-                <div className="mt-1.5 flex flex-wrap gap-1">
-                  {row.missing_data.map((m) => <Badge key={m} variant="outline">{m}</Badge>)}
-                </div>
-                <p className="mt-2 text-[11px] text-zinc-500">Missing data scores 0 and is listed here. It is never guessed.</p>
-              </div>
-            ) : null}
-            {meta?.data_note ? (
-              <p className="flex gap-2 text-[11px] text-zinc-500">
-                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                {meta.data_note}
-              </p>
-            ) : null}
-          </CardContent>
-        </Card>
+              <SignalItem key={activeSignal.signal} s={activeSignal} />
+            </>}
+            {sig.ai_reader && <AiReaderNote r={sig.ai_reader} />}
+            {(sigNote || visibleSignals.length > 0) && <details className="studio-note"><summary>Signal coverage and sources</summary>
+              {visibleSignals.length > 0 && <p>Combined strength · {totalStrength} / {visibleSignals.length * 3}</p>}
+              {sigNote && <p>{sigNote}</p>}
+            </details>}
+          </>}
+        </BriefSection>
 
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle>Timing: buying signals</CardTitle>
-            <CardDescription>Whether recent events suggest they&rsquo;re ready to buy now. Fixed keyword and date rules, plus an AI reader whose findings only count when Mule finds its exact quote in the source.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {sigAt ? <LoadingState steps={["Searching the web for news, funding and hiring…", "Applying the signal rules…"]} startedAt={sigAt} stepMs={10000} className="border-0 bg-transparent p-0 shadow-none" /> : null}
-            {sigErr ? <ErrorState error={sigErr} onRetry={fetchSignals} /> : null}
-            {sig ? (
-              <>
-                <div className="grid grid-cols-2 gap-2">
-                  <Stat label="Detected" value={`${sig.summary.detected_count}/6`} />
-                  <Stat label="Total strength" value={`${sig.summary.total_strength}/18`} />
-                </div>
-                {sig.clay_error ? <p className="text-[11px] text-amber-300">Clay lookup problem ({sig.clay_error.code}); signals used web search only.</p> : null}
-                {sig.match_warning ? <p className="text-[11px] text-amber-300">{sig.match_warning}</p> : null}
-                <ol className="relative space-y-4 border-l border-zinc-800 pl-5">
-                  {[...sig.signals].sort(signalOrder).map((s, i) => <SignalItem key={s.signal} s={s} delay={i * 50} />)}
-                </ol>
-                {sig.ai_reader ? <AiReaderNote r={sig.ai_reader} /> : null}
-                {sigNote ? <p className="text-[11px] text-zinc-500">{sigNote}</p> : null}
-              </>
-            ) : null}
-          </CardContent>
-        </Card>
+        {hasDraft && <BriefSection id="outreach" icon={Mail} title="Outreach" summary="Draft an email"><EngagePanel domain={domain} profile={meta?.profile || null} /></BriefSection>}
       </div>
-      {/* Engage: grounded email -> guardrail -> human approval -> Salesforce. Only for companies ARIA could verify. */}
-      {row && !row.error ? <EngagePanel domain={domain} profile={meta?.profile || null} /> : null}
+    </article>
+  );
+}
 
-    </div>
+// Native disclosures preserve keyboard navigation and keep draft edits when closed.
+function BriefSection({ id, icon: Icon, title, summary, children }: { id: string; icon: typeof Mail; title: string; summary: string; children: React.ReactNode }) {
+  return (
+    <details id={id} className="brief-fold">
+      <summary><span className="brief-fold-icon"><Icon size={19} strokeWidth={1.6} /></span><h2>{title}</h2><small>{summary}</small><ChevronDown className="fold-chevron" size={18} /></summary>
+      <div className="brief-fold-body">{children}</div>
+    </details>
   );
 }
 
@@ -258,31 +240,18 @@ function WatchButton({ domain, profile }: { domain: string; profile: string | nu
   }
   if (state === "watching") {
     return (
-      <Link href="/today" className={buttonClass("outline", "sm")}>
-        <Eye className="h-3.5 w-3.5 text-emerald-300" />
-        Watching · see Today
+      <Link href="/today" className="brief-follow">
+        <Eye className="h-3.5 w-3.5 " />
+        Watching · view watchlist
       </Link>
     );
   }
   return (
-    <Button variant="outline" size="sm" onClick={watch} disabled={state === "saving"}>
+    <button type="button" className="brief-follow" onClick={watch} disabled={state === "saving"}>
       <Eye className="h-3.5 w-3.5" />
       {state === "saving" ? "Adding…" : state === "error" ? "Couldn't add, retry" : "Watch this account"}
-    </Button>
+    </button>
   );
-}
-
-// Big takeaway at the top of the account page: the verdict, in the tone of its meaning.
-const HERO_TONE: Record<string, string> = {
-  positive: "text-emerald-300",
-  wait: "text-indigo-300",
-  mixed: "text-amber-300",
-  unknown: "text-zinc-200",
-  muted: "text-zinc-400",
-};
-function HeroVerdict({ row, sig }: { row: ScoreResult; sig: SignalsResult | null }) {
-  const v = verdictFor(row, sig);
-  return <p className={cn("text-xl font-semibold tracking-tight", HERO_TONE[v.tone] ?? "text-zinc-200")}>{v.label}</p>;
 }
 
 // Detected first (strongest first), then not detected, then unknown.
@@ -291,38 +260,20 @@ function signalOrder(a: Signal, b: Signal) {
   return RANK[a.status] - RANK[b.status] || b.strength - a.strength;
 }
 
-function SignalItem({ s, delay = 0 }: { s: Signal; delay?: number }) {
-  const Icon = s.status === "detected" ? CircleCheck : s.status === "not_detected" ? CircleMinus : CircleHelp;
-  const tone = s.status === "detected" ? "text-emerald-400" : s.status === "not_detected" ? "text-zinc-500" : "text-amber-300";
+function SignalItem({ s }: { s: Signal }) {
+  const status = s.status === "detected" ? ["Detected", "Weak signal", "Moderate signal", "Strong signal"][s.strength] ?? "Detected" : s.status === "not_available" ? "No data" : "Not detected";
   return (
-    <li className="relative animate-fade-up" style={{ animationDelay: `${delay}ms` }}>
-      <span className="absolute -left-[27px] top-0.5 rounded-full bg-zinc-950 p-0.5">
-        <Icon className={cn("h-4 w-4", tone)} />
-      </span>
-      <div className="flex flex-wrap items-center gap-2">
-        <span className={cn("text-sm font-medium", s.status === "detected" ? "text-zinc-100" : "text-zinc-400")}>{signalLabel(s.signal)}</span>
-        {s.status === "detected" ? <StrengthDots value={s.strength} /> : null}
-        {s.status === "not_available" ? <Badge variant="outline">no data</Badge> : null}
-        {s.status === "not_detected" ? <Badge variant="outline">not detected</Badge> : null}
-        {s.method === "ai_verified" ? <Badge variant="accent">AI read · quote verified</Badge> : null}
-        {s.as_of ? <span className="ml-auto font-mono text-[11px] text-zinc-500">{s.as_of}</span> : null}
+    <section className="signal-card" id="signal-evidence" aria-label={signalLabel(s.signal)} aria-live="polite">
+      <div className="signal-card-top"><strong>{status}</strong>
+        {s.status === "detected" && <span className="signal-strength" aria-label={`Strength ${s.strength} of 3`}>{[1,2,3].map(n => <i data-lit={n <= s.strength} key={n} />)}</span>}
+        {s.as_of && <time dateTime={s.as_of}>{s.as_of}</time>}
       </div>
-      {s.method === "ai_verified" && s.quote ? (
-        <blockquote className="mt-1 border-l-2 border-indigo-500/40 pl-2 text-xs italic leading-relaxed text-zinc-300">&ldquo;{s.quote}&rdquo;</blockquote>
-      ) : (
-        <p className="mt-1 text-xs leading-relaxed text-zinc-400">{s.evidence}</p>
-      )}
-      {s.source_url ? (
-        <a href={s.source_url} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-[11px] text-indigo-300 hover:text-indigo-200">
-          {hostOf(s.source_url)}
-          <ExternalLink className="h-3 w-3" />
-        </a>
-      ) : null}
-      <details className="mt-1">
-        <summary className="cursor-pointer text-[11px] text-zinc-600 hover:text-zinc-400">How this was decided</summary>
-        <p className="mt-1 text-[11px] leading-relaxed text-zinc-500">{s.rule}</p>
-      </details>
-    </li>
+      {s.method === "ai_verified" && s.quote ? <blockquote>“{s.quote}” <small>Verified quote</small></blockquote> : <p>{s.evidence}</p>}
+      <div className="signal-sources">
+        {s.source_url && <a className="brief-source" href={s.source_url} target="_blank" rel="noreferrer">{hostOf(s.source_url)} <ExternalLink size={12} /></a>}
+        <details><summary>Scoring rule</summary><p>{s.rule}</p></details>
+      </div>
+    </section>
   );
 }
 
@@ -340,19 +291,10 @@ function AiReaderNote({ r }: { r: NonNullable<SignalsResult["ai_reader"]> }) {
       <summary className="cursor-pointer">{text}</summary>
       {r.rejected.length ? (
         <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-zinc-500">
-          {r.rejected.map((x, i) => <li key={i}>{x.result ?? "?"} ({x.type ?? "?"}): {x.reason}</li>)}
+          {r.rejected.map((x, i) => <li key={i}>{str(x.result) || "?"} ({str(x.type) || "?"}): {str(x.reason)}</li>)}
         </ul>
       ) : null}
     </details>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-lg border border-zinc-800 bg-zinc-950/50 px-3 py-2">
-      <p className="font-mono text-lg tabular-nums text-zinc-100">{value}</p>
-      <p className="text-[11px] text-zinc-500">{label}</p>
-    </div>
   );
 }
 

@@ -2,11 +2,11 @@
 // Engage (0.8.0): draft a grounded email for one account, show the guardrail's checks and citations,
 // let a person edit it, then "Approve & log to Salesforce". The AI writes; Mule's DataWeave guardrail decides; a human approves.
 import { useEffect, useState } from "react";
-import { Check, CircleCheck, CircleX, Cloud, Copy, ExternalLink, Mail, RefreshCw, ShieldCheck, Sparkles, UserRound } from "lucide-react";
+import { Check, CircleCheck, CircleX, Cloud, Copy, ExternalLink, RefreshCw, ShieldCheck, Sparkles, UserRound } from "lucide-react";
 import { api } from "@/lib/client";
 import type { ApiError, CrmStatus, CrmSyncResponse, EvidenceItem, OutreachResponse } from "@/lib/types";
 import { cn, hostOf } from "@/lib/utils";
-import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Label, Textarea } from "@/components/ui";
+import { Badge, Button, Input, Label, Textarea } from "@/components/ui";
 import { ErrorState, LoadingState } from "@/components/states";
 
 // Remember "what you sell" in this browser only (a convenience, not data).
@@ -42,6 +42,7 @@ const KIND_LABEL: Record<EvidenceItem["kind"], string> = { signal: "signal", fac
 
 export function EngagePanel({ domain, profile }: { domain: string; profile?: string | null }) {
   const [persona, setPersona] = useState("");
+  const [customRole, setCustomRole] = useState(false);
   const [seller, setSeller] = useState("");
   const [tone, setTone] = useState<"concise" | "warm" | "direct">("concise");
   const [startedAt, setStartedAt] = useState<number | null>(null);
@@ -49,6 +50,9 @@ export function EngagePanel({ domain, profile }: { domain: string; profile?: str
   const [res, setRes] = useState<OutreachResponse | null>(null);
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [draftRole, setDraftRole] = useState("");
+  const [sampleReceipt, setSampleReceipt] = useState(false);
   const [copied, setCopied] = useState(false);
   const [crm, setCrm] = useState<CrmStatus | null>(null);
   const [syncAt, setSyncAt] = useState<number | null>(null);
@@ -62,11 +66,14 @@ export function EngagePanel({ domain, profile }: { domain: string; profile?: str
   }, []);
 
   async function draft() {
+    if (startedAt || syncAt) return; // Finish the current request before starting another.
     setErr(null);
     setRes(null);
     setSynced(null);
     setSyncErr(null);
     setStartedAt(Date.now());
+    setDraftRole(persona.trim());
+    setSettingsOpen(false);
     writeSeller(seller);
     const r = await api<OutreachResponse>("/api/outreach/draft", {
       method: "POST",
@@ -86,10 +93,12 @@ export function EngagePanel({ domain, profile }: { domain: string; profile?: str
 
   async function approveAndSync() {
     setSyncErr(null);
+    setSettingsOpen(false);
     setSyncAt(Date.now());
     const r = await api<CrmSyncResponse>("/api/crm/sync", { method: "POST", body: { domain, profile: profile ?? undefined, outreach: { subject, body } } });
     setSyncAt(null);
     if (!r.ok) return setSyncErr(r.error);
+    setSampleReceipt(r.sample);
     setSynced(r.data);
   }
 
@@ -108,61 +117,43 @@ export function EngagePanel({ domain, profile }: { domain: string; profile?: str
   const evidenceById = new Map((res?.evidence ?? []).map((e) => [e.id, e]));
 
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex items-center gap-2">
-          <Mail className="h-4 w-4 text-indigo-300" />
-          <CardTitle>Engage: grounded outreach</CardTitle>
-          <Badge variant="accent">AI writes · Mule checks · you approve</Badge>
+    <div className="brief-composer">
+      <div className="space-y-5">
+        {res && <div className="draft-toolbar"><h3>{synced ? "Saved draft" : res.ok ? "Review email" : "Review draft settings"}</h3><button type="button" disabled={Boolean(syncAt)} className="draft-settings" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(!settingsOpen)}>{settingsOpen ? "Close settings" : "Draft settings"}</button></div>}
+        {!startedAt && (!res || settingsOpen) && <div className="draft-form">
+        <div className="compose-field">
+          <Label htmlFor="seller">What you sell</Label>
+          <Textarea id="seller" rows={2} placeholder="Describe what you offer and who it helps." value={seller} maxLength={800} onChange={event => setSeller(event.target.value)} aria-describedby={!sellerOk ? "seller-hint" : undefined} />
+          {!sellerOk && <small id="seller-hint">Use at least 20 characters.</small>}
         </div>
-        <CardDescription>
-          Mule hands the AI numbered evidence (signals, company facts, your ICP&rsquo;s pain points). The AI writes the email and must cite evidence for every claim. A
-          DataWeave guardrail rejects uncited claims and invented numbers before you ever see it. Nothing is sent.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-5">
-        <div className="space-y-1.5">
-          <Label htmlFor="seller">What you sell (taken from your Setup description; edit freely)</Label>
-          <Textarea id="seller" rows={2} placeholder="e.g. We help mid-market SaaS teams cut onboarding time in half." value={seller} maxLength={800} onChange={(e) => setSeller(e.target.value)} />
-          {!sellerOk ? <p className="text-[11px] text-amber-300">Needed: without it the email can&rsquo;t say why you&rsquo;re writing.</p> : null}
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="persona">Who is this email to? (their role)</Label>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {ROLES.map((r) => (
-              <button
-                key={r}
-                type="button"
-                onClick={() => setPersona(r)}
-                className={cn("rounded-md px-2.5 py-1 text-xs ring-1 ring-inset transition-colors", persona === r ? "bg-indigo-500/15 text-indigo-200 ring-indigo-500/40" : "text-zinc-400 ring-zinc-700 hover:text-zinc-200")}
-              >
-                {r}
-              </button>
-            ))}
-            <Input id="persona" className="h-8 w-56 text-xs" placeholder="or type a role" value={persona} maxLength={80} onChange={(e) => setPersona(e.target.value)} />
+        <div className="compose-options">
+          <div className="compose-field">
+            <Label htmlFor="buyer-role">Recipient role</Label>
+            <select id="buyer-role" value={customRole ? "custom" : persona} onChange={event => {
+              const custom = event.target.value === "custom";
+              setCustomRole(custom);
+              setPersona(custom ? "" : event.target.value);
+            }}>
+              <option value="">Choose a role</option>
+              {ROLES.map(role => <option key={role}>{role}</option>)}
+              <option value="custom">Other role…</option>
+            </select>
+            {customRole && <Input aria-label="Custom recipient role" placeholder="Enter a role" value={persona} maxLength={80} onChange={event => setPersona(event.target.value)} />}
           </div>
-          {!persona.trim() ? <p className="text-[11px] text-amber-300">Pick who you&rsquo;re writing to, so the email speaks to what they own.</p> : null}
+          <fieldset className="compose-field">
+            <legend>Tone</legend>
+            <div className="compose-tones">
+              {(["concise", "warm", "direct"] as const).map(option => <button key={option} type="button" aria-pressed={tone === option} onClick={() => setTone(option)}>{option}</button>)}
+            </div>
+          </fieldset>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {(["concise", "warm", "direct"] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setTone(t)}
-              className={cn("rounded-md px-2.5 py-1 text-xs capitalize ring-1 ring-inset transition-colors", tone === t ? "bg-indigo-500/15 text-indigo-200 ring-indigo-500/40" : "text-zinc-400 ring-zinc-700 hover:text-zinc-200")}
-            >
-              {t}
-            </button>
-          ))}
-          <Button className="ml-auto" onClick={draft} disabled={Boolean(startedAt) || !sellerOk || !persona.trim()}>
-            <Sparkles className="h-4 w-4" />
-            {res ? "Draft again" : "Draft email"}
-          </Button>
-        </div>
-
+        <button className="brief-button ink" type="button" onClick={draft} disabled={Boolean(startedAt || syncAt) || !sellerOk || !persona.trim()}>
+          <Sparkles size={16} />{startedAt ? "Drafting…" : res ? "Draft again" : "Draft email"}
+        </button>
+        </div>}
         {startedAt ? (
           <LoadingState
-            steps={["Building the account brief (fit + timing)…", "Collecting numbered evidence…", "AI is drafting…", "Guardrail is checking every claim…"]}
+            steps={["Preparing your email draft…"]}
             startedAt={startedAt}
             stepMs={7000}
           />
@@ -172,14 +163,14 @@ export function EngagePanel({ domain, profile }: { domain: string; profile?: str
         {res ? (
           <div className="space-y-5 animate-fade-up">
             {/* The guardrail's verdict, check by check. */}
-            <div className={cn("rounded-xl p-4 ring-1 ring-inset", res.ok ? "bg-emerald-500/[0.04] ring-emerald-500/25" : "bg-amber-500/[0.05] ring-amber-500/30")}>
-              <div className="flex flex-wrap items-center gap-2">
+            <details className="draft-checks" open={!res.ok}>
+              <summary>
                 <ShieldCheck className={cn("h-4 w-4", res.ok ? "text-emerald-300" : "text-amber-300")} />
-                <p className="text-sm font-medium text-zinc-100">{res.ok ? "Passed the DataWeave guardrail" : "No draft passed the guardrail"}</p>
+                <span className="text-sm font-medium text-zinc-100">{res.ok ? "Original draft passed evidence checks" : "Draft failed evidence checks"}</span>
                 <span className="text-[11px] text-zinc-500">
-                  {res.guardrail.attempts > 1 ? `after ${res.guardrail.attempts} tries (the AI was told what to fix)` : "first try"}
+                  {res.guardrail.attempts > 1 ? `after ${res.guardrail.attempts} tries` : ""}
                 </span>
-              </div>
+              </summary>
               <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5">
                 {CHECKS.map((c) => {
                   const pass = res.guardrail.checks?.[c.key];
@@ -197,47 +188,45 @@ export function EngagePanel({ domain, profile }: { domain: string; profile?: str
                 </ul>
               ) : null}
               {!res.ok ? (
-                <p className="mt-3 text-xs text-zinc-400">ARIA shows nothing rather than an email it can&rsquo;t back up. Try again, or add what you sell so the AI has more to work with.</p>
+                <p className="mt-3 text-xs text-zinc-400">Update your offer or try drafting again.</p>
               ) : null}
-            </div>
+            </details>
 
             {res.ok && res.draft ? (
-              <div className="grid gap-5 lg:grid-cols-5">
+              <div className="draft-review">
                 {/* The editable draft. */}
-                <div className="space-y-3 lg:col-span-3">
+                <div className="mail-sheet">
                   <p className="text-xs text-zinc-400">
-                    To: <span className="text-zinc-100">{persona || "the chosen role"}</span> at <span className="text-zinc-100">{res.company ?? domain}</span>
+                    To: <span className="text-zinc-100">{draftRole || "the chosen role"}</span> at <span className="text-zinc-100">{res.company ?? domain}</span>
                   </p>
                   <div className="space-y-1.5">
                     <Label htmlFor="subject">Subject</Label>
-                    <Input id="subject" value={subject} onChange={(e) => setSubject(e.target.value)} />
+                    <Input id="subject" readOnly={Boolean(syncAt || synced)} value={subject} onChange={(e) => setSubject(e.target.value)} />
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="body">Email (edit freely; {"{{first_name}}"} and {"{{sender_name}}"} are filled in by your email tool)</Label>
-                    <Textarea id="body" rows={12} value={body} onChange={(e) => setBody(e.target.value)} />
+                    <Label htmlFor="body">Email body</Label>
+                    <Textarea id="body" readOnly={Boolean(syncAt || synced)} rows={10} value={body} onChange={(e) => setBody(e.target.value)} />
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <Button variant="secondary" size="sm" onClick={copy}>
                       {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                       {copied ? "Copied" : "Copy email"}
                     </Button>
-                    <Button size="sm" onClick={approveAndSync} disabled={Boolean(syncAt) || !subject.trim() || !body.trim() || Boolean(synced)}>
+                    {!synced && <Button size="sm" onClick={approveAndSync} disabled={Boolean(syncAt) || !subject.trim() || !body.trim() || Boolean(synced)}>
                       <Cloud className="h-3.5 w-3.5" />
-                      {synced ? "Logged to Salesforce" : syncAt ? "Logging…" : "Approve & log to Salesforce"}
-                    </Button>
+                      {syncAt ? "Logging…" : "Approve & log to Salesforce"}
+                    </Button>}
                     {crm && !crm.connected ? (
                       <span className="self-center text-[11px] text-zinc-500">{crm.configured ? "Salesforce login is failing." : "Salesforce isn't connected yet."}</span>
-                    ) : crm?.org_name ? (
-                      <span className="self-center text-[11px] text-zinc-500">Org: {crm.org_name}</span>
+                    ) : !synced && crm?.org_name ? (
+                      <span className="self-center text-[11px] text-zinc-500">{crm.org_name}</span>
                     ) : null}
                   </div>
                   {syncErr ? <ErrorState error={syncErr} onRetry={approveAndSync} /> : null}
                   {synced ? (
-                    <div className="rounded-xl bg-emerald-500/[0.05] p-4 text-sm ring-1 ring-inset ring-emerald-500/25">
-                      <p className="font-medium text-emerald-100">
-                        {synced.account.action === "create" ? "New Account created" : "Existing Account updated"} with Rating <b>{synced.account.rating}</b>, plus a
-                        follow-up Task holding this email and the evidence.
-                      </p>
+                    <div className="crm-receipt" role="status">
+                      <strong><CircleCheck size={17} />{sampleReceipt ? "Logged in the demo" : "Logged to Salesforce"}</strong>
+                      <p>Account {synced.account.action === "create" ? "created" : "updated"} · {synced.account.rating} rating · Follow-up task saved</p>
                       <div className="mt-2 flex flex-wrap gap-3 text-xs">
                         <a href={synced.account.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-indigo-300 hover:text-indigo-200">
                           Open Account <ExternalLink className="h-3 w-3" />
@@ -254,7 +243,8 @@ export function EngagePanel({ domain, profile }: { domain: string; profile?: str
                 </div>
 
                 {/* Why each claim is allowed: the evidence behind it. */}
-                <div className="space-y-4 lg:col-span-2">
+                <details className="draft-citations lg:col-span-2">
+                  <summary>Evidence and suggested contacts</summary>
                   <div>
                     <p className="text-xs font-medium text-zinc-300">Citations</p>
                     <ul className="mt-2 space-y-2.5">
@@ -281,7 +271,7 @@ export function EngagePanel({ domain, profile }: { domain: string; profile?: str
                   </div>
                   {res.roles_to_target.length ? (
                     <div>
-                      <p className="text-xs font-medium text-zinc-300">Who to contact (AI suggestion from your ICP&rsquo;s pain points)</p>
+                      <p className="text-xs font-medium text-zinc-300">Suggested roles</p>
                       <ul className="mt-2 space-y-2">
                         {res.roles_to_target.map((r) => (
                           <li key={r.role} className="flex gap-2 text-xs">
@@ -294,16 +284,14 @@ export function EngagePanel({ domain, profile }: { domain: string; profile?: str
                           </li>
                         ))}
                       </ul>
-                      <p className="mt-2 text-[11px] text-zinc-600">Roles only. ARIA never guesses names or email addresses.</p>
+                      <p className="mt-2 text-[11px] text-zinc-600">Role suggestions are based on your customer profile.</p>
                     </div>
                   ) : null}
-                </div>
+                </details>
               </div>
             ) : null}
 
             <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-600">
-              {res.model ? <span>model {res.model}</span> : null}
-              {res.correlation_id ? <span className="font-mono">correlation {res.correlation_id}</span> : null}
               {!res.ok ? (
                 <button type="button" onClick={draft} className="inline-flex items-center gap-1 text-indigo-300 hover:text-indigo-200">
                   <RefreshCw className="h-3 w-3" /> Try again
@@ -312,7 +300,7 @@ export function EngagePanel({ domain, profile }: { domain: string; profile?: str
             </div>
           </div>
         ) : null}
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }

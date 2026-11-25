@@ -103,7 +103,7 @@ check('edge: wrong tool -> TOOL_NOT_ALLOWED', vt([{'id': 'a', 'name': 'run_shell
 check('edge: blank query -> TOOL_INPUT_INVALID', vt([{'id': 'a', 'name': 'web_search', 'input': {'query': '  '}}])['error'] == 'TOOL_INPUT_INVALID')
 check('edge: 301 chars -> TOOL_INPUT_INVALID', vt([{'id': 'a', 'name': 'web_search', 'input': {'query': 'x' * 301}}])['error'] == 'TOOL_INPUT_INVALID')
 check('edge: missing id -> TOOL_INPUT_INVALID', vt([{'name': 'web_search', 'input': {'query': 'x'}}])['error'] == 'TOOL_INPUT_INVALID')
-check('edge: 4 calls -> TOOL_INPUT_INVALID', vt([{'id': str(i), 'name': 'web_search', 'input': {'query': 'q'}} for i in range(4)])['error'] == 'TOOL_INPUT_INVALID')
+check('edge: 11 calls -> TOOL_INPUT_INVALID', vt([{'id': str(i), 'name': 'web_search', 'input': {'query': 'q'}} for i in range(11)])['error'] == 'TOOL_INPUT_INVALID')
 check('edge: input {} -> TOOL_INPUT_INVALID', vt([{'id': 'a', 'name': 'web_search', 'input': {}}])['error'] == 'TOOL_INPUT_INVALID')
 # ---- 0.3.0: company_research (Clay) ----
 vc = dict(v, clayEnabled=True)

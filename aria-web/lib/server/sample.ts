@@ -155,34 +155,28 @@ export async function sampleSignals(domains: string[]): Promise<SampleReply> {
 }
 
 export async function sampleAsk(question: string): Promise<SampleReply> {
-  await sleep(2500);
-  const domain = (question.match(/[a-z0-9-]+\.[a-z]{2,}/i)?.[0] ?? "example.com").toLowerCase();
-  const answer = [
-    "**Sample answer: not live research.** Connect ARIA's backend credentials to get a real one.",
-    "",
-    `You asked: _"${question.slice(0, 200)}"_`,
-    "",
-    `Here is how ARIA would handle it for **${domain}**:`,
-    "",
-    "| Step | Tool | What it does |",
-    "| --- | --- | --- |",
-    "| 1 | `company_research` | Looks the company up in Clay (size, industry, revenue, HQ) |",
-    "| 2 | `icp_score` | Scores it against your ICP with fixed rules, no AI |",
-    "| 3 | `buying_signals` | Checks funding, hiring, tech stack and news with dated sources |",
-    "",
-    "- Every claim in a real answer links to a source below.",
-    "- Missing data is called out, never guessed.",
-  ].join("\n");
+  const domain = question.match(/\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b/i)?.[0].toLowerCase();
+  // Use the same demo fixtures as the account brief, including its unknown fields.
+  let answer = "Which company should I look at? Include its domain, such as stripe.com.";
+  let sources: string[] = [];
+  if (domain) {
+    const [fit, timing] = await Promise.all([sampleScore([domain]), sampleSignals([domain])]);
+    const row = (fit.body as ScoreResponse).results[0];
+    const signals = (timing.body as SignalsResponse).results[0].signals;
+    const lead = signals.filter(signal => signal.status === "detected")
+      .sort((a, b) => b.strength - a.strength)[0];
+    const fitLine = row.score == null ? "Company fit is unknown." : `**${row.score}/100** against the starter profile.`;
+    const signalLine = lead ? lead.evidence : "No buying signal was detected.";
+    answer = `**${domain}**\n\n${fitLine}\n\n${signalLine}`;
+    if (row.missing_data.length) answer += `\n\nMissing data: ${row.missing_data.map(key => key.replaceAll("_", " ")).join(", ")}.`;
+    sources = lead?.source_url ? [lead.source_url] : [];
+  }
   const body: AskResponse = {
     answer,
     model: "sample-model",
     usage: { input_tokens: 0, output_tokens: 0 },
-    tools_used: [
-      { name: "company_research", query: domain },
-      { name: "icp_score", query: domain },
-      { name: "buying_signals", query: domain },
-    ],
-    sources: [`https://example.com/sample/${domain}/about`, `https://example.com/sample/${domain}/news`],
+    tools_used: domain ? [{ name: "icp_score", query: domain }, { name: "buying_signals", query: domain }] : [],
+    sources,
     correlation_id: corr(),
   };
   return { status: 200, body };

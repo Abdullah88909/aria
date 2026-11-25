@@ -21,7 +21,7 @@ var maxQueryLength = 300
 // Longest domain Mule accepts (the internet's own limit).
 var maxDomainLength = 253
 // Most tool calls Mule accepts in one model turn.
-var maxCallsPerTurn = 3
+var maxCallsPerTurn = 10
 // The tool calls from the model's reply (a list of {id, name, input}); empty if none.
 var calls = (vars.reply.toolCalls default []) filter ((c) -> c is Object)
 // Read a text field from a call's input: only real text counts; anything else becomes null.

@@ -35,15 +35,13 @@ export function SampleBanner() {
   const [on, set] = useSampleMode();
   if (!on) return null;
   return (
-    <div role="status" className="flex items-center justify-between gap-3 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-sm text-amber-200 md:px-8">
-      <span className="flex items-center gap-2">
-        <FlaskConical className="h-4 w-4 shrink-0" />
-        <span>
-          <b className="font-semibold">Sample data — not live research.</b> Everything on screen is made up so the demo works without credentials.
-        </span>
+    <div role="status" className="sample-ribbon flex items-center justify-between gap-3 text-xs">
+      <span className="flex items-center gap-1.5">
+        <FlaskConical className="h-3 w-3 shrink-0" />
+        Demo workspace · Sample data
       </span>
-      <button onClick={() => set(false)} className="shrink-0 rounded px-2 py-0.5 text-xs font-medium text-amber-100 hover:bg-amber-500/20">
-        Turn off
+      <button onClick={() => set(false)} className="shrink-0 rounded px-1.5 py-1 text-xs underline-offset-4 hover:underline">
+        Exit demo
       </button>
     </div>
   );

@@ -1,6 +1,8 @@
 "use client";
 // ICP setup. AI first: tell us about your business -> the AI proposes an ICP -> refine in plain English -> confirm and save.
 // Weight sliders are tucked behind "Advanced" for sales ops.
+import { ScoreFill } from "@/components/score-fill";
+import { ChoicePicker } from "@/components/choice-picker";
 import { Suspense, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -142,101 +144,95 @@ function Setup() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="ICP setup"
-        title="Set up your profile"
-        description="Tell ARIA about your business in plain English. It figures out your ideal customer, proposes a scoring profile, and you refine and save it."
+        art="index-cards" working={Boolean(proposing)}
+        title="Customer profiles"
+        description="Define the buyers you want ARIA to find."
       />
-      <Stepper step={step} />
+      <div className="workspace-paper space-y-6">
+        <Stepper step={step} canReview={Boolean(proposal && !proposing)} />
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-6 lg:col-span-2">
-          {/* 1. Tell us about your business */}
-          <Card>
-            <CardHeader>
-              <CardTitle>Tell me about your business</CardTitle>
-              <CardDescription>What you sell, who you've sold to, and your typical deal size. ARIA will figure out your ideal customer from this.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <Textarea rows={4} maxLength={DESC_MAX} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={EXAMPLE} aria-label="Tell me about your business" />
-              <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                <span className="mr-1 text-zinc-500">How strict? <span className="text-zinc-600">(optional)</span></span>
-                {[{ id: undefined, label: "Default", hint: "Let ARIA decide" }, ...LEVELS].map((l) => (
-                  <button
-                    key={l.label}
-                    type="button"
-                    title={l.hint}
-                    onClick={() => setLevel(l.id as Level | undefined)}
-                    className={cn("rounded-md px-2 py-1 ring-1 ring-inset", level === l.id ? "bg-indigo-500/15 text-indigo-200 ring-indigo-500/40" : "text-zinc-400 ring-zinc-700 hover:text-zinc-200")}
-                  >
-                    {l.label}
-                  </button>
-                ))}
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-3">
-                  <button type="button" onClick={() => setDescription(EXAMPLE)} className="text-xs text-zinc-400 underline-offset-2 hover:text-zinc-200 hover:underline">
-                    Use an example
-                  </button>
-                  <span className={cn("font-mono text-[11px] tabular-nums", description.trim().length && description.trim().length < DESC_MIN ? "text-amber-300" : "text-zinc-600")}>
-                    {description.trim().length}/{DESC_MAX}{description.trim().length && description.trim().length < DESC_MIN ? ` · at least ${DESC_MIN}` : ""}
-                  </span>
+        <div className="grid gap-6 lg:grid-cols-3">
+          <div className="space-y-6 lg:col-span-2">
+            {/* 1. Tell us about your business */}
+            <Card id="profile-business">
+              <CardHeader>
+                <CardTitle>Describe your business</CardTitle>
+                <CardDescription>Include your product, typical buyer, and deal size.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <Textarea rows={4} maxLength={DESC_MAX} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={EXAMPLE} aria-label="Describe your business" />
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  <span className="mr-1 text-zinc-500">Match preference</span>
+                  {[{ id: undefined, label: "Default", hint: "Let ARIA decide" }, ...LEVELS].map((l) => (
+                    <button
+                      key={l.label}
+                      type="button"
+                      title={l.hint}
+                      aria-pressed={level === l.id}
+                      onClick={() => setLevel(l.id as Level | undefined)}
+                      className={cn("rounded-md px-2 py-1 ring-1 ring-inset", level === l.id ? "bg-indigo-500/15 text-indigo-200 ring-indigo-500/40" : "text-zinc-400 ring-zinc-700 hover:text-zinc-200")}
+                    >
+                      {l.label}
+                    </button>
+                  ))}
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  <Button onClick={() => propose(description, "")} disabled={!!proposing || description.trim().length < DESC_MIN || description.length > DESC_MAX}>
-                    <Sparkles className="h-4 w-4" />
-                    Propose my ICP
-                  </Button>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button type="button" onClick={() => setDescription(EXAMPLE)} className="text-xs text-zinc-400 underline-offset-2 hover:text-zinc-200 hover:underline">
+                      Use an example
+                    </button>
+                    <span className={cn("font-mono text-[11px] tabular-nums", description.trim().length && description.trim().length < DESC_MIN ? "text-amber-300" : "text-zinc-600")}>
+                      {description.trim().length}/{DESC_MAX}{description.trim().length && description.trim().length < DESC_MIN ? ` · at least ${DESC_MIN}` : ""}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button onClick={() => propose(description, "")} disabled={!!proposing || description.trim().length < DESC_MIN || description.length > DESC_MAX}>
+                      <Sparkles className="h-4 w-4" />
+                      Draft customer profile
+                    </Button>
+                  </div>
                 </div>
-              </div>
-            </CardContent>
-          </Card>
+              </CardContent>
+            </Card>
 
-          {proposing ? <LoadingState steps={PROPOSE_STEPS} startedAt={proposing} stepMs={7000} /> : null}
-          {error ? <ErrorState error={error} title={error.error === "ICP_DRAFT_INVALID" ? "The AI's draft didn't pass the profile checks" : undefined} onRetry={() => propose(description, "")} /> : null}
+            {proposing ? <LoadingState steps={PROPOSE_STEPS} startedAt={proposing} stepMs={7000} /> : null}
+            {error ? <ErrorState error={error} title={error.error === "ICP_DRAFT_INVALID" ? "The AI's draft didn't pass the profile checks" : undefined} onRetry={() => propose(description, "")} /> : null}
 
-          {proposal && !proposing ? (
-            <>
-              {/* 2. Proposal (read-only weights) + plain-English tweaks */}
-              <ProposalCard proposal={proposal} aiMeta={aiMeta} tweak={tweak} setTweak={setTweak} onTweak={() => propose(description, tweak)} />
-              <Advanced open={advancedOpen} setOpen={setAdvancedOpen} proposal={proposal} setProposal={setProposal} baseWeights={baseWeights ?? proposal.weights} />
-              {/* 3. Confirm */}
-              <ConfirmCard
-                proposal={proposal}
-                setProposal={setProposal}
-                profileName={profileName}
-                setProfileName={(v) => { setNameTouched(true); setProfileName(v); }}
-                saving={saving}
-                saveError={saveError}
-                saved={saved}
-                onSave={save}
-              />
-            </>
-          ) : null}
-        </div>
+            {proposal && !proposing ? (
+              <>
+                {/* 2. Proposal (read-only weights) + plain-English tweaks */}
+                <ProposalCard proposal={proposal} aiMeta={aiMeta} tweak={tweak} setTweak={setTweak} onTweak={() => propose(description, tweak)} />
+                <Advanced open={advancedOpen} setOpen={setAdvancedOpen} proposal={proposal} setProposal={setProposal} baseWeights={baseWeights ?? proposal.weights} />
+                {/* 3. Confirm */}
+                <ConfirmCard
+                  proposal={proposal}
+                  setProposal={setProposal}
+                  profileName={profileName}
+                  setProfileName={(v) => { setNameTouched(true); setProfileName(v); }}
+                  saving={saving}
+                  saveError={saveError}
+                  saved={saved}
+                  onSave={save}
+                />
+              </>
+            ) : null}
+          </div>
 
-        <div className="space-y-6">
-          <ProfilesCard profiles={profiles} busy={busyProfile} error={listError} onLoad={loadProfile} onDelete={deleteProfile} />
-          <Card>
-            <CardHeader>
-              <CardTitle>How scoring works</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <ul className="space-y-2 text-xs leading-relaxed text-zinc-400">
-                <li>The AI only <b className="text-zinc-200">proposes</b> the profile. You confirm it.</li>
-                <li>Scores are computed on the server with <b className="text-zinc-200">fixed rules</b>: same input, same score. No AI in the score.</li>
-                <li>Missing company data scores 0 and is listed, never guessed.</li>
-                <li>Tiers: A 80+, B 60+, C 40+, D below 40.</li>
-              </ul>
-            </CardContent>
-          </Card>
+          <div className="space-y-6">
+            <ProfilesCard profiles={profiles} busy={busyProfile} error={listError} onLoad={loadProfile} onDelete={deleteProfile} />
+            <details className="studio-note"><summary>How scoring works</summary>
+              <p>You approve the profile. Fixed rules score companies out of 100. Missing data earns zero points.</p>
+              <p>Tier A starts at 80, B at 60, and C at 40.</p>
+            </details>
+          </div>
         </div>
       </div>
     </div>
   );
 }
 
-function Stepper({ step }: { step: number }) {
-  const steps = ["Your business", "Review proposal", "Confirm & save"];
+function Stepper({ step, canReview }: { step: number; canReview: boolean }) {
+  const steps = [{ label: "Business", id: "profile-business" }, { label: "Review", id: "profile-review" }, { label: "Save", id: "profile-save" }];
   return (
     <ol className="flex flex-wrap items-center gap-2 text-xs">
       {steps.map((s, i) => {
@@ -244,11 +240,11 @@ function Stepper({ step }: { step: number }) {
         const done = n < step;
         const active = n === step;
         return (
-          <li key={s} className="flex items-center gap-2">
+          <li key={s.id} aria-current={active ? "step" : undefined} className="flex items-center gap-2">
             <span className={cn("grid h-5 w-5 place-items-center rounded-full text-[10px] font-semibold", done ? "bg-emerald-500/20 text-emerald-300" : active ? "bg-indigo-500 text-white" : "bg-zinc-800 text-zinc-500")}>
               {done ? <Check className="h-3 w-3" /> : n}
             </span>
-            <span className={cn(active ? "text-zinc-100" : "text-zinc-500")}>{s}</span>
+            {n === 1 || canReview ? <a href={`#${s.id}`} className="step-link">{s.label}</a> : <span className="text-zinc-500">{s.label}</span>}
             {n < steps.length ? <span className="mx-1 h-px w-6 bg-zinc-800" /> : null}
           </li>
         );
@@ -294,7 +290,7 @@ function ProposalCard({ proposal, aiMeta, tweak, setTweak, onTweak }: { proposal
   const maxW = Math.max(1, ...CRITERIA.map((c) => proposal.weights[c.id]));
   const total = weightTotal(proposal.weights);
   return (
-    <Card>
+    <Card id="profile-review">
       <CardHeader>
         <div className="flex flex-wrap items-center gap-2">
           <SourceBadge p={proposal} aiMeta={aiMeta} />
@@ -334,9 +330,8 @@ function ProposalCard({ proposal, aiMeta, tweak, setTweak, onTweak }: { proposal
           </div>
         ) : null}
 
-        <div>
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-sm font-medium text-zinc-200">Scoring weights</h3>
+        <details className="studio-note"><summary>Scoring weights · {total}/100</summary>
+          <div className="sr-only">
             <span className={cn("font-mono text-xs", total === 100 ? "text-zinc-500" : "text-red-300")}>total {total}/100</span>
           </div>
           <ul className="space-y-4">
@@ -350,7 +345,7 @@ function ProposalCard({ proposal, aiMeta, tweak, setTweak, onTweak }: { proposal
                     <span className="font-mono text-xs tabular-nums text-zinc-400">{w === 0 ? NOT_WEIGHTED_LABEL : `${w} pts`}</span>
                   </div>
                   <div className="mt-1.5 h-2 rounded-full bg-zinc-800">
-                    <div className="h-2 rounded-full bg-indigo-500 transition-all" style={{ width: `${(w / maxW) * 100}%` }} />
+                    <ScoreFill percent={maxW > 0 ? (w / maxW) * 100 : 0} className="bg-indigo-500" />
                   </div>
                   <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
                     <span className={cn("mr-1.5 rounded px-1.5 py-0.5 text-[10px] font-medium", label.tone)}>{label.text}</span>
@@ -364,7 +359,7 @@ function ProposalCard({ proposal, aiMeta, tweak, setTweak, onTweak }: { proposal
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             {WEIGHTS_NOTE}
           </p>
-        </div>
+        </details>
 
         <div className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-3">
           <Label htmlFor="tweak">Refine in plain English</Label>
@@ -469,28 +464,27 @@ function Advanced({ open, setOpen, proposal, setProposal, baseWeights }: { open:
               <ListField label="Company types (public, private, etc.)" value={proposal.companyTypes ?? []} onChange={(v) => update({ companyTypes: v, weights: v.length && proposal.weights.company_type === 0 ? { ...proposal.weights, company_type: 5 } : proposal.weights })} />
               <div>
                 <Label htmlFor="emp">Company size: full points from</Label>
-                <select id="emp" value={proposal.minEmployees} onChange={(e) => update({ minEmployees: Number(e.target.value) })} className="mt-1.5 h-9 w-full rounded-md border border-zinc-800 bg-zinc-950/60 px-2.5 text-sm">
-                  {EMPLOYEE_OPTIONS.map((n) => <option key={n} value={n}>{n ? `${fmtCount(n)}+ employees` : "Any size (partial credit)"}</option>)}
-                </select>
+                <ChoicePicker id="emp" label="Minimum employees" value={proposal.minEmployees ?? 0}
+                  onChange={n => update({ minEmployees: n })}
+                  options={EMPLOYEE_OPTIONS.map(n => ({ value: n, label: n ? `${fmtCount(n)}+ employees` : "Any size (partial credit)" }))} />
               </div>
               <div>
                 <Label htmlFor="emp-max">Company size: up to (optional)</Label>
-                <select id="emp-max" value={proposal.maxEmployees ?? 0} onChange={(e) => update({ maxEmployees: Number(e.target.value) || null })} className="mt-1.5 h-9 w-full rounded-md border border-zinc-800 bg-zinc-950/60 px-2.5 text-sm">
-                  <option value={0}>No upper limit</option>
-                  {EMPLOYEE_OPTIONS.filter((n) => n > 0).map((n) => <option key={n} value={n}>under {fmtCount(n)} employees</option>)}
-                </select>
+                <ChoicePicker id="emp-max" label="Maximum employees" value={proposal.maxEmployees ?? 0}
+                  onChange={n => update({ maxEmployees: n || null })}
+                  options={EMPLOYEE_OPTIONS.map(n => ({ value: n, label: n ? `under ${fmtCount(n)} employees` : "No upper limit" }))} />
               </div>
               <div>
                 <Label htmlFor="rev">Revenue: full points from</Label>
-                <select id="rev" value={proposal.minRevenueUsd} onChange={(e) => update({ minRevenueUsd: Number(e.target.value) })} className="mt-1.5 h-9 w-full rounded-md border border-zinc-800 bg-zinc-950/60 px-2.5 text-sm">
-                  {REVENUE_OPTIONS.map((n) => <option key={n} value={n}>{n ? `${fmtMoney(n)}+` : "Any revenue (partial credit)"}</option>)}
-                </select>
+                <ChoicePicker id="rev" label="Minimum revenue" value={proposal.minRevenueUsd ?? 0}
+                  onChange={n => update({ minRevenueUsd: n })}
+                  options={REVENUE_OPTIONS.map(n => ({ value: n, label: n ? `${fmtMoney(n)}+` : "Any revenue (partial credit)" }))} />
               </div>
               <div>
                 <Label htmlFor="fund">Funding: full points from</Label>
-                <select id="fund" value={proposal.minFundingUsd ?? 0} onChange={(e) => update({ minFundingUsd: Number(e.target.value) })} className="mt-1.5 h-9 w-full rounded-md border border-zinc-800 bg-zinc-950/60 px-2.5 text-sm">
-                  {FUNDING_OPTIONS.map((n) => <option key={n} value={n}>{n ? `${fmtMoney(n)}+` : "Any funding (partial credit)"}</option>)}
-                </select>
+                <ChoicePicker id="fund" label="Minimum funding" value={proposal.minFundingUsd ?? 0}
+                  onChange={n => update({ minFundingUsd: n })}
+                  options={FUNDING_OPTIONS.map(n => ({ value: n, label: n ? `${fmtMoney(n)}+` : "Any funding (partial credit)" }))} />
               </div>
             </div>
 
@@ -519,7 +513,7 @@ function ConfirmCard({ proposal, setProposal, profileName, setProfileName, savin
   const nameOk = validProfileName(profileName);
   const canSave = nameOk && total === 100 && proposal.name.trim().length > 0;
   return (
-    <Card>
+    <Card id="profile-save">
       <CardHeader>
         <CardTitle>Confirm and save</CardTitle>
         <CardDescription>Saves this profile so Find companies and Research can score with it.</CardDescription>
@@ -592,7 +586,7 @@ function ProfilesCard({ profiles, busy, error, onLoad, onDelete }: { profiles: R
             <Skeleton className="h-9" />
           </div>
         ) : !rows.length ? (
-          <p className="py-4 text-center text-xs text-zinc-500">No saved profiles yet. Tell ARIA about your business and save your first profile.</p>
+          <p className="py-4 text-center text-xs text-zinc-500">Your saved profiles will appear here.</p>
         ) : (
           <ul className="divide-y divide-zinc-800/60">
             {rows.map((p) => (

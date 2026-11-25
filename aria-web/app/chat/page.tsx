@@ -2,25 +2,21 @@
 // AI chat: ask ARIA anything. Answers come from the Mule /api/v1/ask agent, which picks tools
 // (web search, company research, ICP score, signals) and cites sources.
 // Note: the API keeps no chat history, so each question is answered on its own.
+import "./chat.css";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Building2, ExternalLink, Globe, Info, LoaderCircle, Radio, SendHorizontal, Target, Wrench } from "lucide-react";
+import { ArrowUp, ArrowUpRight, ChevronDown, ExternalLink, Focus, Radio } from "lucide-react";
 import { api } from "@/lib/client";
 import type { ApiError, AskResponse } from "@/lib/types";
-import { cn, hostOf } from "@/lib/utils";
-import { Button, Card, Textarea } from "@/components/ui";
-import { PageHeader } from "@/components/page-header";
+import { formatElapsed, hostOf } from "@/lib/utils";
 import { ErrorState, useElapsed } from "@/components/states";
 import { Markdown } from "@/components/markdown";
 
 const MAX = 2000;
 const SUGGESTIONS = [
-  "Is stripe.com a good fit for my profile? Score it and explain.",
-  "What buying signals does snowflake.com show right now?",
-  "Compare target.com and hubspot.com as prospects.",
-  "Which enterprise SaaS does unitedhealthgroup.com run?",
+  { label: "Is Stripe a fit?", question: "How well does stripe.com fit my profile?", Icon: Focus },
+  { label: "What's new at Snowflake?", question: "What buying signals does snowflake.com show?", Icon: Radio },
 ];
-const TOOL_ICON: Record<string, typeof Wrench> = { web_search: Globe, company_research: Building2, icp_score: Target, signals: Radio, buying_signals: Radio };
 
 type Msg = { id: number; role: "user"; text: string } | { id: number; role: "assistant"; data: AskResponse; sample: boolean } | { id: number; role: "error"; error: ApiError; question: string };
 
@@ -38,7 +34,9 @@ function Chat() {
   const [text, setText] = useState("");
   const [pendingAt, setPendingAt] = useState<number | null>(null);
   const elapsed = useElapsed(pendingAt);
-  const bottom = useRef<HTMLDivElement>(null);
+  const thread = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const inFlight = useRef(false);
   const seq = useRef(0);
   const started = useRef(false);
 
@@ -54,120 +52,82 @@ function Chat() {
   }, [params]);
 
   useEffect(() => {
-    // Keep the newest message in view. (Braces matter: newer browsers return a Promise here.)
-    bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    // Bring the beginning of a new reply into view so longer answers read from the top.
+    const pane = thread.current;
+    const latest = pane?.lastElementChild as HTMLElement | null;
+    if (pane && latest) pane.scrollTop = latest.offsetTop;
   }, [msgs, pendingAt]);
+
+  useEffect(() => {
+    const field = input.current;
+    if (!field) return;
+    field.style.height = "auto";
+    field.style.height = Math.min(field.scrollHeight, 148) + "px";
+  }, [text]);
 
   async function send(q: string) {
     const question = q.trim();
-    if (!question || pendingAt) return;
+    if (!question || inFlight.current) return;
+    inFlight.current = true;
     setText("");
     setMsgs((m) => [...m, { id: ++seq.current, role: "user", text: question }]);
     setPendingAt(Date.now());
     const r = await api<AskResponse>("/api/ask", { method: "POST", body: { question } });
+    inFlight.current = false;
     setPendingAt(null);
     setMsgs((m) => [...m, r.ok ? { id: ++seq.current, role: "assistant", data: r.data, sample: r.sample } : { id: ++seq.current, role: "error", error: r.error, question }]);
   }
 
+  const active = msgs.length > 0;
   return (
-    <div className="flex min-h-[calc(100vh-10rem)] flex-col gap-6">
-      <PageHeader eyebrow="AI chat" title="Ask ARIA" description="Ask about any company. The agent uses tools (web search, Clay company data, ICP score, buying signals) and shows exactly what it ran." />
-
-      <div className="flex-1 space-y-5">
-        {!msgs.length && !pendingAt ? (
-          <div className="grid gap-2 sm:grid-cols-2">
-            {SUGGESTIONS.map((s) => (
-              <button key={s} type="button" onClick={() => send(s)} className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3 text-left text-sm text-zinc-300 transition-colors hover:border-zinc-700 hover:text-zinc-100">
-                {s}
-              </button>
-            ))}
-          </div>
-        ) : null}
-
-        {msgs.map((m) =>
-          m.role === "user" ? (
-            <div key={m.id} className="flex animate-fade-up justify-end">
-              <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-sm bg-indigo-500/15 px-4 py-2.5 text-sm text-zinc-100 ring-1 ring-inset ring-indigo-500/25">{m.text}</div>
-            </div>
-          ) : m.role === "error" ? (
-            <ErrorState key={m.id} error={m.error} onRetry={() => send(m.question)} />
-          ) : (
-            <Answer key={m.id} data={m.data} sample={m.sample} />
-          ),
-        )}
-
-        {pendingAt ? (
-          <div className="flex items-center gap-2 text-sm text-zinc-400">
-            <LoaderCircle className="h-4 w-4 animate-spin text-indigo-300" />
-            ARIA is researching… <span className="font-mono text-xs tabular-nums text-zinc-500">{elapsed}</span>
-            <span className="text-xs text-zinc-600">(usually 10-60 s; tool-heavy questions can take longer)</span>
-          </div>
-        ) : null}
-        <div ref={bottom} />
+    <section className="ask-room" data-active={active} aria-label="Ask ARIA">
+      {!active && <header className="ask-welcome">
+        <Wordmark />
+        <h1>Which account is on your mind?</h1>
+      </header>}
+      {active && <div className="ask-thread" ref={thread} role="log" aria-label="Conversation" aria-live="polite" tabIndex={0}>
+        {msgs.map(m => m.role === "user"
+          ? <div className="ask-turn" key={m.id}><p className="ask-user">{m.text}</p></div>
+          : <div className="ask-turn" key={m.id}>{m.role === "error"
+            ? <ErrorState error={m.error} onRetry={() => send(m.question)} />
+            : <Answer data={m.data} sample={m.sample} />}</div>)}
+        {pendingAt && <div className="ask-turn"><div className="ask-pending"><Wordmark /><span>Researching…</span><time>{formatElapsed(elapsed)}</time></div></div>}
+      </div>}
+      <div className="ask-desk">
+        <form className="ask-box" onSubmit={e => { e.preventDefault(); void send(text); }}>
+          <textarea ref={input} rows={1} value={text} maxLength={MAX} aria-label="Your question"
+            placeholder={active ? "Ask another question about a company…" : "Ask about a company…"}
+            onChange={e => setText(e.target.value)} onKeyDown={e => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void send(text);
+              }
+            }} />
+          <button type="submit" aria-label="Send question" disabled={!text.trim() || !!pendingAt}><ArrowUp size={21} strokeWidth={2.3} /></button>
+        </form>
+        {text.length > MAX * .9 && <small className="ask-limit">{text.length} / {MAX}</small>}
+        {!active && !text && <div className="ask-examples" aria-label="Example questions">
+          {SUGGESTIONS.map(({label, question, Icon}) => <button type="button" key={label} onClick={() => send(question)}><Icon size={15} />{label}<ArrowUpRight size={13} /></button>)}
+        </div>}
+        {active && <p className="ask-hint">Include the company in each question.</p>}
       </div>
-
-      <div className="sticky bottom-0 -mx-1 bg-gradient-to-t from-zinc-950 via-zinc-950 to-transparent px-1 pb-2 pt-4">
-        <Card className="p-2">
-          <div className="flex items-end gap-2">
-            <Textarea
-              rows={2}
-              value={text}
-              maxLength={MAX}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  void send(text);
-                }
-              }}
-              placeholder="Ask about a company, e.g. “Why is kaiserpermanente.org a tier A?”"
-              className="resize-none border-0 bg-transparent focus-visible:ring-0"
-              aria-label="Your question"
-            />
-            <Button size="icon" onClick={() => send(text)} disabled={!text.trim() || !!pendingAt} aria-label="Send">
-              <SendHorizontal className="h-4 w-4" />
-            </Button>
-          </div>
-          <div className="flex items-center justify-between px-2 pt-1 text-[11px] text-zinc-600">
-            <span className="flex items-center gap-1"><Info className="h-3 w-3" />Each question is answered on its own: the API keeps no chat history. Enter sends, Shift+Enter adds a line.</span>
-            <span className={cn("font-mono tabular-nums", text.length > MAX * 0.9 && "text-amber-300")}>{text.length}/{MAX}</span>
-          </div>
-        </Card>
-      </div>
-    </div>
+    </section>
   );
 }
 
-function Answer({ data }: { data: AskResponse; sample: boolean }) {
-  return (
-    <div className="animate-fade-up space-y-2">
-      {data.tools_used.length ? (
-        <div className="flex flex-wrap gap-1.5">
-          {data.tools_used.map((t, i) => {
-            const Icon = TOOL_ICON[t.name] ?? Wrench;
-            return (
-              <span key={i} className="inline-flex max-w-full items-center gap-1.5 rounded-md bg-zinc-900 px-2 py-1 text-[11px] text-zinc-400 ring-1 ring-inset ring-zinc-800" title={t.query}>
-                <Icon className="h-3 w-3 shrink-0 text-indigo-300" />
-                <span className="font-medium text-zinc-300">{t.name}</span>
-                <span className="truncate font-mono">{t.query}</span>
-              </span>
-            );
-          })}
-        </div>
-      ) : null}
-      <Card className="p-4">
-        <Markdown text={data.answer} />
-        {data.sources.length ? (
-          <div className="mt-4 flex flex-wrap gap-1.5 border-t border-zinc-800/80 pt-3">
-            {data.sources.map((s) => (
-              <a key={s} href={s} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md bg-zinc-900 px-2 py-0.5 text-[11px] text-indigo-300 ring-1 ring-inset ring-zinc-800 hover:text-indigo-200">
-                {hostOf(s)}
-                <ExternalLink className="h-3 w-3" />
-              </a>
-            ))}
-          </div>
-        ) : null}
-      </Card>
-    </div>
-  );
+// Use the same lowercase wordmark and chartreuse period as the site masthead.
+function Wordmark() {
+  return <span className="brand-word ask-mark" aria-label="ARIA">aria<span>.</span></span>;
+}
+
+function Answer({ data, sample }: { data: AskResponse; sample: boolean }) {
+  return <article className="ask-answer">
+    <header><Wordmark />{sample && <small>Sample answer</small>}</header>
+    <Markdown text={data.answer} />
+    {(data.sources.length > 0 || data.tools_used.length > 0) && <details className="ask-sources">
+      <summary>{data.sources.length ? `Sources (${data.sources.length})` : "Research details"}<ChevronDown size={14} /></summary>
+      {data.sources.map((s, i) => <a href={s} key={i} target="_blank" rel="noreferrer">{hostOf(s)}<ExternalLink size={12} /></a>)}
+      {data.tools_used.map((t,i) => <p key={i}>{t.name.replaceAll("_", " ")} · {t.query}</p>)}
+    </details>}
+  </article>;
 }

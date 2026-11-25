@@ -1,4 +1,5 @@
 // Small visual pieces for scores, tiers, buying signals and the combined verdict.
+import { ScoreFill } from "./score-fill";
 import { cn } from "@/lib/utils";
 import type { Verdict, VerdictTone } from "@/lib/verdict";
 
@@ -6,10 +7,12 @@ export const SIGNAL_LABELS: Record<string, string> = {
   funding: "Funding",
   hiring_surge: "Hiring surge",
   tech_gaps: "Enterprise SaaS",
-  website_traffic: "Web traffic",
   news_mentions: "News",
-  headcount_growth: "Headcount growth",
 };
+// Older runs can still contain signal types with no connected source.
+export function showsSignal(name: string) {
+  return name !== "website_traffic" && name !== "headcount_growth";
+}
 export const signalLabel = (s: string) => SIGNAL_LABELS[s] ?? s.replace(/_/g, " ");
 
 // Tier letter with a colour: A green, B indigo, C amber, D grey.
@@ -36,7 +39,7 @@ export function ScoreBar({ score }: { score: number | null | undefined }) {
     <div className="flex items-center gap-2.5">
       <span className="w-7 text-right font-mono text-sm tabular-nums text-zinc-100">{score}</span>
       <div className="h-1.5 w-24 rounded-full bg-zinc-800">
-        <div className={cn("h-1.5 rounded-full", tone)} style={{ width: `${Math.max(2, Math.min(100, score))}%` }} />
+        <ScoreFill percent={score} className={tone} />
       </div>
     </div>
   );
@@ -55,7 +58,7 @@ export function StrengthDots({ value }: { value: number }) {
 
 export function SignalChip({ name, strength }: { name: string; strength?: number }) {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-md bg-zinc-800/80 px-1.5 py-0.5 text-[11px] text-zinc-200 ring-1 ring-inset ring-zinc-700/60">
+    <span className="inline-flex items-center gap-1 rounded bg-zinc-800/60 px-1.5 py-0.5 text-[11px] text-zinc-300 ring-1 ring-inset ring-zinc-700/40">
       {signalLabel(name)}
       {typeof strength === "number" ? <StrengthDots value={strength} /> : null}
     </span>
