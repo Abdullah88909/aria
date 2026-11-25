@@ -2,33 +2,36 @@
 // HOME: Find companies. Pick an ICP profile, a limit and simple filters, and ARIA returns
 // a ranked list of matching companies. The Mule endpoint behind this is planned, not live yet,
 // so today this shows an honest "Coming soon" state. It never shows made-up companies.
-import { useState } from "react";
+import { ChoicePicker } from "@/components/choice-picker";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { ArrowRight, ChevronRight, Clock, Compass, Info, MessageSquare } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, ChevronRight, Clock, Info, MessageSquare, Plus, SlidersHorizontal } from "lucide-react";
 import { api } from "@/lib/client";
 import { REGIONS, REGION_KEYS, EMPLOYEE_OPTIONS, type RegionKey } from "@/lib/icp";
 import type { ApiError, DiscoverMeta, DiscoverResponse } from "@/lib/types";
-import { cn, fmtCount } from "@/lib/utils";
-import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Label, buttonClass } from "@/components/ui";
-import { PageHeader } from "@/components/page-header";
-import { NoProfileState, ProfileSelect, usePreferredProfile, useProfiles, userProfiles } from "@/components/profile-select";
+import { fmtCount } from "@/lib/utils";
+import { Badge, Button, Card, Label, Skeleton, buttonClass } from "@/components/ui";
+import { useSampleMode } from "@/components/sample-mode";
+import { ProfileSelect, usePreferredProfile, useProfiles, userProfiles } from "@/components/profile-select";
 import { ErrorState, LoadingState } from "@/components/states";
-import { ScoreBar, SignalChip, TierBadge } from "@/components/signals";
+import { ScoreBar, showsSignal, SignalChip, TierBadge } from "@/components/signals";
 import { CompanyLogo } from "@/components/company-logo";
+import { OpeningScene, ResearchChapter, WatchChapter } from "@/components/home-story";
 
 const LIMITS = [10, 25, 50];
 const TIERS = ["A", "B", "C"];
 
 export default function FindCompaniesPage() {
-  const router = useRouter();
-  const { list, error: profilesError } = useProfiles();
+  const resultsRegion = useRef<HTMLDivElement>(null);
+  const [sample] = useSampleMode();
+  const { list, error: profilesError, reload } = useProfiles();
   const [profile, setProfile] = useState("");
   const [limit, setLimit] = useState(10);
   const [regions, setRegions] = useState<RegionKey[]>([]);
   const [minEmployees, setMinEmployees] = useState(0);
   const [tiers, setTiers] = useState<string[]>(["A", "B"]);
   const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [searchedProfile, setSearchedProfile] = useState("");
   const [result, setResult] = useState<DiscoverResponse | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
 
@@ -37,7 +40,15 @@ export default function FindCompaniesPage() {
   const noProfile = list !== null && userProfiles(list).length === 0;
   const toggle = <T,>(arr: T[], v: T) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
 
+  // Move from the form to its progress and results only when the rep starts a search.
+  useEffect(() => {
+    if (!startedAt) return;
+    resultsRegion.current?.focus({ preventScroll: true });
+    resultsRegion.current?.scrollIntoView({ block: "start" });
+  }, [startedAt]);
+
   async function find() {
+    setSearchedProfile(profile);
     setError(null);
     setResult(null);
     setStartedAt(Date.now());
@@ -50,9 +61,10 @@ export default function FindCompaniesPage() {
     setResult(r.data);
   }
 
+  const resultProfile = result?.profile || searchedProfile;
   const askHref = result?.results.length
     ? `/chat?q=${encodeURIComponent(
-        `I ran "Find companies" with ICP profile "${profile}". Results: ${result.results
+        `I ran "Find companies" with ICP profile "${resultProfile}". Results: ${result.results
           .slice(0, 10)
           .map((c) => `${c.company ?? c.domain} (${c.domain}, score ${c.score ?? "?"}, tier ${c.tier ?? "?"})`)
           .join("; ")}. Which 3 should I prioritise this week, and why?`,
@@ -60,74 +72,76 @@ export default function FindCompaniesPage() {
     : null;
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        eyebrow="Find companies"
-        title="Find companies that match your profile"
-        description="Pick one of your saved profiles and ARIA returns a ranked list of matching companies, with a fit score, tier, top buying signals and a one-line reason each fits."
-        actions={<Link href="/accounts" className={buttonClass("outline", "sm")}>Research a specific company <ArrowRight className="h-3.5 w-3.5" /></Link>}
-      />
-
-      {profilesError ? <ErrorState error={profilesError} /> : null}
-      {noProfile ? <NoProfileState body="Tell ARIA about your business and it drafts a scoring profile. Once it's saved, ARIA can find companies that match it." /> : null}
-
-      {list && !noProfile ? (
-      <Card>
-        <CardContent className="space-y-5 p-5">
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div>
-              <Label>Profile</Label>
-              <div className="mt-1.5"><ProfileSelect value={profile} onChange={setProfile} list={list} disabled={!!startedAt} /></div>
+    <div className="story-home">
+      <OpeningScene />
+      <section id="company-search" className="product-chapter search-chapter" aria-labelledby="search-title" tabIndex={-1}>
+        <div className="chapter-copy">
+          <h2 id="search-title">Find companies that fit your business.</h2>
+          <p>Choose a profile and rank matching companies.</p>
+        </div>
+        <section className="search-console" aria-label="Search criteria">
+          {noProfile && <p className="discovery-intro">Define your ideal customer to find companies that fit.</p>}
+          {noProfile ? (
+            <div className="cover-actions">
+              <Link href="/setup" className={buttonClass("primary")}>Create customer profile <ArrowRight size={15} /></Link>
             </div>
-            <div>
-              <Label>How many</Label>
-              <div className="mt-1.5 flex gap-1.5">
-                {LIMITS.map((n) => (
-                  <button key={n} type="button" onClick={() => setLimit(n)} className={cn("h-8 rounded-md px-3 text-xs ring-1 ring-inset", limit === n ? "bg-indigo-500/15 text-indigo-200 ring-indigo-500/40" : "text-zinc-400 ring-zinc-700 hover:text-zinc-200")}>
-                    Top {n}
-                  </button>
-                ))}
+          ) : null}
+          {profilesError ? <div className="search-error"><ErrorState error={profilesError} compact onRetry={reload} /></div> : null}
+          {!list && !profilesError ? <div className="space-y-4" role="status"><span className="sr-only">Loading customer profiles</span><Skeleton className="h-10" /><Skeleton className="h-12" /></div> : null}
+          {list && !noProfile ? (
+            <div className="criteria-form">
+              <div className="search-field">
+                <Label htmlFor="discovery-profile">Customer profile</Label>
+                <ProfileSelect id="discovery-profile" appearance="charcoal" value={profile} onChange={setProfile} list={list} disabled={!!startedAt} />
               </div>
-            </div>
-            <div>
-              <Label htmlFor="minemp">Minimum size</Label>
-              <select id="minemp" value={minEmployees} onChange={(e) => setMinEmployees(Number(e.target.value))} className="mt-1.5 h-8 w-full rounded-md border border-zinc-800 bg-zinc-950/60 px-2.5 text-xs">
-                {EMPLOYEE_OPTIONS.map((n) => <option key={n} value={n}>{n ? `${fmtCount(n)}+ employees` : "Any size"}</option>)}
-              </select>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div className="flex flex-wrap gap-6">
-              <div>
-                <Label>Regions</Label>
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {REGION_KEYS.map((k) => (
-                    <button key={k} type="button" onClick={() => setRegions(toggle(regions, k))} className={cn("rounded-md px-2 py-1 text-xs ring-1 ring-inset", regions.includes(k) ? "bg-indigo-500/15 text-indigo-200 ring-indigo-500/40" : "text-zinc-400 ring-zinc-700 hover:text-zinc-200")}>
-                      {REGIONS[k].label}
+              <fieldset className="search-field">
+                <legend>Number of results</legend>
+                <div className="limit-switch">
+                  {LIMITS.map(n => (
+                    <button key={n} type="button" aria-pressed={limit === n} onClick={() => setLimit(n)} className="limit-choice">
+                      Top {n}
                     </button>
                   ))}
                 </div>
-              </div>
-              <div>
-                <Label>Tiers</Label>
-                <div className="mt-1.5 flex gap-1.5">
-                  {TIERS.map((t) => (
-                    <button key={t} type="button" onClick={() => setTiers(toggle(tiers, t))} className={cn("h-7 w-8 rounded-md text-xs ring-1 ring-inset", tiers.includes(t) ? "bg-indigo-500/15 text-indigo-200 ring-indigo-500/40" : "text-zinc-400 ring-zinc-700")}>
-                      {t}
-                    </button>
-                  ))}
+              </fieldset>
+              <details className="search-options">
+                <summary><SlidersHorizontal size={16} aria-hidden />Refine search<ChevronDown size={16} aria-hidden /></summary>
+                <div className="search-refinements">
+                  <div className="search-field">
+                    <Label htmlFor="minemp">Minimum size</Label>
+                    <ChoicePicker id="minemp" label="Minimum company size" appearance="charcoal" value={minEmployees} onChange={setMinEmployees}
+                      options={EMPLOYEE_OPTIONS.map(n => ({ value: n, label: n ? `${fmtCount(n)}+ employees` : "Any size" }))} />
+                  </div>
+                  <fieldset className="search-field">
+                    <legend>Regions</legend>
+                    <div className="filter-chips">
+                      {REGION_KEYS.map(k => (
+                        <button key={k} type="button" className="filter-chip" aria-pressed={regions.includes(k)} onClick={() => setRegions(toggle(regions, k))}>
+                          {regions.includes(k) ? <Check size={13} aria-hidden /> : <Plus size={13} aria-hidden />}{REGIONS[k].label}
+                        </button>
+                      ))}
+                    </div>
+                  </fieldset>
+                  <fieldset className="search-field">
+                    <legend>Fit tiers</legend>
+                    <div className="filter-chips">
+                      {TIERS.map(t => (
+                        <button key={t} type="button" className="filter-chip" aria-pressed={tiers.includes(t)} onClick={() => setTiers(toggle(tiers, t))}>
+                          {tiers.includes(t) ? <Check size={13} aria-hidden /> : <Plus size={13} aria-hidden />}{t}
+                        </button>
+                      ))}
+                    </div>
+                  </fieldset>
                 </div>
-              </div>
+              </details>
+              <Button className="search-submit" onClick={find} disabled={!!startedAt || !profile}>
+                {startedAt ? "Finding companies…" : "Find matching companies"}<ArrowRight size={17} aria-hidden />
+              </Button>
             </div>
-            <Button onClick={find} disabled={!!startedAt || !profile}>
-              <Compass className="h-4 w-4" />
-              Find matching companies
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-      ) : null}
-
+          ) : null}
+        </section>
+      </section>
+      {(startedAt || error || result) && <div className="discovery-results space-y-6" ref={resultsRegion} tabIndex={-1} role="region" aria-label="Company search results">
       {startedAt ? (
         <LoadingState
           steps={["Sending your profile to ARIA…", "Searching Clay for matching companies…", "Enriching and scoring each candidate…", "Pulling buying signals…", "Ranking the results…"]}
@@ -146,12 +160,12 @@ export default function FindCompaniesPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs text-zinc-500">
                 {result.results.length} companies · ICP <span className="text-zinc-300">{result.icp_name ?? result.profile}</span>
-                <MetaNote meta={result.meta} />
+
               </p>
               {askHref ? (
                 <Link href={askHref} className={buttonClass("secondary", "sm")}>
                   <MessageSquare className="h-3.5 w-3.5" />
-                  Ask ARIA about these results
+                  Ask about results
                 </Link>
               ) : null}
             </div>
@@ -159,9 +173,8 @@ export default function FindCompaniesPage() {
               <ul className="divide-y divide-zinc-800/70">
                 {result.results.map((c, i) => (
                   <li key={c.domain} className="animate-fade-up" style={{ animationDelay: `${i * 40}ms` }}>
-                    <button
-                      type="button"
-                      onClick={() => router.push(`/accounts/${encodeURIComponent(c.domain)}?profile=${encodeURIComponent(profile)}`)}
+                    <Link
+                      href={`/accounts/${encodeURIComponent(c.domain)}?profile=${encodeURIComponent(resultProfile)}`}
                       className="grid w-full grid-cols-[2rem_1fr_auto] items-center gap-4 px-4 py-3 text-left transition-colors hover:bg-zinc-800/30 md:grid-cols-[2rem_minmax(0,1.4fr)_10rem_2rem_minmax(0,1fr)_1rem]"
                     >
                       <span className="font-mono text-xs text-zinc-500">{i + 1}</span>
@@ -179,42 +192,28 @@ export default function FindCompaniesPage() {
                       <span className="hidden md:block"><ScoreBar score={c.score} /></span>
                       <TierBadge tier={c.tier} />
                       <span className="hidden flex-wrap gap-1 md:flex">
-                        {c.top_signals.map((s) => <SignalChip key={s.signal} name={s.signal} strength={s.strength} />)}
+                        {c.top_signals.filter(s => showsSignal(s.signal)).map((s) => <SignalChip key={s.signal} name={s.signal} strength={s.strength} />)}
                       </span>
                       <ChevronRight className="hidden h-4 w-4 text-zinc-600 md:block" />
-                    </button>
+                    </Link>
                   </li>
                 ))}
               </ul>
             </Card>
+            {result.meta && <details className="studio-note"><summary>Search details</summary><MetaNote meta={result.meta} /></details>}
           </div>
         ) : (
           <EmptyResult meta={result.meta} tiers={tiers} />
         )
       ) : null}
-
-      {!result && !startedAt && !error && list && !noProfile ? (
-        <div className="grid gap-4 md:grid-cols-2">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2"><Compass className="h-4 w-4 text-indigo-300" />Find companies</CardTitle>
-              <CardDescription>Start from your ICP and let ARIA surface matching companies, ranked by fit.</CardDescription>
-            </CardHeader>
-          </Card>
-          <Link href="/accounts" className="group">
-            <Card className="h-full transition-colors group-hover:border-zinc-700">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">Research a company <ArrowRight className="h-4 w-4 text-zinc-500 transition-transform group-hover:translate-x-0.5" /></CardTitle>
-                <CardDescription>Already have accounts in mind? Enter domains to get the score, the breakdown, buying signals and an AI explanation. Live today.</CardDescription>
-              </CardHeader>
-            </Card>
-          </Link>
-        </div>
-      ) : null}
-
-      <p className="text-center text-xs text-zinc-600">
-        <Link href="/about" className="hover:text-zinc-400">How ARIA works</Link>
-      </p>
+      </div>}
+      <ResearchChapter sample={sample} />
+      <WatchChapter />
+      <section className="ask-chapter" aria-labelledby="ask-title">
+        <h2 id="ask-title">Ask about an account.</h2>
+        <p>Bring a company name and a question. ARIA will look for evidence.</p>
+        <Link href="/chat" className="story-action">Ask ARIA</Link>
+      </section>
     </div>
   );
 }
@@ -225,12 +224,12 @@ function ComingSoon({ message, status }: { message?: string | null; status: numb
       <div className="mx-auto grid h-10 w-10 place-items-center rounded-full bg-zinc-800">
         <Clock className="h-5 w-5 text-zinc-300" />
       </div>
-      <div className="mt-3 flex justify-center"><Badge variant="outline">Coming soon: not connected yet</Badge></div>
-      <h2 className="mt-3 text-base font-medium text-zinc-100">Company discovery is on the way</h2>
+
+      <h2 className="mt-3 text-base font-medium text-zinc-100">Company search is unavailable</h2>
       <p className="mx-auto mt-1 max-w-lg text-sm text-zinc-400">{message}</p>
       <p className="mx-auto mt-2 flex max-w-lg justify-center gap-1.5 text-xs text-zinc-500">
         <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-        No companies or scores are shown until the real endpoint answers.{status ? ` (The backend replied HTTP ${status}.)` : ""}
+        {status ? `Service status · HTTP ${status}` : "Try researching a company by domain."}
       </p>
       <div className="mt-5 flex flex-wrap justify-center gap-2">
         <Link href="/accounts" className={buttonClass("primary", "sm")}>Research a company instead <ArrowRight className="h-3.5 w-3.5" /></Link>
@@ -280,5 +279,5 @@ function MetaNote({ meta }: { meta?: DiscoverMeta | null }) {
     const b = meta.budget;
     parts.push(`budget: ${typeof b === "object" ? Object.entries(b as Record<string, unknown>).map(([k, v]) => `${k.replace(/_/g, " ")} ${String(v)}`).join(", ") : String(b)}`);
   }
-  return parts.length ? <span className="text-zinc-600"> · {parts.join(" · ")}</span> : null;
+  return parts.length ? <span className="text-zinc-600">{parts.join(" · ")}</span> : null;
 }

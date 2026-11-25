@@ -1,6 +1,7 @@
 "use client";
 // Loads the user's saved ICP profiles (through /api/icp/profiles) and shows a picker.
 // The backend's built-in profile ("default") is never shown: users only see profiles they saved.
+import { ChoicePicker } from "@/components/choice-picker";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, SlidersHorizontal } from "lucide-react";
@@ -83,23 +84,12 @@ export function usePreferredProfile(list: ProfilesList | null, value: string, se
   }, [list]);
 }
 
-export function ProfileSelect({ value, onChange, list, disabled }: { value: string; onChange: (v: string) => void; list: ProfilesList | null; disabled?: boolean }) {
+export function ProfileSelect({ id, appearance, value, onChange, list, disabled }: { id?: string; appearance?: "charcoal"; value: string; onChange: (v: string) => void; list: ProfilesList | null; disabled?: boolean }) {
   const mine = userProfiles(list);
   return (
-    <select
-      value={value}
-      disabled={disabled || !mine.length}
-      onChange={(e) => onChange(e.target.value)}
-      className="h-9 rounded-lg border border-zinc-800/70 bg-zinc-900/40 px-3 text-sm text-zinc-100 transition-colors hover:border-zinc-700 focus:border-indigo-500/60 focus:outline-none focus:ring-2 focus:ring-indigo-500/25"
-      aria-label="ICP profile"
-    >
-      {!mine.length ? <option value="">No saved profiles</option> : null}
-      {mine.map((p) => (
-        <option key={p.name} value={p.name}>
-          {p.icp_name ?? p.name}
-        </option>
-      ))}
-    </select>
+    <ChoicePicker id={id} appearance={appearance} label="Customer profile" value={value} disabled={disabled}
+      placeholder="No saved profiles" onChange={onChange}
+      options={mine.map(p => ({ value: p.name, label: p.icp_name ?? p.name }))} />
   );
 }
 

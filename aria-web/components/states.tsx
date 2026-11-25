@@ -1,7 +1,7 @@
 "use client";
 // Shared loading and error displays, so every screen handles slow calls and failures the same way.
 import { useEffect, useState } from "react";
-import { CircleCheck, Circle, KeyRound, LoaderCircle, RefreshCw, TriangleAlert } from "lucide-react";
+import { KeyRound, RefreshCw, TriangleAlert } from "lucide-react";
 import type { ApiError } from "@/lib/types";
 import { cn, formatElapsed } from "@/lib/utils";
 import { Button, Card } from "./ui";
@@ -87,7 +87,6 @@ export function ErrorState({ error, onRetry, title, compact = false }: { error: 
           <p className="mt-2 font-mono text-[11px] text-zinc-500">
             {error.error}
             {error.status ? ` · HTTP ${error.status}` : ""}
-            {error.correlation_id ? ` · correlation ${error.correlation_id}` : ""}
           </p>
           {onRetry ? (
             <Button size="sm" variant="outline" className="mt-3" onClick={onRetry}>
@@ -106,10 +105,10 @@ export function useElapsed(startedAt: number | null) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!startedAt) return;
-    const t = setInterval(() => setNow(Date.now()), 250);
+    const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, [startedAt]);
-  return startedAt ? now - startedAt : 0;
+  return startedAt ? Math.max(0, now - startedAt) : 0;
 }
 
 // A loading panel for slow Mule calls: step text that moves on over time, plus an elapsed timer.
@@ -117,23 +116,10 @@ export function LoadingState({ steps, startedAt, stepMs = 6000, hint, className 
   const elapsed = useElapsed(startedAt);
   const current = Math.min(steps.length - 1, Math.floor(elapsed / stepMs));
   return (
-    <Card className={cn("p-5", className)} aria-live="polite">
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <LoaderCircle className="h-5 w-5 animate-spin text-indigo-400" />
-          <p className="text-sm font-medium text-zinc-100">{steps[current]}</p>
-        </div>
-        <span className="rounded-md bg-zinc-800/80 px-2 py-0.5 font-mono text-xs tabular-nums text-zinc-300">{formatElapsed(elapsed)}</span>
-      </div>
-      <ol className="mt-4 space-y-1.5 pl-1">
-        {steps.map((s, i) => (
-          <li key={s} className={cn("flex items-center gap-2 text-xs", i < current ? "text-zinc-400" : i === current ? "text-zinc-200" : "text-zinc-600")}>
-            {i < current ? <CircleCheck className="h-3.5 w-3.5 text-emerald-400" /> : i === current ? <LoaderCircle className="h-3.5 w-3.5 animate-spin text-indigo-400" /> : <Circle className="h-3.5 w-3.5" />}
-            {s}
-          </li>
-        ))}
-      </ol>
-      <p className="mt-4 text-[11px] text-zinc-500">{hint ?? "Live calls usually take 5-60 seconds and can take up to 5 minutes. You can leave this tab open."}</p>
-    </Card>
+    <div className={cn("work-pending", className)}>
+      <span className="paper-loader" aria-hidden="true"><i /><i /><i /></span>
+      <div><p role="status">{steps[current]}</p>{hint && <small>{hint}</small>}</div>
+      <time aria-label="Time elapsed">{formatElapsed(elapsed)}</time>
+    </div>
   );
 }

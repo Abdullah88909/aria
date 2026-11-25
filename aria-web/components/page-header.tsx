@@ -1,15 +1,21 @@
-// The title block at the top of each screen.
 import type { ReactNode } from "react";
 
-export function PageHeader({ eyebrow, title, description, actions }: { eyebrow?: string; title: string; description?: ReactNode; actions?: ReactNode }) {
+type HeaderArt = "research-folder" | "index-cards" | "checklist" | "binoculars";
+
+// A shared paper cover places each illustration beside its page action.
+export function PageHeader({ title, description, art, working = false, actions }: { title: string; description?: ReactNode; art: HeaderArt; working?: boolean; actions?: ReactNode }) {
   return (
-    <div className="mb-2 flex flex-col gap-4 pt-2 sm:flex-row sm:items-end sm:justify-between">
-      <div className="max-w-2xl">
-        {eyebrow ? <p className="mb-1 text-[11px] font-medium text-indigo-400">{eyebrow}</p> : null}
-        <h1 className="text-[28px] font-semibold leading-tight tracking-[-0.02em] text-zinc-50">{title}</h1>
-        {description ? <p className="mt-2 text-sm leading-relaxed text-zinc-400">{description}</p> : null}
+    <header className="studio-cover" data-art={art} data-working={working}>
+      <div className="brief-wrap studio-cover-inner">
+        <div className="studio-title">
+          <h1>{title}</h1>
+          {description && <p>{description}</p>}
+          {actions && <div className="studio-actions">{actions}</div>}
+        </div>
+        <div className="desk-art" aria-hidden="true">
+          <img src={`/artwork/${art}.webp`} alt="" decoding="async" />
+        </div>
       </div>
-      {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
-    </div>
+    </header>
   );
 }

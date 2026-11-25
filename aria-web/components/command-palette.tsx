@@ -2,10 +2,10 @@
 // Cmd+K / Ctrl+K quick switcher (hand-rolled, no extra package): jump to a screen or run a quick action.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Building2, Compass, CornerDownLeft, FlaskConical, Info, MessageSquare, Moon, Search, SlidersHorizontal } from "lucide-react";
+import { Compass, CornerDownLeft, FlaskConical, Info, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { isSampleMode, setSampleMode } from "@/lib/client";
-import { applyTheme } from "./theme";
+import { WORKSPACE_NAV } from "./workspace-nav";
 
 type Item = { id: string; label: string; hint: string; icon: typeof Compass; run: () => void };
 
@@ -20,18 +20,8 @@ export function CommandPalette() {
 
   const items: Item[] = useMemo(
     () => [
-      { id: "find", label: "Find companies", hint: "Go to", icon: Compass, run: () => router.push("/") },
-      { id: "research", label: "Research a company", hint: "Go to", icon: Building2, run: () => router.push("/accounts") },
-      { id: "chat", label: "AI chat", hint: "Go to", icon: MessageSquare, run: () => router.push("/chat") },
-      { id: "setup", label: "Setup / ICP", hint: "Go to", icon: SlidersHorizontal, run: () => router.push("/setup") },
+      ...WORKSPACE_NAV.map(({ href, label, icon }) => ({ id: href, label, icon, hint: "Go to", run: () => router.push(href) })),
       { id: "about", label: "How ARIA works", hint: "Go to", icon: Info, run: () => router.push("/about") },
-      {
-        id: "theme",
-        label: "Toggle light / dark theme",
-        hint: "Action",
-        icon: Moon,
-        run: () => applyTheme(document.documentElement.classList.contains("dark") ? "light" : "dark"),
-      },
       { id: "sample", label: "Toggle sample data mode", hint: "Action", icon: FlaskConical, run: () => setSampleMode(!isSampleMode()) },
     ],
     [router],

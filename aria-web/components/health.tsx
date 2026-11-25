@@ -12,7 +12,7 @@ const LOOK: Record<HealthState | "loading", { dot: string; label: string }> = {
   not_configured: { dot: "bg-amber-400", label: "Credentials needed" },
   unauthorized: { dot: "bg-red-400", label: "Credentials rejected" },
   down: { dot: "bg-red-400", label: "API unreachable" },
-  sample: { dot: "bg-amber-400", label: "Sample mode" },
+  sample: { dot: "bg-indigo-400", label: "Sample mode" },
 };
 
 export function HealthIndicator({ compact = false }: { compact?: boolean }) {
@@ -52,12 +52,9 @@ export function HealthIndicator({ compact = false }: { compact?: boolean }) {
     );
   }
   return (
-    <div title={health?.message} className="rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-3 py-2.5">
-      <div className="flex items-center gap-2 text-xs font-medium text-zinc-200">
-        {dot}
-        {look.label}
-      </div>
-      <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-zinc-500">{health?.message ?? "ARIA backend"}</p>
+    <div title={health?.message} className="flex items-center gap-2 rounded-md px-2.5 py-2 text-xs text-zinc-500">
+      {dot}
+      <span>{look.label}</span>
     </div>
   );
 }

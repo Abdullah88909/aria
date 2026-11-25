@@ -22,6 +22,12 @@ export function isSampleMode(): boolean {
 
 export function setSampleMode(on: boolean) {
   try {
+    // Consume the demo link so it cannot undo the user’s explicit mode switch.
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("sample")) {
+      url.searchParams.delete("sample");
+      window.history.replaceState(window.history.state, "", url);
+    }
     if (on) window.localStorage.setItem(SAMPLE_KEY, "1");
     else window.localStorage.removeItem(SAMPLE_KEY);
   } catch {

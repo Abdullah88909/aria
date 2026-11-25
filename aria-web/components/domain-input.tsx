@@ -189,7 +189,7 @@ export function DomainInput({ value, onChange, max = 10, disabled, initialQuery 
               reset();
             }
           }}
-          placeholder={value.length ? "Add another company…" : "Type a company name or domain, e.g. Salesforce or stripe.com"}
+          placeholder={value.length ? "Add another company…" : "Company name or domain"}
           className="min-w-[200px] flex-1 bg-transparent px-1 py-1 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
           role="combobox"
           aria-label="Add companies by name or domain"
