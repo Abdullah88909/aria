@@ -11,7 +11,9 @@ Usage:
   python3 tests/smoke-test.py --host https://your-mule-host.cloudhub.io
 
 Environment:
-  ARIA_MULE_HOST   override --host from env
+  ARIA_MULE_HOST                        override --host from env
+  ARIA_ANYPOINT_PLATFORM_CLIENT_ID      client_id header for API Manager enforcement
+  ARIA_ANYPOINT_PLATFORM_CLIENT_SECRET  client_secret header for API Manager enforcement
 
 Exit codes:
   0  all checks passed
@@ -28,12 +30,28 @@ import urllib.request
 
 TIMEOUT_ASK_S = 60
 
+# API Manager client enforcement headers (injected via env in CI; empty string = no enforcement locally).
+_CLIENT_ID     = os.environ.get('ARIA_ANYPOINT_PLATFORM_CLIENT_ID', '')
+_CLIENT_SECRET = os.environ.get('ARIA_ANYPOINT_PLATFORM_CLIENT_SECRET', '')
+
+
+def _auth_headers(extra: dict | None = None) -> dict:
+    h = {}
+    if _CLIENT_ID:
+        h['client_id'] = _CLIENT_ID
+    if _CLIENT_SECRET:
+        h['client_secret'] = _CLIENT_SECRET
+    if extra:
+        h.update(extra)
+    return h
+
 
 def get(host: str, path: str, timeout: int = 10) -> tuple:
     """Return (status_code, body_dict). Raises on network error."""
     url = host.rstrip('/') + path
+    req = urllib.request.Request(url, headers=_auth_headers())
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.status, json.loads(resp.read())
     except urllib.error.HTTPError as e:
         return e.code, {}
@@ -46,7 +64,7 @@ def post(host: str, path: str, body: dict, timeout: int = 10) -> tuple:
     url = host.rstrip('/') + path
     data = json.dumps(body).encode()
     req = urllib.request.Request(url, data=data,
-                                 headers={'Content-Type': 'application/json'})
+                                 headers=_auth_headers({'Content-Type': 'application/json'}))
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.status, json.loads(resp.read())
