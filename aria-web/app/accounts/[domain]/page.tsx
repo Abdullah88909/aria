@@ -18,6 +18,8 @@ import { CompanyLogo } from "@/components/company-logo";
 import { EngagePanel } from "@/components/engage";
 
 type Meta = { icp_name: string | null; icp_version: string | null; profile: string; data_note: string | null; correlation_id?: string | null; sample: boolean };
+// Guard against API fields that arrive as objects instead of strings.
+function str(v: unknown): string { return typeof v === "string" ? v : v != null ? JSON.stringify(v) : ""; }
 
 export default function AccountDetailPage() {
   return (
@@ -65,7 +67,8 @@ function Detail({ domain, requestedProfile }: { domain: string; requestedProfile
     if (!r.ok) return setSigErr(r.error);
     const s = r.data.results[0] ?? null;
     setSig(s);
-    setSigNote(r.data.data_note ?? null);
+    const dn = r.data.data_note;
+    setSigNote(typeof dn === "string" ? dn : dn ? JSON.stringify(dn) : null);
     // Remember it in the last run, so the dashboard shows it too.
     const run = loadRun();
     if (run && run.sample === r.sample && s && run.score.results.some((x) => x.domain === domain)) saveRun({ ...run, signals: { ...run.signals, [domain]: s }, signalsDataNote: r.data.data_note ?? run.signalsDataNote });
@@ -81,7 +84,8 @@ function Detail({ domain, requestedProfile }: { domain: string; requestedProfile
       setMeta({ icp_name: run.score.icp_name, icp_version: run.score.icp_version, profile: run.score.icp_profile ?? run.profile, data_note: run.score.data_note, correlation_id: run.score.correlation_id, sample: run.sample });
       if (run.signals[domain]) {
         setSig(run.signals[domain]);
-        setSigNote(run.signalsDataNote ?? null);
+        const sdn = run.signalsDataNote;
+        setSigNote(typeof sdn === "string" ? sdn : sdn ? JSON.stringify(sdn) : null);
       } else void fetchSignals();
     } else {
       void fetchScore(requestedProfile);
@@ -154,7 +158,7 @@ function Detail({ domain, requestedProfile }: { domain: string; requestedProfile
         {scoreAt && <LoadingState steps={["Looking up the company…", "Scoring customer fit…"]} startedAt={scoreAt} stepMs={9000} />}
         {scoreErr && <ErrorState error={scoreErr} onRetry={() => fetchScore(requestedProfile)} />}
         {row?.match_warning && <Callout title="Clay matched a different company">{row.match_warning}</Callout>}
-        {row?.error && !row.match_warning && <Callout title={row.error.code === "CLAY_NOT_FOUND" ? "Clay has no company for this domain" : `Couldn’t score this account (${row.error.code})`}>{row.error.reason || "The company data could not be verified."}</Callout>}
+        {row?.error && !row.match_warning && <Callout title={row.error.code === "CLAY_NOT_FOUND" ? "Clay has no company for this domain" : `Couldn’t score this account (${str(row.error.code)})`}>{str(row.error.reason) || "The company data could not be verified."}</Callout>}
         {/* The overview shows the conclusion. Each disclosure keeps its evidence and provenance together. */}
         <BriefSection id="fit-evidence" icon={ChartNoAxesColumnIncreasing} title="Customer fit" summary={row?.breakdown.length ? `${row.breakdown.length} scoring criteria` : "Score breakdown"}>
           {scoreAt && <Skeleton className="h-20" />}
@@ -176,14 +180,14 @@ function Detail({ domain, requestedProfile }: { domain: string; requestedProfile
                   {criterion.max > 0 && <span className="fit-meter"><ScoreFill percent={row.missing_data.includes(criterion.criterion) ? 0 : pct} /></span>}
                   <small>{criterion.max > 0 ? `${criterion.points} / ${criterion.max}` : NOT_WEIGHTED_LABEL}</small><ChevronDown size={14} />
                 </summary>
-                <p>{meta?.sample ? "Sample value" : "Clay"} · {formatValue(criterion.criterion, criterion.value)}. {criterion.reason}</p>
+                <p>{meta?.sample ? "Sample value" : "Clay"} · {formatValue(criterion.criterion, criterion.value)}. {str(criterion.reason)}</p>
               </details>
             );
           })}
           {row && <details className="studio-note"><summary>{typeof row.data_coverage === "number" ? `Data coverage · ${row.data_coverage}%` : "Data coverage and sources"}</summary>
             {row.missing_data.length > 0 && <p>Missing fields earn zero points. Unavailable fields include {row.missing_data.map(key => key.replace(/_/g, " ")).join(", ")}.</p>}
             {meta?.icp_version && <p>Profile version {meta.icp_version}</p>}
-            {meta?.data_note && <p>{meta.data_note}</p>}
+            {meta?.data_note && <p>{typeof meta.data_note === "string" ? meta.data_note : JSON.stringify(meta.data_note)}</p>}
           </details>}
         </BriefSection>
 
@@ -191,10 +195,10 @@ function Detail({ domain, requestedProfile }: { domain: string; requestedProfile
           {sigAt && <LoadingState steps={["Searching for news, funding and hiring…", "Checking the evidence…"]} startedAt={sigAt} stepMs={10000} />}
           {sigErr && <ErrorState error={sigErr} onRetry={fetchSignals} />}
           {sig && <>
-            {sig.error && <Callout title="Signal check unavailable">{sig.error.reason ?? sig.error.code}</Callout>}
+            {sig.error && <Callout title="Signal check unavailable">{str(sig.error.reason ?? sig.error.code)}</Callout>}
 
             {!visibleSignals.length && !sig.error && <p className="brief-context">No signal evidence is available for this account.</p>}
-            {sig.clay_error && <p className="brief-context">Company lookup failed ({sig.clay_error.code}). Signals use web search only.</p>}
+            {sig.clay_error && <p className="brief-context">Company lookup failed ({str(sig.clay_error.code)}). Signals use web search only.</p>}
             {sig.match_warning && <Callout title="Company match needs review">{sig.match_warning}</Callout>}
             {activeSignal && <>
               <div className="signal-picker" role="group" aria-label="Choose a buying signal">
@@ -287,7 +291,7 @@ function AiReaderNote({ r }: { r: NonNullable<SignalsResult["ai_reader"]> }) {
       <summary className="cursor-pointer">{text}</summary>
       {r.rejected.length ? (
         <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-zinc-500">
-          {r.rejected.map((x, i) => <li key={i}>{x.result ?? "?"} ({x.type ?? "?"}): {x.reason}</li>)}
+          {r.rejected.map((x, i) => <li key={i}>{str(x.result) || "?"} ({str(x.type) || "?"}): {str(x.reason)}</li>)}
         </ul>
       ) : null}
     </details>

@@ -294,7 +294,7 @@ function Accounts() {
               </p>
             ) : null}
             {run.score.data_note ? (
-              <details className="studio-note"><summary>Data sources</summary><p>{run.score.data_note}</p></details>
+              <details className="studio-note"><summary>Data sources</summary><p>{typeof run.score.data_note === "string" ? run.score.data_note : JSON.stringify(run.score.data_note)}</p></details>
             ) : null}
           </div>
         ) : null}
