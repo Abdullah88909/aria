@@ -7,16 +7,10 @@
     <http:request-connection protocol="HTTPS" host="api.tavily.com" port="443" />
   </http:request-config>
 
-  <!-- AC-122: How to reach Apollo's MCP server: host is fixed here, so the AI can never redirect Mule. -->
-  <mcp:client-config name="ARIA_Apollo_MCP" clientName="aria" clientVersion="1.0">
-    <!-- Streamable HTTP transport to Apollo's MCP endpoint. -->
-    <mcp:streamable-http-client-connection serverUrl="https://mcp.apollo.io" mcpEndpointPath="/mcp">
-      <!-- The key goes as Bearer in every MCP request via a default header; never logged. -->
-      <mcp:default-request-headers>
-        <mcp:default-request-header key="Authorization" value="Bearer ${apollo.apiKey}" />
-      </mcp:default-request-headers>
-    </mcp:streamable-http-client-connection>
-  </mcp:client-config>
+  <!-- AC-122: How to reach Apollo's direct enrichment API: host is fixed here. -->
+  <http:request-config name="ARIA_Apollo_API">
+    <http:request-connection protocol="HTTPS" host="api.apollo.io" port="443" />
+  </http:request-config>
 
   <!-- AC-127: How to reach Google Maps MCP server: host is fixed here. -->
   <mcp:client-config name="ARIA_Maps_MCP" clientName="aria" clientVersion="1.0">
@@ -130,39 +124,33 @@
     <!-- Start with no failure reason; filled in only if something goes wrong. -->
     <set-variable variableName="apolloError" value="#[null]" />
     <set-variable variableName="apolloStatus" value="#[null]" />
-    <!-- Build the Apollo request body: {domain: vars.toolCall.query}. -->
+    <!-- Build the Apollo request body as JSON for the direct REST API. -->
     <ee:transform>
       <ee:message>
         <ee:set-payload><![CDATA[%dw 2.0
-// Apollo MCP expects a plain Java map with the company domain.
-output application/java
+// Apollo /v1/organizations/enrich expects {domain}.
+output application/json
 ---
 {domain: (vars.toolCall.query default "") as String}]]></ee:set-payload>
       </ee:message>
     </ee:transform>
-    <!-- try: catch MCP transport problems so they are reported as apollo failures. -->
+    <!-- try: catch HTTP transport problems so they are reported as apollo failures. -->
     <try>
-      <!-- Call Apollo's company_enrich tool via MCP; payload (Java map) is the tool input. -->
-      <mcp:call-tool config-ref="ARIA_Apollo_MCP" toolName="company_enrich" />
-      <!-- Inspect the MCP protocol result. -->
-      <choice>
-        <when expression="#[payload.error == true]">
-          <set-variable variableName="apolloError" value="provider_error" />
-        </when>
-        <otherwise>
-          <!-- Expose the JSON text from the first content item. -->
-          <set-payload value="#[payload.contents[0].text default '{}']" />
-          <set-variable variableName="apolloStatus" value="#[200]" />
-        </otherwise>
-      </choice>
+      <!-- POST to Apollo's direct organization enrichment API. -->
+      <http:request config-ref="ARIA_Apollo_API" method="POST" path="/v1/organizations/enrich">
+        <!-- API key goes in x-api-key header; never logged. -->
+        <http:headers><![CDATA[#[{"x-api-key": p('apollo.apiKey'), "Content-Type": "application/json"}]]]></http:headers>
+        <http:response-validator><http:success-status-code-validator values="200" /></http:response-validator>
+      </http:request>
+      <set-variable variableName="apolloStatus" value="#[200]" />
       <error-handler>
-        <on-error-continue type="MCP:REQUEST_TIMEOUT">
+        <on-error-continue type="HTTP:TIMEOUT">
           <set-variable variableName="apolloError" value="timeout" />
         </on-error-continue>
         <on-error-continue type="MULE:CONNECTIVITY">
           <set-variable variableName="apolloError" value="unreachable" />
         </on-error-continue>
-        <on-error-continue type="MCP:*">
+        <on-error-continue type="HTTP:*">
           <set-variable variableName="apolloError" value="provider_error" />
         </on-error-continue>
       </error-handler>
@@ -171,7 +159,7 @@ output application/java
     <choice>
       <when expression="#[vars.apolloError != null]">
         <logger level="WARN" message='#[output text/plain --- "ARIA tool apollo_research failed, reason=" ++ vars.apolloError ++ ", correlation_id=" ++ correlationId]' />
-        <raise-error type="ARIA:APOLLO_FAILED" description="Apollo MCP could not be reached or returned an error." />
+        <raise-error type="ARIA:APOLLO_FAILED" description="Apollo API could not be reached or returned an error." />
       </when>
       <when expression="#[vars.apolloStatus == 200]">
         <!-- Shape the response with apollo-response.dwl. -->
@@ -186,7 +174,7 @@ output application/java
       <otherwise>
         <set-variable variableName="apolloError" value="provider_error" />
         <logger level="WARN" message='#[output text/plain --- "ARIA tool apollo_research unexpected state, correlation_id=" ++ correlationId]' />
-        <raise-error type="ARIA:APOLLO_FAILED" description="Apollo MCP returned an unexpected response." />
+        <raise-error type="ARIA:APOLLO_FAILED" description="Apollo API returned an unexpected response." />
       </otherwise>
     </choice>
   </flow>
