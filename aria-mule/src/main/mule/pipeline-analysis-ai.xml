@@ -55,6 +55,13 @@ payload]]></ee:set-payload>
         <ee:set-variable variableName="pipelineAnalysis" resource="dw/pipeline-analysis-ai-response.dwl" />
       </ee:variables>
     </ee:transform>
+    <error-handler>
+      <!-- Catch any expression or runtime error from the parse transform so the ask flow falls back to rules. -->
+      <on-error-continue enableNotifications="false" logException="true" type="ANY">
+        <set-variable variableName="pipelineAiStatus" value="#[500]" />
+        <set-variable variableName="pipelineAnalysis" value="#[null]" />
+      </on-error-continue>
+    </error-handler>
   </flow>
 
 </mule>

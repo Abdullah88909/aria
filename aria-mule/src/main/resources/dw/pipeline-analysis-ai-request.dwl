@@ -34,7 +34,7 @@ var sigsText = if (isEmpty(detectedSigs)) "No signals detected."
   max_tokens: 512,
   stream: false,
   system: "You are ARIA's analysis step. Given a structured research pack for one prospect account, produce a decision in valid JSON. Your JSON must have exactly these keys: readings (object with fit, timing, coverage, relationship), evidence_against (array), action (string), reason (string), what_would_change (string). Actions: contact, research, watch, skip, hand_to_owner. Fit values: strong, mid, weak, unknown. Timing values: hot, warm, none, unknown. Coverage values: sufficient, thin. Relationship values: none, customer, open_opportunity, owned_and_active, opted_out. Reply with ONLY the JSON object, no markdown, no explanation.",
-  tool_choice: {"type": "none"},
+  // No tools in this request; omit tool_choice entirely (Anthropic rejects tool_choice without a tools array).
   messages: [{
     role: "user",
     content: "Analyse this prospect account and return your decision as JSON.\n\n"
