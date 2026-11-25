@@ -1,6 +1,6 @@
 %dw 2.0
-// Build the argument map for Tavily's MCP tool call from one checked tool call.
-output application/java
+// Build the JSON body for Tavily's direct REST API POST /search.
+output application/json
 ---
 {
   // The search words: a buying-signal query (vars.searchSpec) or the checked tool call.
