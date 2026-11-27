@@ -8,7 +8,7 @@ Abdullah approves acceptance criteria and merges every PR. No loop does either.
 | Phase | Name | Status | Branch | PR |
 |---|---|---|---|---|
 | 0 | Workspace and harness | Merged | `chore/harness` | #1 |
-| 0b | Harness completion (skills, agents, models, handoff, Codex mirror) | Committed, not merged | `chore/harness-2` | — |
+| 0b | Harness completion (skills, agents, models, handoff, Codex mirror) | Merged | `chore/harness-2` | #33 |
 | 1 | Discovery and decisions (no product code) | Merged | `docs/phase-1-discovery` | #5, #13 |
 | 2 | Decision model and trust fixes | Merged | `docs/phase-2-decision-model` | #7, #8, #9, #10, #11 |
 | 3 | Salesforce-native layer | Merged | `feat/phase-3-salesforce` | #12, #14 |
