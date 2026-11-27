@@ -4,6 +4,8 @@ ARIA is a decision assistant a sales rep can argue with: one action per account
 (Contact, Research, Watch, Skip), every fact behind it visible, and a safe path through
 CRM, approval, send, inbound and outcome. Full plan: `docs/PLAN.md` (Part A product, Part B engineering).
 
+**Start every new chat by reading `docs/HANDOFF.md`.** It says what is merged, what is in progress and what to do next.
+
 ## The product rule
 
 The AI reads and writes drafts. MuleSoft verifies, connects and governs. DataWeave does the math.

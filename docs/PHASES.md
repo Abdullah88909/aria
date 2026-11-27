@@ -8,6 +8,7 @@ Abdullah approves acceptance criteria and merges every PR. No loop does either.
 | Phase | Name | Status | Branch | PR |
 |---|---|---|---|---|
 | 0 | Workspace and harness | Merged | `chore/harness` | #1 |
+| 0b | Harness completion (skills, agents, models, handoff, Codex mirror) | In progress | `chore/harness-2` | — |
 | 1 | Discovery and decisions (no product code) | Merged | `docs/phase-1-discovery` | #5, #13 |
 | 2 | Decision model and trust fixes | Merged | `docs/phase-2-decision-model` | #7, #8, #9, #10, #11 |
 | 3 | Salesforce-native layer | Merged | `feat/phase-3-salesforce` | #12, #14 |
@@ -16,7 +17,8 @@ Abdullah approves acceptance criteria and merges every PR. No loop does either.
 | 4 | Outreach lifecycle | Merged | `feat/phase-4-outreach` | #15, #16, #17, #18, #19, #20 |
 | 5 | Inbound and crossover | Merged | `feat/phase-5-inbound` | #22, #24 |
 | 6 | AI judgment and evaluation | Merged | `feat/phase-6-eval` | #27 |
-| 7 | Agentforce, observability, reporting | In progress | `feat/phase-7-observability` | — |
+| 7 | Agentforce, observability, reporting | Merged | `feat/phase-7-observability` | #28 |
+| 7b | Live verification and provider swap (Tavily to Exa) | Planned, after 0b | — | — |
 | 8 | Demo and story | Not started | — | — |
 
 Update this table in the phase's PR. Nothing else needs to change.
