@@ -42,10 +42,10 @@
         <raise-error type="ARIA:SEARCH_NOT_CONFIGURED" description="The search key is not set on this server." />
       </when>
     </choice>
-    <!-- Start with no failure reason; it is filled in only if something goes wrong. -->
     <set-variable variableName="searchError" value="#[null]" />
-    <!-- Start with no Tavily status; it is filled in after the call. -->
     <set-variable variableName="searchStatus" value="#[null]" />
+    <!-- AC-161: capture start time for latency measurement. -->
+    <set-variable variableName="searchStartMs" value="#[now() as Number]" />
     <!-- AC-157: Build the Exa request body (see dw/web-search-request.dwl). -->
     <ee:transform>
       <ee:message>
@@ -85,7 +85,8 @@
             <ee:set-payload resource="dw/web-search-response.dwl" />
           </ee:message>
         </ee:transform>
-        <logger level="INFO" message='#[output text/plain --- "ARIA tool web_search done, results=" ++ (sizeOf(payload) as String) ++ ", correlation_id=" ++ correlationId]' />
+        <!-- AC-161: structured latency+status log; no query text or key. -->
+        <logger level="INFO" message='#[output text/plain --- "ARIA svc=exa status=200 latency_ms=" ++ ((now() as Number - vars.searchStartMs) as String) ++ " ok=true results=" ++ (sizeOf(payload) as String) ++ " correlation_id=" ++ correlationId]' />
       </when>
       <otherwise>
         <set-variable variableName="searchError" value="provider_error" />
@@ -106,9 +107,10 @@
         <raise-error type="ARIA:APOLLO_NOT_CONFIGURED" description="The Apollo key is not set on this server." />
       </when>
     </choice>
-    <!-- Start with no failure reason; filled in only if something goes wrong. -->
     <set-variable variableName="apolloError" value="#[null]" />
     <set-variable variableName="apolloStatus" value="#[null]" />
+    <!-- AC-161: capture start time for latency. -->
+    <set-variable variableName="apolloStartMs" value="#[now() as Number]" />
     <!-- Build the Apollo request body as JSON for the direct REST API. -->
     <ee:transform>
       <ee:message>
@@ -153,8 +155,8 @@ output application/json
             <ee:set-payload resource="dw/apollo-response.dwl" />
           </ee:message>
         </ee:transform>
-        <!-- Log only found/not-found (no names or contacts). -->
-        <logger level="INFO" message='#[output text/plain --- "ARIA tool apollo_research done, contacts=" ++ (sizeOf(payload.contacts default []) as String) ++ ", correlation_id=" ++ correlationId]' />
+        <!-- AC-161: structured latency+status log; no domain or key. -->
+        <logger level="INFO" message='#[output text/plain --- "ARIA svc=apollo status=200 latency_ms=" ++ ((now() as Number - vars.apolloStartMs) as String) ++ " ok=true contacts=" ++ (sizeOf(payload.contacts default []) as String) ++ " correlation_id=" ++ correlationId]' />
       </when>
       <otherwise>
         <set-variable variableName="apolloError" value="provider_error" />

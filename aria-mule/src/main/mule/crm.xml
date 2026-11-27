@@ -356,6 +356,15 @@ var apl  = vars.pipelineApolloResult default {contacts: [], tech_stack: []}
                   </error-handler>
                 </try>
 
+                <!-- AC-162: one summary line listing every service with pass/skip/fail. -->
+                <logger level="INFO" message='#[output text/plain ---
+                  "ARIA crm_sync_summary"
+                  ++ " icp=" ++ (if (vars.briefFit is Object and (vars.briefFit.data_coverage default 0) > 0) "pass" else "fail")
+                  ++ " signals=" ++ (if (vars.briefTiming is Object and (vars.briefTiming.clay_error == null)) "pass" else "fail")
+                  ++ " apollo=" ++ (if (not isEmpty(vars.pipelineApolloResult.contacts default [])) "pass" else if (isEmpty(trim(p("apollo.apiKey") default ""))) "skip" else "fail")
+                  ++ " ai=" ++ (if (vars.pipelineAnalysis is Object) "pass" else if (isEmpty(trim(p("anthropic.apiKey") default ""))) "skip" else "fail")
+                  ++ " sf=" ++ (if (vars.accountSave.ok default false) "pass" else "fail")
+                  ++ " correlation_id=" ++ correlationId]' />
                 <!-- The reply with links to open the records in Salesforce. -->
                 <set-variable variableName="httpStatus" value="#[if (vars.taskSave.ok) 200 else 207]" />
                 <!-- {account, task, verdict, rating}. -->

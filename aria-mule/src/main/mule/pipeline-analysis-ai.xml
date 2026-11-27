@@ -26,6 +26,8 @@
         <ee:set-payload resource="dw/pipeline-analysis-ai-request.dwl" />
       </ee:message>
     </ee:transform>
+    <!-- AC-161: capture start time for latency. -->
+    <set-variable variableName="aiStartMs" value="#[now() as Number]" />
     <!-- Call the Anthropic Messages API (no tools, single-turn). -->
     <set-variable variableName="step" value="pipeline_analysis_ai_call" />
     <http:request method="POST"
@@ -38,8 +40,9 @@
         <http:success-status-code-validator values="1..599" />
       </http:response-validator>
     </http:request>
-    <!-- Store response status for error handling. -->
     <set-variable variableName="pipelineAiStatus" value="#[attributes.statusCode]" />
+    <!-- AC-161: structured latency+status log; no prompt text or key. -->
+    <logger level="INFO" message='#[output text/plain --- "ARIA svc=anthropic status=" ++ (vars.pipelineAiStatus as String) ++ " latency_ms=" ++ ((now() as Number - vars.aiStartMs) as String) ++ " ok=" ++ ((vars.pipelineAiStatus == 200) as String) ++ " correlation_id=" ++ correlationId]' />
     <set-variable variableName="step" value="pipeline_analysis_ai_parse" />
     <!-- Parse the response body into the analysis output shape. -->
     <ee:transform>
