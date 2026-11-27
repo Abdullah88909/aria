@@ -31,9 +31,9 @@
                                         {row.accountName}
                                     </a>
                                 </div>
-                                <!-- Action badge -->
+                                <!-- Action badge: green=Contact, yellow=Watch, red=Skip, grey=Research -->
                                 <div class="slds-col slds-shrink">
-                                    <span class="slds-badge">{row.actionLabel}</span>
+                                    <span class={row.actionBadgeClass}>{row.actionLabel}</span>
                                 </div>
                                 <!-- Route badge -->
                                 <template if:true={row.routeLabel}>

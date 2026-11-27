@@ -12,6 +12,14 @@ const ROUTE_LABELS = {
     none:              null
 };
 
+// Badge CSS class per action: Contact=success (green), Watch=warning (yellow), Skip=error (red), Research=default.
+const ACTION_BADGE_CLASS = {
+    Contact:  'slds-badge slds-theme_success',
+    Watch:    'slds-badge slds-theme_warning',
+    Skip:     'slds-badge slds-theme_error',
+    Research: 'slds-badge slds-theme_shade'
+};
+
 const CHANGE_HINT_MAX = 120;
 
 export default class AriaQueue extends NavigationMixin(LightningElement) {
@@ -42,7 +50,8 @@ export default class AriaQueue extends NavigationMixin(LightningElement) {
                 id:          r.Id,
                 accountId:   r.Account__c,
                 accountName: r.Account__r ? r.Account__r.Name : r.Account__c,
-                actionLabel: r.Action__c || '—',
+                actionLabel:      r.Action__c || '—',
+                actionBadgeClass: ACTION_BADGE_CLASS[r.Action__c] || 'slds-badge',
                 routeLabel:  ROUTE_LABELS[r.Route__c] || null,
                 changeHint:  hint.length > CHANGE_HINT_MAX ? hint.slice(0, CHANGE_HINT_MAX) + '…' : (hint || null)
             };

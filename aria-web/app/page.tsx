@@ -1,7 +1,7 @@
 "use client";
-// HOME: Find companies. Pick an ICP profile, a limit and simple filters, and ARIA returns
-// a ranked list of matching companies. The Mule endpoint behind this is planned, not live yet,
-// so today this shows an honest "Coming soon" state. It never shows made-up companies.
+// HOME: Find companies. Pick an ICP profile, a limit and simple filters; ARIA calls
+// /api/companies/discover and returns a ranked list. Shows a ComingSoon card only when
+// Mule is not yet configured (result.available === false). Never shows made-up companies.
 import { ChoicePicker } from "@/components/choice-picker";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
