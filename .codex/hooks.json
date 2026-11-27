@@ -1,0 +1,45 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/Users/muhammadabdullah/Projects/aria/.codex/hooks/guard-goalposts.sh'"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/Users/muhammadabdullah/Projects/aria/.codex/hooks/guard-bash.sh'"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/Users/muhammadabdullah/Projects/aria/.codex/hooks/format-on-edit.sh'"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/Users/muhammadabdullah/Projects/aria/.codex/hooks/session-start.sh'"
+          }
+        ]
+      }
+    ]
+  }
+}

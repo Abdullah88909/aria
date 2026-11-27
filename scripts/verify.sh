@@ -17,7 +17,7 @@ cd "$root" || exit 1
 [ -z "${DW_HOME:-}" ] && [ -d "$HOME/.local/opt/dw-2.12.3" ] && export DW_HOME="$HOME/.local/opt/dw-2.12.3"
 
 # Which gates to run: arguments, or all of them.
-gates="${*:-hooks canary graph dw web mule}"
+gates="${*:-hooks canary graph mirror dw web mule}"
 
 # Where each gate's full output goes (the table only shows the verdict).
 logs="${ARIA_VERIFY_LOGS:-$(mktemp -d)}"
@@ -45,6 +45,8 @@ for g in $gates; do
     web) if [ -d aria-web/node_modules ]; then run_gate web npm --prefix aria-web run typecheck; else record web SKIP "aria-web/node_modules missing (npm ci)"; fi ;;
     # Mule package (needs a working Java 17 and the Exchange login in ~/.m2/settings.xml).
     mule) if [ -n "${JAVA_HOME:-}" ] && "$JAVA_HOME/bin/java" -version >/dev/null 2>&1 && command -v mvn >/dev/null 2>&1; then run_gate mule mvn -B -ntp -q -f aria-mule/pom.xml package -DskipTests; else record mule SKIP "no working JAVA_HOME or mvn"; fi ;;
+    # The Codex copy of the harness (.agents/, .codex/) matches the Claude skills and agents.
+    mirror) run_gate mirror python3 scripts/harness-mirror.py --check ;;
     # A typo in a gate name is a failure, not a silent skip.
     *) record "$g" FAIL "unknown gate" ;;
   esac
