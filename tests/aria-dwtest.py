@@ -41,11 +41,14 @@ reply1 = {"id": "msg_1", "type": "message", "role": "assistant", "model": "nvidi
               {"type": "tool_use", "id": "toolu_01", "name": "web_search", "input": {"query": " latest Mule 4 runtime version "}}],
   "stop_reason": "tool_use", "stop_sequence": None,
   "usage": {"input_tokens": 312, "output_tokens": 88, "cache_read_input_tokens": None}}
-tavily = {"query": "latest Mule 4 runtime version", "answer": None, "images": [], "response_time": 1.2, "request_id": "r1",
-  "results": [{"title": "Mule runtime release notes", "url": "https://docs.mulesoft.com/release-notes/mule-runtime/mule-4.10", "content": "Mule 4.10 ... " * 60, "score": 0.9, "raw_content": None},
-              {"title": None, "url": "https://example.com/b", "content": None, "score": 0.5},
+# AC-156-158: Exa replaces Tavily — fixture uses Exa response shape.
+exa_search = {"requestId": "r1", "resolvedSearchType": "neural",
+  "results": [{"title": "Mule runtime release notes", "url": "https://docs.mulesoft.com/release-notes/mule-runtime/mule-4.10", "highlights": ["Mule 4.10 " * 55], "publishedDate": "2024-03-01", "score": 0.9},
+              {"title": None, "url": "https://example.com/b", "highlights": [], "score": 0.5},
               "not-an-object",
-              {"title": "Dup", "url": "https://docs.mulesoft.com/release-notes/mule-runtime/mule-4.10", "content": "x", "score": 0.4}]}
+              {"title": "Dup", "url": "https://docs.mulesoft.com/release-notes/mule-runtime/mule-4.10", "highlights": ["x"], "score": 0.4}]}
+# Keep tavily name as alias so the existing loop-flow tests that reference it still work.
+tavily = exa_search
 v = {"validation": {"ok": True, "question": "What is the latest Mule 4 runtime version? Cite sources."}, "maxToolRounds": 3}
 start = run('start-loop.dwl', {}, v)
 check('start-loop: messages is a list with the question', isinstance(start['messages'], list) and start['messages'][0]['role'] == 'user')
@@ -63,11 +66,20 @@ check('validate-tool-calls: ok, trimmed query', v['toolCheck'].get('ok') is True
 v['toolResults'] = []
 v['toolCall'] = v['toolCheck']['calls'][0]
 treq = run('web-search-request.dwl', {}, v)
-check('tavily request body', treq == {'query': 'latest Mule 4 runtime version', 'search_depth': 'basic', 'max_results': 5, 'include_answer': False, 'include_raw_content': False, 'include_images': False})
-results = run('web-search-response.dwl', tavily, v)
-check('tavily response: 3 objects kept, only title/url/snippet, snippet<=500, null->""', len(results) == 3 and all(sorted(r) == ['snippet', 'title', 'url'] for r in results) and len(results[0]['snippet']) == 500 and results[1]['title'] == '' and results[1]['snippet'] == '')
-check('tavily response as raw text body', len(run('web-search-response.dwl', json.dumps(tavily), v, ext='txt')) == 3)
-check('tavily response garbage body -> []', run('web-search-response.dwl', 'oops not json', v, ext='txt') == [])
+# AC-157: Exa request shape — neural search with highlights, no Tavily fields.
+check('exa request body', treq == {'query': 'latest Mule 4 runtime version', 'numResults': 5, 'type': 'neural', 'useAutoprompt': True, 'contents': {'highlights': {'numSentences': 2, 'highlightsPerUrl': 1}}})
+# AC-157: date filter maps to startPublishedDate.
+check('exa request startPublishedDate', run('web-search-request.dwl', {}, dict(v, searchSpec={'query': 'q', 'start_date': '2024-01-01'})).get('startPublishedDate') == '2024-01-01')
+results = run('web-search-response.dwl', exa_search, v)
+# AC-158: 3 objects kept (non-object dropped), only title/url/snippet, snippet<=500, empty highlights->"", published_date present on first result.
+check('exa response: 3 objects kept, only title/url/snippet(+pub_date), snippet<=500, empty highlights->""',
+      len(results) == 3
+      and all(set(r.keys()) <= {'snippet', 'title', 'url', 'published_date'} for r in results)
+      and len(results[0]['snippet']) == 500
+      and results[1]['snippet'] == ''
+      and results[0].get('published_date') == '2024-03-01')
+check('exa response as raw text body', len(run('web-search-response.dwl', json.dumps(exa_search), v, ext='txt')) == 3)
+check('exa response garbage body -> []', run('web-search-response.dwl', 'oops not json', v, ext='txt') == [])
 rec = run('add-tool-result.dwl', results, v)
 check('add-tool-result: tool_result linked to toolu_01, content is a string', rec['toolResults'][0]['type'] == 'tool_result' and rec['toolResults'][0]['tool_use_id'] == 'toolu_01' and isinstance(rec['toolResults'][0]['content'], str))
 check('add-tool-result: sources deduped', rec['sources'] == ['https://docs.mulesoft.com/release-notes/mule-runtime/mule-4.10', 'https://example.com/b'])
@@ -308,9 +320,28 @@ NOW = calendar.timegm((2026, 11, 13, 12, 0, 0))
 def rfc(days_ago):
     return time.strftime('%a, %d %b %Y %H:%M:%S GMT', time.gmtime(NOW - days_ago * 86400))
 def tav(results):
-    return run('web-search-response.dwl', {"query": "q", "results": results, "response_time": 0.8}, v)
+    # AC-156-158: convert legacy Tavily-shaped test data to Exa shape before passing to web-search-response.dwl.
+    exa_results = []
+    for r in results:
+        if isinstance(r, dict):
+            er = dict(r)
+            if 'content' in er:
+                er['highlights'] = [er.pop('content')] if er['content'] else []
+            if 'published_date' in er:
+                er['publishedDate'] = er.pop('published_date')
+            exa_results.append(er)
+        else:
+            exa_results.append(r)
+    return run('web-search-response.dwl', {"query": "q", "results": exa_results, "response_time": 0.8}, v)
+# AC-157: Exa request for a signal spec — topic is ignored (Exa has no topic param), start_date -> startPublishedDate.
 spec_req = run('web-search-request.dwl', {}, dict(v, searchSpec={'query': 'Stripe news', 'topic': 'news', 'start_date': '2026-08-15'}))
-check('B: Tavily body for a signal: topic news + start_date + published dates', spec_req['query'] == 'Stripe news' and spec_req['topic'] == 'news' and spec_req['start_date'] == '2026-08-15' and spec_req['include_published_date'] is True and spec_req['search_depth'] == 'basic' and spec_req['max_results'] == 5)
+check('B: Exa body for a signal: query + startPublishedDate, neural type, no Tavily fields',
+      spec_req['query'] == 'Stripe news'
+      and spec_req.get('startPublishedDate') == '2026-08-15'
+      and spec_req.get('type') == 'neural'
+      and spec_req.get('numResults') == 5
+      and 'topic' not in spec_req
+      and 'search_depth' not in spec_req)
 check('B: plain web_search body unchanged when no signal spec', run('web-search-request.dwl', {}, v) == treq)
 news_raw = [
   {"title": "Stripe launches stablecoin accounts in 101 countries", "url": "https://techcrunch.com/2026/10/30/stripe-stablecoin", "content": "Stripe said on Thursday ...", "score": 0.8, "published_date": rfc(14)},

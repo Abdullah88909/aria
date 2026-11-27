@@ -12,7 +12,7 @@ Entry points: `aria-tool-buying-signals` (AI tool `buying_signals`, called only 
 `aria-signals-http` (POST /api/v1/signals, routed from main.xml behind Client ID Enforcement).
 Discover (discover.xml:476) calls `aria-signals-for-account` directly, which skips the Clay lookup and the AI reader.
 
-### Requirement: Plan four Tavily searches per account
+### Requirement: Plan four Exa searches per account
 <!-- id: signals-specs.dwl -->
 <!-- enforced: signals.xml:aria-signals-for-account / dw/signals-specs.dwl, dw/web-search-request.dwl -->
 <!-- test: B: 4 search specs; news/hiring 90 days, funding 365 days, tech undated | B: specs use the domain when Clay did not match | 3: tech search query aims at own pages, job posts, customer stories -->
@@ -21,8 +21,8 @@ The system SHALL build four search specs: `news` (query `<name> <domain> news`, 
 `funding` (`<name> funding round raises valuation investment`, topic news, today-365d), `hiring`
 (`<name> hiring jobs careers open roles`, today-90d, no topic) and `tech` (`<name> <domain> customer story jobs Salesforce SAP Oracle Workday ServiceNow NetSuite`, no date).
 `<name>` MUST be the Clay profile name only when `profile.found` is true, `match_warning` is null and name is a string;
-otherwise the domain. It is cut to 80 characters. Each search is Tavily `basic`, `max_results: 5`, no raw page content,
-and `include_published_date: true` when a start_date is set.
+otherwise the domain. It is cut to 80 characters. Each search is Exa neural search, `numResults: 5`, highlights requested
+(2 sentences per URL), and `startPublishedDate` set when a start_date is present.
 
 #### Scenario: Clay name mismatch
 - **WHEN** the Clay profile has a `match_warning` and lookupDomain is `salesforce.com`
@@ -38,7 +38,7 @@ The four searches MUST run in a scatter-gather with a 20 000 ms group timeout; e
 (reasons seen in tools.xml: `timeout`, `unreachable`, `provider_error`). If the whole group fails or times out, all
 four SHALL become `{ok: false, reason: "timeout"}` and a WARN log with only the error identifier and correlation id.
 A missing route result becomes `{ok: false, reason: "no_result"}`. `vars.searchSpec` is reset to null afterwards and
-`vars.tavilyCalls` is incremented by 4 regardless of how many searches actually succeeded.
+`vars.exaCalls` is incremented by 4 regardless of how many searches actually succeeded.
 
 #### Scenario: Group timeout
 - **WHEN** the scatter-gather exceeds 20 s
@@ -177,7 +177,7 @@ Only on HTTP 200 the system SHALL parse the substring from the first `{` to the 
 Findings are deduplicated by `result` (first kept) BEFORE checks. A finding is verified only if, in order: its
 `result` id is one of the candidates; `type` is funding|hiring|event; the normalised quote (lower case, curly quotes
 straightened, whitespace collapsed, trimmed) is 12-220 chars; it is a substring of the normalised candidate
-`title + " " + snippet` (the Tavily `content` cut to 500 chars) - no web page is fetched; for funding: company not public,
+`title + " " + snippet` (the Exa `content` cut to 500 chars) - no web page is fetched; for funding: company not public,
 `age_days` non-null and <= 365, and a non-"null" amount (leading `$` stripped, normalised) is a substring of the quote;
 for event: `age_days` non-null and <= 90. Hiring has no date check. There is no check that the quote names the company
 (entity check is only the candidate "about us" substring filter). Verified items carry Mule's `url`, `date`,
@@ -258,7 +258,7 @@ removed keeping first order. Then 503 `CLAY_NOT_CONFIGURED` if `clay.apiKey` is 
 Domains SHALL be processed one at a time. A domain is started only if fewer than 180 000 ms have elapsed since the
 batch began; otherwise its row gets `error: {code: "SKIPPED_TIME_BUDGET", reason: "time_budget"}` and empty signals/
 default summary. Each row: `{domain, company, signals, summary, ai_reader?, clay_error?, match_warning?, error?}`.
-The 200 reply is `{results, tavily_calls, data_note, correlation_id}`. Unexpected errors SHALL return 500
+The 200 reply is `{results, exa_calls, data_note, correlation_id}`. Unexpected errors SHALL return 500
 `{error: "INTERNAL_ERROR", error_type, correlation_id}` with a single-line description of at most 300 chars logged.
 
 #### Scenario: Clay mismatch in a batch
@@ -286,7 +286,7 @@ hiring_surge and news_mentions. Strengths for AI results are set by DataWeave, n
 <!-- test: 0.8.1 ai verify: exact quotes pass (funding, event, hiring) with the source URL attached by Mule | 0.8.1 ai verify: an unknown result id is rejected -->
 
 The model never sees or returns URLs; `source_url`, `as_of` and age come from the Mule-built candidate. A quote counts
-only if it appears verbatim (after normalisation) in the Tavily title+snippet Mule handed out. Verification never
+only if it appears verbatim (after normalisation) in the Exa title+snippet Mule handed out. Verification never
 fetches the source page, so the quote is checked against a <= 500-char search snippet, not the article.
 
 ### Invariant: Logs carry counts and codes only
@@ -296,13 +296,13 @@ fetches the source page, so the quote is checked against a <= 500-char search sn
 Signal loggers log correlation id, counts, strengths, statuses, error identifiers and short reason codes; none log
 the domain, company name, quotes or keys (the 500 handler logs `error.description`, which is not controlled).
 
-<!-- uncertainty: Quotes are verified only against the Tavily search snippet/title (web-search-response.dwl keeps `content` cut to 500 chars); no page fetch. Search-engine snippets can be stale or synthesised, so "verified" means "present in the snippet", not "present on the page". -->
+<!-- uncertainty: Quotes are verified only against the Exa search snippet/title (web-search-response.dwl keeps `content` cut to 500 chars); no page fetch. Search-engine snippets can be stale or synthesised, so "verified" means "present in the snippet", not "present on the page". -->
 <!-- uncertainty: No entity check at verify time: a quote that does not name the company passes if the candidate passed the loose "about us" substring test (domain root or Clay name anywhere in title+snippet+URL, e.g. "stripe" matches "stripes" or a URL path). The AI prompt asks for THIS company but nothing enforces it. -->
 <!-- uncertainty: Hiring findings and rule hiring hits have no date check (hiring search candidates are undated-allowed); a verified "hiring" quote from an old page can raise hiring_surge. -->
 <!-- uncertainty: Verifier accepts quotes up to 220 normalised chars while the prompt says 12-200; quotes may span the title/snippet join because the source string is title + " " + snippet. -->
 <!-- uncertainty: Dedup by result id happens before validation, so a valid second finding on the same result is discarded if the first is invalid. -->
 <!-- uncertainty: aiStatus "used" is set whenever the JSON parses, even when it has no findings array; merge comments list statuses used|failed|off but the flow also emits "no_results". -->
-<!-- uncertainty: tavily_calls adds 4 per domain even when searches failed or the group timed out; skipped domains add 0. -->
+<!-- uncertainty: exa_calls adds 4 per domain even when searches failed or the group timed out; skipped domains add 0. -->
 <!-- uncertainty: headcount_growth and Clay technologies are read without the "trusted" (no match_warning) check that funding uses. -->
 <!-- uncertainty: Discover's bulk scan (discover.xml) uses aria-signals-for-account without the AI reader, so its signals have no `method` or `ai_reader`; README line 14 ("Verifies every quote word for word ... before it counts") holds only for the tool and /api/v1/signals paths. -->
 <!-- uncertainty: The candidate text (web content) is sent to the model unfenced; prompt-injection in snippets can only affect which verified quotes are reported, since checks are deterministic. -->
