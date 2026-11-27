@@ -20,7 +20,7 @@ if os.path.isdir(WS + '/work/toolchain/jdk-17.0.21+9/Contents/Home'): env['JAVA_
 tmp = tempfile.mkdtemp(); fails = []
 def run(script, payload, vars_, ext='json', attrs=None):
     src = open(f'{D}/{script}').read().replace('output application/java', 'output application/json')
-    src = src.replace("p('ai.model')", '"claude-haiku-4-5-20251001"').replace('correlationId', '"cid-test"')
+    src = src.replace("p('ai.model')", '"claude-haiku-4-5-20251001"').replace("p('pipeline.ai.model')", '"claude-haiku-4-5-20251001"').replace('correlationId', '"cid-test"')
     # The DW CLI gives no ^mimeType; stand in what Mule sets from Content-Type (json files = application/json).
     src = src.replace('payload.^mimeType', '"application/json"' if ext == 'json' else '"text/plain"')
     open(f'{tmp}/s.dwl', 'w').write(src)
@@ -1828,6 +1828,40 @@ check('AC-098: meadowbrook -> hand_to_owner',          meadowbrook_analysis.get(
 
 # Clearfield: disqualifier_hit -> skip
 check('AC-098: clearfield-tools -> skip',              clearfield_analysis.get('action') == 'skip')
+
+# =============================================================================
+# AC-154: pipeline-analysis-ai-request — Apollo contacts + tech stack in prompt
+# =============================================================================
+def ai_req(pack):
+    return run('pipeline-analysis-ai-request.dwl', pack, {})
+
+_ai_pack_base = {
+    'account': {'name': 'Harbor & Pine', 'domain': 'harborandpine.com'},
+    'icp_result': {'tier': 'A', 'data_coverage': 70, 'score': 85},
+    'signals_result': {'signals': [{'status': 'detected', 'signal': 'hiring_surge', 'evidence': 'hiring 20 roles'}], 'summary': {'total_strength': 7}, 'status': 'ran'},
+    'relationship': {'type': 'none'},
+    'evidence_against': [],
+}
+# With Apollo data: both sections should appear in the prompt.
+ai_req_with_apollo = ai_req(dict(_ai_pack_base, contacts=[{'name': 'Jane Doe', 'title': 'VP Ops'}, {'name': 'Bob Smith', 'title': 'CTO'}], tech_stack=['NetSuite', 'Shopify']))
+ai_content_with = ai_req_with_apollo['messages'][0]['content']
+check('AC-154: contacts section present when Apollo data provided', 'Jane Doe' in ai_content_with)
+check('AC-154: tech stack section present when Apollo data provided', 'NetSuite' in ai_content_with)
+check('AC-154: no email addresses in prompt', '@' not in ai_content_with)
+
+# Without Apollo data: neither section should appear.
+ai_req_no_apollo = ai_req(dict(_ai_pack_base, contacts=[], tech_stack=[]))
+ai_content_without = ai_req_no_apollo['messages'][0]['content']
+check('AC-154: contacts section absent when no Apollo data', 'Contacts' not in ai_content_without)
+check('AC-154: tech stack section absent when no Apollo data', 'Tech stack' not in ai_content_without)
+
+# Cap at 3 contacts and 10 tech stack items.
+ai_req_capped = ai_req(dict(_ai_pack_base,
+    contacts=[{'name': f'Person {i}', 'title': 'Role'} for i in range(5)],
+    tech_stack=[f'Tool{i}' for i in range(15)]))
+ai_content_capped = ai_req_capped['messages'][0]['content']
+check('AC-154: max 3 contacts in prompt', ai_content_capped.count('Person') == 3)
+check('AC-154: max 10 tech stack items in prompt', sum(1 for i in range(15) if f'Tool{i}' in ai_content_capped) <= 10)
 
 # =============================================================================
 # AC-099: pipeline-verification — stale timing claim on Ridgeline.

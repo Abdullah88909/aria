@@ -13,6 +13,14 @@ var rel      = if (pack.relationship is Object) pack.relationship else {}
 var ea       = if (pack.evidence_against is Array) pack.evidence_against else []
 var sigList  = if (sigs.signals      is Array) sigs.signals else []
 var summary  = if (sigs.summary      is Object) sigs.summary else {}
+// AC-154: Apollo enrichment — up to 3 contacts (name + title only) and up to 10 tech stack names.
+var contacts  = if (pack.contacts   is Array) ((pack.contacts   default []) filter ((c, i) -> i < 3))  else []
+var techStack = if (pack.tech_stack is Array) ((pack.tech_stack default []) filter ((t, i) -> i < 10)) else []
+// Format as prompt lines; omit sections when lists are empty.
+var contactsText  = if (isEmpty(contacts))  null
+  else "Contacts (decision-makers):\n" ++ (contacts map ((c) -> "- " ++ ((c.name default "unknown") as String) ++ ", " ++ ((c.title default "unknown") as String)) joinBy "\n")
+var techStackText = if (isEmpty(techStack)) null
+  else "Tech stack: " ++ (techStack map ((t) -> (t default "") as String) joinBy ", ")
 
 // Format evidence_against for the prompt.
 var eaText = if (isEmpty(ea)) "None detected."
@@ -43,7 +51,10 @@ var sigsText = if (isEmpty(detectedSigs)) "No signals detected."
       ++ "Signals status: " ++ (sigs.status default "unknown") ++ "  total_strength: " ++ ((summary.total_strength default 0) as String) ++ "\n"
       ++ "Detected signals:\n" ++ sigsText ++ "\n"
       ++ "Relationship: " ++ (rel."type" default "none") ++ "\n"
-      ++ "Evidence-against:\n" ++ eaText ++ "\n\n"
-      ++ "Return only the JSON decision object."
+      ++ "Evidence-against:\n" ++ eaText ++ "\n"
+      // AC-154: Apollo sections only when data is present.
+      ++ (if (contactsText  != null) "\n" ++ contactsText  ++ "\n" else "")
+      ++ (if (techStackText != null) "\n" ++ techStackText ++ "\n" else "")
+      ++ "\nReturn only the JSON decision object."
   }]
 }

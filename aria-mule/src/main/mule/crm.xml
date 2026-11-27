@@ -120,6 +120,28 @@
             <flow-ref name="aria-tool-buying-signals" />
             <!-- Keep it. -->
             <set-variable variableName="briefTiming" value="#[payload]" />
+
+            <!-- AC-153: Apollo enrichment — fetch contacts and tech stack; best-effort only. -->
+            <set-variable variableName="pipelineApolloResult" value="#[{contacts: [], tech_stack: []}]" />
+            <set-variable variableName="step" value="crm_apollo" />
+            <try>
+              <choice>
+                <!-- Call Apollo only when key is set. -->
+                <when expression="#[not isEmpty(trim(p('apollo.apiKey') default ''))]">
+                  <!-- toolCall shape expected by aria-tool-apollo-research. -->
+                  <set-variable variableName="toolCall" value="#[output application/java --- {name: 'apollo_research', id: 'crm', query: vars.crmRequest.domain}]" />
+                  <flow-ref name="aria-tool-apollo-research" />
+                  <set-variable variableName="pipelineApolloResult" value="#[payload]" />
+                </when>
+              </choice>
+              <!-- Apollo unavailable or key not set: keep empty defaults. -->
+              <error-handler>
+                <on-error-continue type="ANY">
+                  <logger level="WARN" message='#[output text/plain --- "ARIA apollo enrichment unavailable in crm sync, correlation_id=" ++ correlationId]' />
+                </on-error-continue>
+              </error-handler>
+            </try>
+
             <!-- The brief (see dw/account-brief.dwl). -->
             <ee:transform>
               <!-- One variable. -->
@@ -256,6 +278,55 @@
                   </ee:transform>
                   <!-- Merge both check results into one list for crm-recommendation.dwl. -->
                   <set-variable variableName="briefEvidenceAgainst" value="#[(vars.briefEventCheck.evidence_against default []) ++ (vars.briefDisqCheck.evidence_against default [])]" />
+
+                  <!-- AC-155: AI analysis — build a minimal research_pack and call pipeline-analysis-ai. -->
+                  <!-- Skip when scoring data is absent (nothing useful to analyse). -->
+                  <!-- pipelineWhatWouldChange and pipelineWhyMoved stay null if AI is skipped or fails. -->
+                  <set-variable variableName="pipelineWhatWouldChange" value="#[null]" />
+                  <set-variable variableName="pipelineWhyMoved" value="#[null]" />
+                  <set-variable variableName="step" value="crm_ai_analysis" />
+                  <try>
+                    <choice>
+                      <!-- Only call AI when Anthropic key is set and scoring data was present. -->
+                      <when expression="#[not isEmpty(trim(p('anthropic.apiKey') default '')) and (vars.briefFit is Object) and (vars.briefFit.data_coverage default 0) > 0]">
+                        <!-- Assemble a minimal research_pack for the AI prompt. -->
+                        <ee:transform>
+                          <ee:message>
+                            <!-- payload = research_pack for pipeline-analysis-ai-request.dwl. -->
+                            <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+var icp  = vars.briefFit    default {}
+var sigs = vars.briefTiming default {}
+var rel  = vars.crmRelationship default {"type": "none"}
+var apl  = vars.pipelineApolloResult default {contacts: [], tech_stack: []}
+---
+{
+  account:          {name: (icp.company.name default (vars.crmRequest.domain default "unknown")), domain: (vars.crmRequest.domain default null)},
+  icp_result:       {tier: (icp.tier default "D"), data_coverage: (icp.data_coverage default 0), score: (icp.score default 0)},
+  signals_result:   {signals: (sigs.signals default []), summary: (sigs.summary default {total_strength: 0}), status: if (sigs.signals is Array) "ran" else "unknown"},
+  relationship:     rel,
+  evidence_against: (vars.briefEvidenceAgainst default []),
+  contacts:         (apl.contacts   default []),
+  tech_stack:       (apl.tech_stack default [])
+}]]></ee:set-payload>
+                          </ee:message>
+                        </ee:transform>
+                        <!-- Call the AI analysis flow. -->
+                        <flow-ref name="aria-pipeline-analysis-ai" />
+                        <!-- pipelineAnalysis is set by aria-pipeline-analysis-ai on success. -->
+                        <set-variable variableName="pipelineWhatWouldChange" value="#[vars.pipelineAnalysis.what_would_change default null]" />
+                        <set-variable variableName="pipelineWhyMoved" value="#[vars.pipelineAnalysis.reason default null]" />
+                        <logger level="INFO" message='#[output text/plain --- "ARIA ai analysis done, model=" ++ ((vars.pipelineAnalysis.model_used default "unknown") as String) ++ ", correlation_id=" ++ correlationId]' />
+                      </when>
+                    </choice>
+                    <!-- AI unavailable, key not set, or any error: leave fields null (rules mode). -->
+                    <error-handler>
+                      <on-error-continue type="ANY">
+                        <logger level="WARN" message='#[output text/plain --- "ARIA ai analysis unavailable in crm sync, correlation_id=" ++ correlationId]' />
+                      </on-error-continue>
+                    </error-handler>
+                  </try>
+
                   <!-- Breadcrumb. -->
                   <set-variable variableName="step" value="crm_recommendation" />
                   <!-- Build the recommendation payload (see dw/crm-recommendation.dwl: AC-081). -->
