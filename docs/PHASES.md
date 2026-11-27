@@ -8,7 +8,7 @@ Abdullah approves acceptance criteria and merges every PR. No loop does either.
 | Phase | Name | Status | Branch | PR |
 |---|---|---|---|---|
 | 0 | Workspace and harness | Merged | `chore/harness` | #1 |
-| 0b | Harness completion (skills, agents, models, handoff, Codex mirror) | In progress | `chore/harness-2` | — |
+| 0b | Harness completion (skills, agents, models, handoff, Codex mirror) | Committed, not merged | `chore/harness-2` | — |
 | 1 | Discovery and decisions (no product code) | Merged | `docs/phase-1-discovery` | #5, #13 |
 | 2 | Decision model and trust fixes | Merged | `docs/phase-2-decision-model` | #7, #8, #9, #10, #11 |
 | 3 | Salesforce-native layer | Merged | `feat/phase-3-salesforce` | #12, #14 |
@@ -18,7 +18,7 @@ Abdullah approves acceptance criteria and merges every PR. No loop does either.
 | 5 | Inbound and crossover | Merged | `feat/phase-5-inbound` | #22, #24 |
 | 6 | AI judgment and evaluation | Merged | `feat/phase-6-eval` | #27 |
 | 7 | Agentforce, observability, reporting | Merged | `feat/phase-7-observability` | #28 |
-| 7b | Live verification and provider swap (Tavily to Exa) | Planned, after 0b | — | — |
+| 7b | Live verification and provider swap (Tavily to Exa) | Planned, after 0b | `feat/phase-7b-live` | — |
 | 8 | Demo and story | Not started | — | — |
 
 Update this table in the phase's PR. Nothing else needs to change.
@@ -99,6 +99,10 @@ Exit: error rates, review time, pass^k and cost per accepted recommendation repo
 **Phase 7 — Agentforce, observability, reporting.** Branch `feat/phase-7-observability`.
 Goal: an Agentforce action that explains "why did this move". One trace ID across tools, model calls, approvals and writes. Reports and Tableau views (handoff §8). Optional Slack alert.
 Exit: one run traced end to end. Funnel counts distinct accounts.
+
+**Phase 7b — Live verification and provider swap.** Branch `feat/phase-7b-live`. Starts after Phase 0b is merged on `main`.
+Goal: every feature that calls an outside service runs against the real service, and each result is logged as pass or fail with evidence. Swap Tavily for Exa: signals (4 searches per company), the `web_search` tool and deep research (6 searches). The quote and date checks depend on Tavily's snippet and published-date fields, so the verifier is checked against Exa's output. Settle the mismatch between `specs/phase-7/AC-118-121-tavily-mcp.md` (says MCP) and commit `3435fb8` (direct REST). Live calls: Clay, Exa, the model gateway, and `aria-dev` Salesforce. Abdullah sets the keys in Mule Runtime Manager. Report spend per service.
+Exit: every external call has a logged live pass or a named failure. Exa replaces Tavily in code and specs. No email sent. No Salesforce write outside `aria-dev`.
 
 **Phase 8 — Demo and story.** Branch `docs/phase-8-demo`.
 Goal: the handoff §11 conversation, scripted against labelled fixtures, plus one real approved send to a test inbox.

@@ -10,7 +10,7 @@ Last updated: 2026-11-26 (Phase 0b in progress on `chore/harness-2`).
 | Phase | Name | State | PR |
 |---|---|---|---|
 | 0 | Workspace and harness | Merged | #1 |
-| 0b | Harness completion (skills, agents, model routing, handoff) | In progress | — |
+| 0b | Harness completion (skills, agents, model routing, handoff) | Committed on `chore/harness-2` (`68cba32`), not yet merged | — |
 | 1 | Discovery and decisions | Merged | #5, #13 |
 | 2 | Decision model and trust fixes | Merged | #7–#11 |
 | 3 | Salesforce-native layer | Merged | #12, #14 |
@@ -20,20 +20,16 @@ Last updated: 2026-11-26 (Phase 0b in progress on `chore/harness-2`).
 | 5 | Inbound and crossover | Merged | #22, #24 |
 | 6 | AI judgment and evaluation | Merged | #27 |
 | 7 | Agentforce, observability, reporting | Merged | #28 |
-| 7b | Live verification and provider swap (Tavily to Exa) | Planned, after 0b | — |
+| 7b | Live verification and provider swap (Tavily to Exa) | Planned, after 0b; branch `feat/phase-7b-live` | — |
 | 8 | Demo and story | Not started | — |
 
 Check the PR state with `gh pr list --state all` before trusting this table. Merged PRs are the source of truth.
 
 ## Next step
 
-Finish Phase 0b on `chore/harness-2`:
-1. Add the skills and agents that the plan lists but the repo lacks: `aria-adr`, `aria-contract`, `aria-eval`, `seller-case`; `sf-reviewer`, `mule-reviewer`, `security-reviewer`, `claim-judge`, `builder`.
-2. Set each model by the routing table in `docs/PLAN.md` §4a.
-3. Mirror new skills and agents into the Codex copy and add a drift check to `scripts/verify.sh`.
-4. Prove the hooks still work.
-
-Then Phase 7b: approve its acceptance criteria before any code, then swap Tavily for Exa and run the external calls live.
+1. Merge Phase 0b: push `chore/harness-2` (commit `68cba32`), open the PR, and merge it on `main`.
+2. Start Phase 7b in a new chat in `~/Projects/aria` by typing `phase 7b`. Claude reads the row and brief in `docs/PHASES.md`, checks 0b is merged, creates `feat/phase-7b-live`, and runs `/aria-spec`.
+3. Abdullah approves the 7b acceptance criteria before any code. Then swap Tavily for Exa and run the external calls live.
 
 ## Open decisions
 
