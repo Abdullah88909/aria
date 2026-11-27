@@ -265,10 +265,18 @@
                       <ee:set-variable variableName="crmRecommendationRecord" resource="dw/crm-recommendation.dwl" />
                     </ee:variables>
                   </ee:transform>
-                  <!-- Create the ARIA_Recommendation__c record. -->
-                  <salesforce:create config-ref="ARIA_Salesforce" type="ARIA_Recommendation__c">
-                    <salesforce:records>#[[vars.crmRecommendationRecord]]</salesforce:records>
-                  </salesforce:create>
+                  <!-- AC-149/150: skip write when scoring data was absent; a phantom weak recommendation is worse than no record. -->
+                  <choice>
+                    <when expression="#[vars.crmRecommendationRecord.scoring_data_missing == true]">
+                      <logger level="WARN" message='#[output text/plain --- "ARIA skipping recommendation — scoring data missing, correlation_id=" ++ correlationId]' />
+                    </when>
+                    <otherwise>
+                      <!-- Create the ARIA_Recommendation__c record. -->
+                      <salesforce:create config-ref="ARIA_Salesforce" type="ARIA_Recommendation__c">
+                        <salesforce:records>#[[vars.crmRecommendationRecord]]</salesforce:records>
+                      </salesforce:create>
+                    </otherwise>
+                  </choice>
                   <!-- Non-fatal: log and continue on any error. -->
                   <error-handler>
                     <on-error-continue type="ANY">

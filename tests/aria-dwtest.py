@@ -1596,8 +1596,9 @@ def rel(contacts, opps):
     })
 
 check('AC-081: no contacts, no opps -> none',                rel([], [])                                        == {'type': 'none', 'owner': None})
-check('AC-081: opted-out contact -> contact_opted_out',      rel([{'HasOptedOutOfEmail': True}], [])            == {'type': 'contact_opted_out', 'owner': None})
-check('AC-081: opted-out wins over open opp',                rel([{'HasOptedOutOfEmail': True}], [{'IsClosed': False}]) == {'type': 'contact_opted_out', 'owner': None})
+# AC-151: type is "opted_out" (aligns with decision-action.dwl canonical spec).
+check('AC-081: opted-out contact -> opted_out',              rel([{'HasOptedOutOfEmail': True}], [])            == {'type': 'opted_out', 'owner': None})
+check('AC-081: opted-out wins over open opp',                rel([{'HasOptedOutOfEmail': True}], [{'IsClosed': False}]) == {'type': 'opted_out', 'owner': None})
 check('AC-081: open opp -> open_opportunity',                rel([{'HasOptedOutOfEmail': False}], [{'IsClosed': False}]) == {'type': 'open_opportunity', 'owner': None})
 check('AC-081: not opted-out + no opp -> none',              rel([{'HasOptedOutOfEmail': False}], [])           == {'type': 'none', 'owner': None})
 
@@ -1654,11 +1655,11 @@ rec_skip = rec(
 check('AC-081: rec Skip action',  rec_skip['Action__c'] == 'Skip')
 check('AC-081: rec none route',   rec_skip['Route__c']  == 'none')
 
-# opted_out -> Skip, none
+# AC-151: opted_out (aligned type) -> Skip, none
 rec_optout = rec(
     {'score': 85, 'tier': 'A', 'data_coverage': 70},
     {'signals': [{'status': 'detected'}], 'summary': {'total_strength': 7}},
-    {'type': 'contact_opted_out'}
+    {'type': 'opted_out'}
 )
 check('AC-081: opted_out -> Skip',           rec_optout['Action__c'] == 'Skip')
 check('AC-081: opted_out route is none',     rec_optout['Route__c']  == 'none')
@@ -1714,6 +1715,39 @@ rec_disq_flip_ai = rec(
 check('AC-022: disqualifiers_cleared flip appears in whatWouldChange (AI mode)', 'disqualifiers_cleared' in (rec_disq_flip_ai.get('What_Would_Change__c') or ''))
 check('AC-137: What_Would_Change__c null in rules mode (no pipelineWhatWouldChange)', rec_disq_flip.get('What_Would_Change__c') is None)
 
+# AC-149: missing briefFit -> scoring_data_missing = True (no phantom recommendation written)
+rec_no_fit = rec(None, {'signals': [{'status': 'detected'}], 'summary': {'total_strength': 7}}, {'type': 'none'})
+check('AC-149: missing briefFit -> scoring_data_missing', rec_no_fit.get('scoring_data_missing') == True)
+rec_zero_coverage = rec({'data_coverage': 0, 'score': 0}, {'signals': [{'status': 'detected'}], 'summary': {'total_strength': 7}}, {'type': 'none'})
+check('AC-149: data_coverage 0 with no tier -> scoring_data_missing', rec_zero_coverage.get('scoring_data_missing') == True)
+
+# AC-150: signals clay_error -> scoring_data_missing = True
+rec_clay_err = rec(
+    {'score': 85, 'tier': 'A', 'data_coverage': 70},
+    {'clay_error': 'timeout', 'signals': []},
+    {'type': 'none'}
+)
+check('AC-150: clay_error -> scoring_data_missing', rec_clay_err.get('scoring_data_missing') == True)
+check('AC-150: clay_error -> Timing unknown', rec_clay_err['Timing__c'] == 'unknown')
+
+# AC-152: two companies with different tiers produce different actions (regression guard)
+rec_tier_a = rec(
+    {'score': 85, 'tier': 'A', 'data_coverage': 70},
+    {'signals': [{'status': 'detected'}], 'summary': {'total_strength': 7}},
+    {'type': 'none'}
+)
+rec_tier_d = rec(
+    {'score': 20, 'tier': 'D', 'data_coverage': 70},
+    {'signals': [{'status': 'not_detected'}], 'summary': {'total_strength': 0}},
+    {'type': 'none'}
+)
+check('AC-152: tier-A hot -> Contact', rec_tier_a['Action__c'] == 'Contact')
+check('AC-152: tier-D no-timing -> Skip', rec_tier_d['Action__c'] == 'Skip')
+check('AC-152: different tiers produce different actions (same-score regression guard)', rec_tier_a['Action__c'] != rec_tier_d['Action__c'])
+
+# AC-149: good data -> scoring_data_missing is False (normal path unaffected)
+check('AC-149: complete data -> scoring_data_missing False', rec_tier_a.get('scoring_data_missing') == False)
+
 # AC-080: recommendation-route — derive Route__c from Action + Relationship
 def route(action, relationship):
     return run('recommendation-route.dwl', {}, {
@@ -1724,7 +1758,8 @@ check('AC-080: Contact + none -> cold_outreach',          route('Contact', 'none
 check('AC-080: Contact + open_opportunity -> warm_intro', route('Contact', 'open_opportunity')  == 'warm_intro')
 check('AC-080: Contact + customer -> warm_intro',         route('Contact', 'customer')           == 'warm_intro')
 check('AC-080: Contact + owned_and_active -> warm_intro', route('Contact', 'owned_and_active')   == 'warm_intro')
-check('AC-080: Contact + contact_opted_out -> none',      route('Contact', 'contact_opted_out')  == 'none')
+# AC-151: "opted_out" is the canonical value from crm-relationship.dwl.
+check('AC-080: Contact + opted_out -> none',              route('Contact', 'opted_out')           == 'none')
 check('AC-080: Research -> research_only',                route('Research', 'none')              == 'research_only')
 check('AC-080: Research + customer -> research_only',     route('Research', 'customer')          == 'research_only')
 check('AC-080: Watch -> none',                            route('Watch', 'none')                 == 'none')

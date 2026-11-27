@@ -12,7 +12,8 @@ if (action == "contact") (
     else if (relationship == "open_opportunity") "warm_intro"
     else if (relationship == "customer")         "warm_intro"
     else if (relationship == "owned_and_active") "warm_intro"
-    else if (relationship == "contact_opted_out") "none"
+    // AC-151: "opted_out" aligns with crm-relationship.dwl and decision-action.dwl.
+    else if (relationship == "opted_out") "none"
     else "cold_outreach"
 )
 else if (action == "research") "research_only"
