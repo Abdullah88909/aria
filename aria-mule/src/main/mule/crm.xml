@@ -240,15 +240,13 @@
                   <!-- Breadcrumb. -->
                   <set-variable variableName="step" value="crm_relationship" />
                   <!-- CRM-derived signals: query Contacts for email opt-out. -->
-                  <!-- Cast accountId to String so SOQL quotes it correctly; without the cast the connector omits quotes and SOQL fails. -->
+                  <!-- ID embedded directly with quotes — Salesforce connector parameterization does not quote String IDs correctly. SF IDs are strictly alphanumeric so this is safe. -->
                   <salesforce:query config-ref="ARIA_Salesforce" target="crmContacts">
-                    <salesforce:salesforce-query>SELECT HasOptedOutOfEmail FROM Contact WHERE AccountId = :accountId LIMIT 10</salesforce:salesforce-query>
-                    <salesforce:parameters>#[output application/java --- {accountId: (vars.accountSave.id as String)}]</salesforce:parameters>
+                    <salesforce:salesforce-query>#["SELECT HasOptedOutOfEmail FROM Contact WHERE AccountId = '" ++ ((vars.accountSave.id default "") as String) ++ "' LIMIT 10"]</salesforce:salesforce-query>
                   </salesforce:query>
                   <!-- CRM-derived signals: query open Opportunities. -->
                   <salesforce:query config-ref="ARIA_Salesforce" target="crmOpportunities">
-                    <salesforce:salesforce-query>SELECT IsClosed FROM Opportunity WHERE AccountId = :accountId AND IsClosed = false LIMIT 1</salesforce:salesforce-query>
-                    <salesforce:parameters>#[output application/java --- {accountId: (vars.accountSave.id as String)}]</salesforce:parameters>
+                    <salesforce:salesforce-query>#["SELECT IsClosed FROM Opportunity WHERE AccountId = '" ++ ((vars.accountSave.id default "") as String) ++ "' AND IsClosed = false LIMIT 1"]</salesforce:salesforce-query>
                   </salesforce:query>
                   <!-- Derive relationship type (see dw/crm-relationship.dwl: AC-081). -->
                   <ee:transform>
