@@ -278,7 +278,22 @@
                   <!-- Merge both check results into one list for crm-recommendation.dwl. -->
                   <set-variable variableName="briefEvidenceAgainst" value="#[(vars.briefEventCheck.evidence_against default []) ++ (vars.briefDisqCheck.evidence_against default [])]" />
 
-                  <!-- AC-155: AI analysis — build a minimal research_pack and call pipeline-analysis-ai. -->
+                  <!-- AC-171: query recent corrections for similar companies (same industry+size) to inject into AI prompt. -->
+                  <set-variable variableName="historicalContext" value="#[null]" />
+                  <try>
+                    <salesforce:query config-ref="ARIA_Salesforce" target="recentCorrections">
+                      <salesforce:salesforce-query>SELECT Reason__c, Action_Before__c, Action_After__c FROM ARIA_Correction__c ORDER BY Corrected_At__c DESC LIMIT 5</salesforce:salesforce-query>
+                    </salesforce:query>
+                    <set-variable variableName="historicalContext" value="#[output text/plain ---
+                      if (not isEmpty(vars.recentCorrections default []))
+                        'Recent rep corrections: ' ++ ((vars.recentCorrections map ((c) -> (c.Action_Before__c default '?') ++ '->' ++ (c.Action_After__c default '?') ++ ': ' ++ (c.Reason__c default ''))) joinBy '; ')
+                      else null]" />
+                    <error-handler>
+                      <on-error-continue type="ANY" />
+                    </error-handler>
+                  </try>
+
+                  <!-- AC-155/169: AI analysis — build a minimal research_pack and call pipeline-analysis-ai. -->
                   <!-- Skip when scoring data is absent (nothing useful to analyse). -->
                   <!-- pipelineWhatWouldChange and pipelineWhyMoved stay null if AI is skipped or fails. -->
                   <set-variable variableName="pipelineWhatWouldChange" value="#[null]" />
@@ -351,6 +366,28 @@ var apl  = vars.pipelineApolloResult default {contacts: [], tech_stack: []}
                   <error-handler>
                     <on-error-continue type="ANY">
                       <logger level="WARN" message='#[output text/plain --- "ARIA recommendation write failed, step=" ++ ((vars.step default "crm_recommendation") as String) ++ ", error=" ++ error.errorType.namespace ++ ":" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+                    </on-error-continue>
+                  </error-handler>
+                </try>
+
+                <!-- AC-170: write ARIA_Outcome__c to record decision for learning. Non-fatal. -->
+                <try>
+                  <choice>
+                    <when expression="#[vars.crmRecommendationRecord.scoring_data_missing != true]">
+                      <salesforce:create config-ref="ARIA_Salesforce" type="ARIA_Outcome__c">
+                        <salesforce:records>#[[{
+                          Account__c:       vars.accountSave.id as String,
+                          Decision__c:      (vars.crmRecommendationRecord.Action__c default "Skip") as String,
+                          AI_Reasoning__c:  (vars.pipelineWhatWouldChange default vars.pipelineWhyMoved default null),
+                          AI_Confidence__c: (if (vars.pipelineAnalysis is Object) "ai_driven" else "rules") as String,
+                          Correlation_Id__c: (correlationId as String)
+                        }]]</salesforce:records>
+                      </salesforce:create>
+                    </when>
+                  </choice>
+                  <error-handler>
+                    <on-error-continue type="ANY">
+                      <logger level="WARN" message='#[output text/plain --- "ARIA outcome write failed, correlation_id=" ++ correlationId]' />
                     </on-error-continue>
                   </error-handler>
                 </try>

@@ -1,11 +1,14 @@
 %dw 2.0
 // AC-081: build the ARIA_Recommendation__c payload after a crm-sync run.
-// Inlines decision-readings, decision-action, decision-flip and recommendation-route logic
-// (DataWeave has no imports; each file is tested standalone via aria-dwtest.py).
-// Input: vars.briefFit (ICP result), vars.briefTiming (signals result),
-//        vars.crmRelationship ({type, owner?}), vars.accountSave ({id}), correlationId
+// AC-169: when vars.pipelineAnalysis is set (AI-driven), AI readings take precedence over DataWeave rules.
+// DataWeave rules are always computed as fallback.
+// Input: vars.briefFit, vars.briefTiming, vars.crmRelationship, vars.accountSave, vars.pipelineAnalysis?
 // Output: one ARIA_Recommendation__c record map.
 output application/java
+
+// --- AI reasoning (AC-169): prefer AI readings when available and valid. ---
+var ai           = if ((vars.pipelineAnalysis is Object) and (vars.pipelineAnalysis.action is String)) vars.pipelineAnalysis else null
+var aiReadings   = if (ai != null and ai.readings is Object) ai.readings else null
 
 // --- Fit (from ICP result, mirrors decision-readings.dwl) ---
 var f            = vars.briefFit default {}
@@ -58,10 +61,14 @@ fun decide(f2, t2, rel2, cov2, ea) = do {
   else if (["strong", "mid"] contains f2) "watch"
   else "skip"
 }
-var action = decide(fit, timing, relationship, coverage, evidenceAgainst)
+var dwAction = decide(fit, timing, relationship, coverage, evidenceAgainst)
+// AC-169: AI action takes precedence when pipeline analysis ran; DataWeave is fallback.
+var allowedAiActions = ["contact", "research", "watch", "skip", "hand_to_owner"]
+var aiAction  = if (ai != null) lower(ai.action default "") else null
+var action    = if (aiAction != null and (allowedAiActions contains aiAction)) aiAction else dwAction
 
 // Map to Salesforce ARIAAction global value set (Contact/Research/Watch/Skip).
-var sfAction = if (action == "contact")  "Contact"
+var sfAction = if (action == "contact" or action == "hand_to_owner") "Contact"
                else if (action == "research") "Research"
                else if (action == "watch")    "Watch"
                else "Skip"
@@ -92,9 +99,10 @@ var runAt = now() as String {format: "yyyy-MM-dd'T'HH:mm:ss.SSSXXX"}
 ---
 {
   Account__c:           vars.accountSave.id,
-  Fit__c:               fit,
-  Timing__c:            timing,
-  Evidence_Coverage__c: coverage,
+  // AC-169: prefer AI readings when available.
+  Fit__c:               if (aiReadings != null and aiReadings.fit is String) aiReadings.fit else fit,
+  Timing__c:            if (aiReadings != null and aiReadings.timing is String) aiReadings.timing else timing,
+  Evidence_Coverage__c: if (aiReadings != null and aiReadings.coverage is String) aiReadings.coverage else coverage,
   Relationship__c:      relationship,
   Action__c:            sfAction,
   Route__c:             route,
