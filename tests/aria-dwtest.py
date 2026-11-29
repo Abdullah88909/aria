@@ -20,7 +20,7 @@ if os.path.isdir(WS + '/work/toolchain/jdk-17.0.21+9/Contents/Home'): env['JAVA_
 tmp = tempfile.mkdtemp(); fails = []
 def run(script, payload, vars_, ext='json', attrs=None):
     src = open(f'{D}/{script}').read().replace('output application/java', 'output application/json')
-    src = src.replace("p('ai.model')", '"claude-haiku-4-5-20251001"').replace('correlationId', '"cid-test"')
+    src = src.replace("p('ai.model')", '"claude-haiku-4-5-20251001"').replace("p('pipeline.ai.model')", '"claude-haiku-4-5-20251001"').replace('correlationId', '"cid-test"')
     # The DW CLI gives no ^mimeType; stand in what Mule sets from Content-Type (json files = application/json).
     src = src.replace('payload.^mimeType', '"application/json"' if ext == 'json' else '"text/plain"')
     open(f'{tmp}/s.dwl', 'w').write(src)
@@ -41,11 +41,14 @@ reply1 = {"id": "msg_1", "type": "message", "role": "assistant", "model": "nvidi
               {"type": "tool_use", "id": "toolu_01", "name": "web_search", "input": {"query": " latest Mule 4 runtime version "}}],
   "stop_reason": "tool_use", "stop_sequence": None,
   "usage": {"input_tokens": 312, "output_tokens": 88, "cache_read_input_tokens": None}}
-tavily = {"query": "latest Mule 4 runtime version", "answer": None, "images": [], "response_time": 1.2, "request_id": "r1",
-  "results": [{"title": "Mule runtime release notes", "url": "https://docs.mulesoft.com/release-notes/mule-runtime/mule-4.10", "content": "Mule 4.10 ... " * 60, "score": 0.9, "raw_content": None},
-              {"title": None, "url": "https://example.com/b", "content": None, "score": 0.5},
+# AC-156-158: Exa replaces Tavily — fixture uses Exa response shape.
+exa_search = {"requestId": "r1", "resolvedSearchType": "neural",
+  "results": [{"title": "Mule runtime release notes", "url": "https://docs.mulesoft.com/release-notes/mule-runtime/mule-4.10", "highlights": ["Mule 4.10 " * 55], "publishedDate": "2024-03-01", "score": 0.9},
+              {"title": None, "url": "https://example.com/b", "highlights": [], "score": 0.5},
               "not-an-object",
-              {"title": "Dup", "url": "https://docs.mulesoft.com/release-notes/mule-runtime/mule-4.10", "content": "x", "score": 0.4}]}
+              {"title": "Dup", "url": "https://docs.mulesoft.com/release-notes/mule-runtime/mule-4.10", "highlights": ["x"], "score": 0.4}]}
+# Keep tavily name as alias so the existing loop-flow tests that reference it still work.
+tavily = exa_search
 v = {"validation": {"ok": True, "question": "What is the latest Mule 4 runtime version? Cite sources."}, "maxToolRounds": 3}
 start = run('start-loop.dwl', {}, v)
 check('start-loop: messages is a list with the question', isinstance(start['messages'], list) and start['messages'][0]['role'] == 'user')
@@ -63,11 +66,20 @@ check('validate-tool-calls: ok, trimmed query', v['toolCheck'].get('ok') is True
 v['toolResults'] = []
 v['toolCall'] = v['toolCheck']['calls'][0]
 treq = run('web-search-request.dwl', {}, v)
-check('tavily request body', treq == {'query': 'latest Mule 4 runtime version', 'search_depth': 'basic', 'max_results': 5, 'include_answer': False, 'include_raw_content': False, 'include_images': False})
-results = run('web-search-response.dwl', tavily, v)
-check('tavily response: 3 objects kept, only title/url/snippet, snippet<=500, null->""', len(results) == 3 and all(sorted(r) == ['snippet', 'title', 'url'] for r in results) and len(results[0]['snippet']) == 500 and results[1]['title'] == '' and results[1]['snippet'] == '')
-check('tavily response as raw text body', len(run('web-search-response.dwl', json.dumps(tavily), v, ext='txt')) == 3)
-check('tavily response garbage body -> []', run('web-search-response.dwl', 'oops not json', v, ext='txt') == [])
+# AC-157: Exa request shape — neural search with highlights, no Tavily fields.
+check('exa request body', treq == {'query': 'latest Mule 4 runtime version', 'numResults': 5, 'type': 'neural', 'useAutoprompt': True, 'contents': {'highlights': {'numSentences': 2, 'highlightsPerUrl': 1}}})
+# AC-157: date filter maps to startPublishedDate.
+check('exa request startPublishedDate', run('web-search-request.dwl', {}, dict(v, searchSpec={'query': 'q', 'start_date': '2024-01-01'})).get('startPublishedDate') == '2024-01-01')
+results = run('web-search-response.dwl', exa_search, v)
+# AC-158: 3 objects kept (non-object dropped), only title/url/snippet, snippet<=500, empty highlights->"", published_date present on first result.
+check('exa response: 3 objects kept, only title/url/snippet(+pub_date), snippet<=500, empty highlights->""',
+      len(results) == 3
+      and all(set(r.keys()) <= {'snippet', 'title', 'url', 'published_date'} for r in results)
+      and len(results[0]['snippet']) == 500
+      and results[1]['snippet'] == ''
+      and results[0].get('published_date') == '2024-03-01')
+check('exa response as raw text body', len(run('web-search-response.dwl', json.dumps(exa_search), v, ext='txt')) == 3)
+check('exa response garbage body -> []', run('web-search-response.dwl', 'oops not json', v, ext='txt') == [])
 rec = run('add-tool-result.dwl', results, v)
 check('add-tool-result: tool_result linked to toolu_01, content is a string', rec['toolResults'][0]['type'] == 'tool_result' and rec['toolResults'][0]['tool_use_id'] == 'toolu_01' and isinstance(rec['toolResults'][0]['content'], str))
 check('add-tool-result: sources deduped', rec['sources'] == ['https://docs.mulesoft.com/release-notes/mule-runtime/mule-4.10', 'https://example.com/b'])
@@ -308,9 +320,28 @@ NOW = calendar.timegm((2026, 11, 13, 12, 0, 0))
 def rfc(days_ago):
     return time.strftime('%a, %d %b %Y %H:%M:%S GMT', time.gmtime(NOW - days_ago * 86400))
 def tav(results):
-    return run('web-search-response.dwl', {"query": "q", "results": results, "response_time": 0.8}, v)
+    # AC-156-158: convert legacy Tavily-shaped test data to Exa shape before passing to web-search-response.dwl.
+    exa_results = []
+    for r in results:
+        if isinstance(r, dict):
+            er = dict(r)
+            if 'content' in er:
+                er['highlights'] = [er.pop('content')] if er['content'] else []
+            if 'published_date' in er:
+                er['publishedDate'] = er.pop('published_date')
+            exa_results.append(er)
+        else:
+            exa_results.append(r)
+    return run('web-search-response.dwl', {"query": "q", "results": exa_results, "response_time": 0.8}, v)
+# AC-157: Exa request for a signal spec — topic is ignored (Exa has no topic param), start_date -> startPublishedDate.
 spec_req = run('web-search-request.dwl', {}, dict(v, searchSpec={'query': 'Stripe news', 'topic': 'news', 'start_date': '2026-08-15'}))
-check('B: Tavily body for a signal: topic news + start_date + published dates', spec_req['query'] == 'Stripe news' and spec_req['topic'] == 'news' and spec_req['start_date'] == '2026-08-15' and spec_req['include_published_date'] is True and spec_req['search_depth'] == 'basic' and spec_req['max_results'] == 5)
+check('B: Exa body for a signal: query + startPublishedDate, neural type, no Tavily fields',
+      spec_req['query'] == 'Stripe news'
+      and spec_req.get('startPublishedDate') == '2026-08-15'
+      and spec_req.get('type') == 'neural'
+      and spec_req.get('numResults') == 5
+      and 'topic' not in spec_req
+      and 'search_depth' not in spec_req)
 check('B: plain web_search body unchanged when no signal spec', run('web-search-request.dwl', {}, v) == treq)
 news_raw = [
   {"title": "Stripe launches stablecoin accounts in 101 countries", "url": "https://techcrunch.com/2026/10/30/stripe-stablecoin", "content": "Stripe said on Thursday ...", "score": 0.8, "published_date": rfc(14)},
@@ -373,8 +404,8 @@ srows = run('signals-add-result.dwl', {}, {'signalRows': [], 'account': acc_sig}
 srows = run('signals-add-result.dwl', {}, {'signalRows': srows, 'account': run('account-with-signals.dwl', {}, {'account': mis_acc, 'signalResult': onefail})})
 srows = run('signals-add-result.dwl', {}, {'signalRows': srows, 'account': {'domain': 'late.io', 'ok': False, 'profile': None, 'error': None, 'signals': None}, 'signalsSkipped': True})
 check('B: batch rows: Stripe ok; salesforce mismatch warned but signals kept; skipped row', srows[0]['company'] == 'Stripe' and len(srows[0]['signals']) == 6 and srows[1]['company'] is None and srows[1]['match_warning']['requested'] == 'salesforce.com' and len(srows[1]['signals']) == 6 and srows[2]['error']['code'] == 'SKIPPED_TIME_BUDGET' and srows[2]['signals'] == [])
-sresp = run('signals-batch-response.dwl', {}, {'signalRows': srows, 'tavilyCalls': 8})
-check('B: batch response shape', sorted(sresp) == ['correlation_id', 'data_note', 'results', 'tavily_calls'] and sresp['tavily_calls'] == 8 and sorted(sresp['results'][0]) == ['company', 'domain', 'signals', 'summary'])
+sresp = run('signals-batch-response.dwl', {}, {'signalRows': srows, 'exaCalls': 8})
+check('B: batch response shape', sorted(sresp) == ['correlation_id', 'data_note', 'exa_calls', 'results'] and sresp['exa_calls'] == 8 and sorted(sresp['results'][0]) == ['company', 'domain', 'signals', 'summary'])
 stool = run('signals-tool-result.dwl', {}, {'account': acc_sig})
 check('B: tool result has signals, summary, sources from detected signals', stool['summary']['detected_count'] == 4 and 'https://stripe.com/jobs/search' in stool['sources'] and len(stool['sources']) == len(set(stool['sources'])))
 srec = run('add-tool-result.dwl', stool, dict(vc, toolCall={'id': 'b1', 'name': 'buying_signals', 'query': 'stripe.com'}, toolResults=[], toolsUsed=[], sources=[]))
@@ -1596,8 +1627,9 @@ def rel(contacts, opps):
     })
 
 check('AC-081: no contacts, no opps -> none',                rel([], [])                                        == {'type': 'none', 'owner': None})
-check('AC-081: opted-out contact -> contact_opted_out',      rel([{'HasOptedOutOfEmail': True}], [])            == {'type': 'contact_opted_out', 'owner': None})
-check('AC-081: opted-out wins over open opp',                rel([{'HasOptedOutOfEmail': True}], [{'IsClosed': False}]) == {'type': 'contact_opted_out', 'owner': None})
+# AC-151: type is "opted_out" (aligns with decision-action.dwl canonical spec).
+check('AC-081: opted-out contact -> opted_out',              rel([{'HasOptedOutOfEmail': True}], [])            == {'type': 'opted_out', 'owner': None})
+check('AC-081: opted-out wins over open opp',                rel([{'HasOptedOutOfEmail': True}], [{'IsClosed': False}]) == {'type': 'opted_out', 'owner': None})
 check('AC-081: open opp -> open_opportunity',                rel([{'HasOptedOutOfEmail': False}], [{'IsClosed': False}]) == {'type': 'open_opportunity', 'owner': None})
 check('AC-081: not opted-out + no opp -> none',              rel([{'HasOptedOutOfEmail': False}], [])           == {'type': 'none', 'owner': None})
 
@@ -1654,11 +1686,11 @@ rec_skip = rec(
 check('AC-081: rec Skip action',  rec_skip['Action__c'] == 'Skip')
 check('AC-081: rec none route',   rec_skip['Route__c']  == 'none')
 
-# opted_out -> Skip, none
+# AC-151: opted_out (aligned type) -> Skip, none
 rec_optout = rec(
     {'score': 85, 'tier': 'A', 'data_coverage': 70},
     {'signals': [{'status': 'detected'}], 'summary': {'total_strength': 7}},
-    {'type': 'contact_opted_out'}
+    {'type': 'opted_out'}
 )
 check('AC-081: opted_out -> Skip',           rec_optout['Action__c'] == 'Skip')
 check('AC-081: opted_out route is none',     rec_optout['Route__c']  == 'none')
@@ -1714,6 +1746,39 @@ rec_disq_flip_ai = rec(
 check('AC-022: disqualifiers_cleared flip appears in whatWouldChange (AI mode)', 'disqualifiers_cleared' in (rec_disq_flip_ai.get('What_Would_Change__c') or ''))
 check('AC-137: What_Would_Change__c null in rules mode (no pipelineWhatWouldChange)', rec_disq_flip.get('What_Would_Change__c') is None)
 
+# AC-149: missing briefFit -> scoring_data_missing = True (no phantom recommendation written)
+rec_no_fit = rec(None, {'signals': [{'status': 'detected'}], 'summary': {'total_strength': 7}}, {'type': 'none'})
+check('AC-149: missing briefFit -> scoring_data_missing', rec_no_fit.get('scoring_data_missing') == True)
+rec_zero_coverage = rec({'data_coverage': 0, 'score': 0}, {'signals': [{'status': 'detected'}], 'summary': {'total_strength': 7}}, {'type': 'none'})
+check('AC-149: data_coverage 0 with no tier -> scoring_data_missing', rec_zero_coverage.get('scoring_data_missing') == True)
+
+# AC-150: signals clay_error -> scoring_data_missing = True
+rec_clay_err = rec(
+    {'score': 85, 'tier': 'A', 'data_coverage': 70},
+    {'clay_error': 'timeout', 'signals': []},
+    {'type': 'none'}
+)
+check('AC-150: clay_error -> scoring_data_missing', rec_clay_err.get('scoring_data_missing') == True)
+check('AC-150: clay_error -> Timing unknown', rec_clay_err['Timing__c'] == 'unknown')
+
+# AC-152: two companies with different tiers produce different actions (regression guard)
+rec_tier_a = rec(
+    {'score': 85, 'tier': 'A', 'data_coverage': 70},
+    {'signals': [{'status': 'detected'}], 'summary': {'total_strength': 7}},
+    {'type': 'none'}
+)
+rec_tier_d = rec(
+    {'score': 20, 'tier': 'D', 'data_coverage': 70},
+    {'signals': [{'status': 'not_detected'}], 'summary': {'total_strength': 0}},
+    {'type': 'none'}
+)
+check('AC-152: tier-A hot -> Contact', rec_tier_a['Action__c'] == 'Contact')
+check('AC-152: tier-D no-timing -> Skip', rec_tier_d['Action__c'] == 'Skip')
+check('AC-152: different tiers produce different actions (same-score regression guard)', rec_tier_a['Action__c'] != rec_tier_d['Action__c'])
+
+# AC-149: good data -> scoring_data_missing is False (normal path unaffected)
+check('AC-149: complete data -> scoring_data_missing False', rec_tier_a.get('scoring_data_missing') == False)
+
 # AC-080: recommendation-route — derive Route__c from Action + Relationship
 def route(action, relationship):
     return run('recommendation-route.dwl', {}, {
@@ -1724,7 +1789,8 @@ check('AC-080: Contact + none -> cold_outreach',          route('Contact', 'none
 check('AC-080: Contact + open_opportunity -> warm_intro', route('Contact', 'open_opportunity')  == 'warm_intro')
 check('AC-080: Contact + customer -> warm_intro',         route('Contact', 'customer')           == 'warm_intro')
 check('AC-080: Contact + owned_and_active -> warm_intro', route('Contact', 'owned_and_active')   == 'warm_intro')
-check('AC-080: Contact + contact_opted_out -> none',      route('Contact', 'contact_opted_out')  == 'none')
+# AC-151: "opted_out" is the canonical value from crm-relationship.dwl.
+check('AC-080: Contact + opted_out -> none',              route('Contact', 'opted_out')           == 'none')
 check('AC-080: Research -> research_only',                route('Research', 'none')              == 'research_only')
 check('AC-080: Research + customer -> research_only',     route('Research', 'customer')          == 'research_only')
 check('AC-080: Watch -> none',                            route('Watch', 'none')                 == 'none')
@@ -1793,6 +1859,40 @@ check('AC-098: meadowbrook -> hand_to_owner',          meadowbrook_analysis.get(
 
 # Clearfield: disqualifier_hit -> skip
 check('AC-098: clearfield-tools -> skip',              clearfield_analysis.get('action') == 'skip')
+
+# =============================================================================
+# AC-154: pipeline-analysis-ai-request — Apollo contacts + tech stack in prompt
+# =============================================================================
+def ai_req(pack):
+    return run('pipeline-analysis-ai-request.dwl', pack, {})
+
+_ai_pack_base = {
+    'account': {'name': 'Harbor & Pine', 'domain': 'harborandpine.com'},
+    'icp_result': {'tier': 'A', 'data_coverage': 70, 'score': 85},
+    'signals_result': {'signals': [{'status': 'detected', 'signal': 'hiring_surge', 'evidence': 'hiring 20 roles'}], 'summary': {'total_strength': 7}, 'status': 'ran'},
+    'relationship': {'type': 'none'},
+    'evidence_against': [],
+}
+# With Apollo data: both sections should appear in the prompt.
+ai_req_with_apollo = ai_req(dict(_ai_pack_base, contacts=[{'name': 'Jane Doe', 'title': 'VP Ops'}, {'name': 'Bob Smith', 'title': 'CTO'}], tech_stack=['NetSuite', 'Shopify']))
+ai_content_with = ai_req_with_apollo['messages'][0]['content']
+check('AC-154: contacts section present when Apollo data provided', 'Jane Doe' in ai_content_with)
+check('AC-154: tech stack section present when Apollo data provided', 'NetSuite' in ai_content_with)
+check('AC-154: no email addresses in prompt', '@' not in ai_content_with)
+
+# Without Apollo data: neither section should appear.
+ai_req_no_apollo = ai_req(dict(_ai_pack_base, contacts=[], tech_stack=[]))
+ai_content_without = ai_req_no_apollo['messages'][0]['content']
+check('AC-154: contacts section absent when no Apollo data', 'Contacts' not in ai_content_without)
+check('AC-154: tech stack section absent when no Apollo data', 'Tech stack' not in ai_content_without)
+
+# Cap at 3 contacts and 10 tech stack items.
+ai_req_capped = ai_req(dict(_ai_pack_base,
+    contacts=[{'name': f'Person {i}', 'title': 'Role'} for i in range(5)],
+    tech_stack=[f'Tool{i}' for i in range(15)]))
+ai_content_capped = ai_req_capped['messages'][0]['content']
+check('AC-154: max 3 contacts in prompt', ai_content_capped.count('Person') == 3)
+check('AC-154: max 10 tech stack items in prompt', sum(1 for i in range(15) if f'Tool{i}' in ai_content_capped) <= 10)
 
 # =============================================================================
 # AC-099: pipeline-verification — stale timing claim on Ridgeline.

@@ -11,6 +11,9 @@ output application/java
 var f            = vars.briefFit default {}
 var dataCoverage = if (f.data_coverage is Number) f.data_coverage else 0
 var tier         = if (f.tier is String) f.tier else "D"
+// AC-149: data_coverage 0 with no briefFit means ICP data was absent, not a real weak score.
+// Parens around each not-clause required: DW `not` has lower precedence than `or`.
+var icpDataAbsent = (not (vars.briefFit is Object)) or (dataCoverage == 0 and (not (f.tier is String)))
 var fit          = if (dataCoverage < 40) "unknown"
                    else if (tier == "A") "strong"
                    else if (tier == "B") "mid"
@@ -25,10 +28,14 @@ var totalStrength = if ((t.summary is Object) and (t.summary.total_strength is N
                    else 0
 // Signals ran if there is no clay_error and at least one signal is present.
 var signalsRan    = (t.clay_error == null) and (not isEmpty(t.signals default []))
+// AC-150: signals API failed or returned no data — this is an absence of data, not a real "unknown" reading.
+var signalsDataAbsent = (not (vars.briefTiming is Object)) or ((not signalsRan) and t.clay_error != null)
 var timing        = if (not signalsRan)   "unknown"
                    else if (totalStrength >= 6) "hot"
                    else if (totalStrength >= 3) "warm"
                    else "none"
+// AC-149/150: flag written to output so crm.xml can skip the Recommendation write.
+var scoringDataMissing = icpDataAbsent or signalsDataAbsent
 
 // --- Relationship (from crm-relationship.dwl result) ---
 var rel          = vars.crmRelationship default {"type": "none"}
@@ -44,7 +51,8 @@ fun decide(f2, t2, rel2, cov2, ea) = do {
   var unclear = not isEmpty(ea filter ((e) -> ["entity_ambiguity", "franchise_authority"] contains e."type"))
   ---
   if (["customer", "open_opportunity", "owned_and_active"] contains rel2) "contact"
-  else if ((rel2 == "contact_opted_out") or disq) "skip"
+  // AC-151: "opted_out" aligns with decision-action.dwl and crm-relationship.dwl.
+  else if ((rel2 == "opted_out") or disq) "skip"
   else if ((cov2 == "thin") or unclear) "research"
   else if ((["strong", "mid"] contains f2) and (t2 == "hot") and (cov2 == "sufficient") and (isEmpty(ea))) "contact"
   else if (["strong", "mid"] contains f2) "watch"
@@ -60,8 +68,8 @@ var sfAction = if (action == "contact")  "Contact"
 
 // --- Route (mirrors recommendation-route.dwl) ---
 var route = if (action == "contact") (
-    if (relationship == "none")               "cold_outreach"
-    else if (relationship == "contact_opted_out") "none"
+    if (relationship == "none")        "cold_outreach"
+    else if (relationship == "opted_out") "none"
     else "warm_intro"
   )
   else if (action == "research") "research_only"
@@ -96,5 +104,7 @@ var runAt = now() as String {format: "yyyy-MM-dd'T'HH:mm:ss.SSSXXX"}
   // AC-110: trace ID for end-to-end log correlation (text 36; matches X-Aria-Trace-ID response header).
   ARIA_Trace_ID__c:     correlationId,
   // AC-136: plain-language explanation of why the action changed; null in rules mode.
-  ARIA_Why_Moved__c:    whyMoved
+  ARIA_Why_Moved__c:    whyMoved,
+  // AC-149/150: true when ICP or signals data was absent; crm.xml skips the SF write in this case.
+  scoring_data_missing: scoringDataMissing
 }

@@ -1,5 +1,9 @@
 # Phase 7 — Tavily HTTP → MCP migration (AC-118–121)
 
+> **Superseded by Phase 7b AC-156-158** (`specs/phase-7b/AC-156-158-exa-swap.md`).
+> Decision: Exa replaces Tavily via direct REST (`api.exa.ai`). MCP transport was not adopted
+> because no Anypoint-listed Exa MCP server exists. See `docs/adr/0005-exa-transport.md`.
+
 **Goal:** Replace ARIA's direct Tavily HTTP connector with the MCP client connector. Both
 callers (`ask.xml`, `signals.xml`) are unchanged. The output contract and error types are
 preserved — nothing downstream knows the transport changed.

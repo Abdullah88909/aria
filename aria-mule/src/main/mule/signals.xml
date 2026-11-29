@@ -162,7 +162,7 @@ output application/java
     <!-- Clear the search plan so a later web_search tool call uses its own query. -->
     <set-variable variableName="searchSpec" value="#[null]" />
     <!-- Count the Tavily searches made (AC-113: 6 per company, 1 basic credit each). -->
-    <set-variable variableName="tavilyCalls" value="#[(vars.tavilyCalls default 0) + 6]" />
+    <set-variable variableName="exaCalls" value="#[(vars.exaCalls default 0) + 6]" />
     <!-- Decide the 6 signals (see dw/signals-detect.dwl). -->
     <ee:transform>
       <!-- Save as one variable. -->
@@ -180,7 +180,7 @@ output application/java
       </ee:variables>
     </ee:transform>
     <!-- Log counts only (no domain or company details). -->
-    <logger level="INFO" message='#[output text/plain --- "ARIA signals done, detected=" ++ (vars.signalResult.summary.detected_count as String) ++ ", strength=" ++ (vars.signalResult.summary.total_strength as String) ++ ", tavily_calls=6, clay_ok=" ++ ((vars.account.ok default false) as String) ++ ", correlation_id=" ++ correlationId]' />
+    <logger level="INFO" message='#[output text/plain --- "ARIA signals done, detected=" ++ (vars.signalResult.summary.detected_count as String) ++ ", strength=" ++ (vars.signalResult.summary.total_strength as String) ++ ", exa_calls=6, clay_ok=" ++ ((vars.account.ok default false) as String) ++ ", correlation_id=" ++ correlationId]' />
   </flow>
 
   <!-- aria-tool-buying-signals: the AI tool. Signals for vars.toolCall.query (a checked domain). -->
@@ -256,7 +256,7 @@ output application/java
           </ee:variables>
         </ee:transform>
         <!-- No Tavily searches yet. -->
-        <set-variable variableName="tavilyCalls" value="#[0]" />
+        <set-variable variableName="exaCalls" value="#[0]" />
         <!-- Start time, to stop starting new domains after 180 seconds (each domain takes at most about 65 seconds). -->
         <set-variable variableName="signalsStartMs" value="#[now() as Number {unit: 'milliseconds'}]" />
         <!-- Each domain. -->
@@ -293,12 +293,12 @@ output application/java
         <ee:transform>
           <!-- Replace the payload. -->
           <ee:message>
-            <!-- {results, tavily_calls, data_note, correlation_id}. -->
+            <!-- {results, exa_calls, data_note, correlation_id}. -->
             <ee:set-payload resource="dw/signals-batch-response.dwl" />
           </ee:message>
         </ee:transform>
         <!-- Log counts only. -->
-        <logger level="INFO" message='#[output text/plain --- "ARIA signals batch done, domains=" ++ (sizeOf(vars.signalRows) as String) ++ ", tavily_calls=" ++ (vars.tavilyCalls as String) ++ ", correlation_id=" ++ correlationId]' />
+        <logger level="INFO" message='#[output text/plain --- "ARIA signals batch done, domains=" ++ (sizeOf(vars.signalRows) as String) ++ ", exa_calls=" ++ (vars.exaCalls as String) ++ ", correlation_id=" ++ correlationId]' />
       </otherwise>
     </choice>
     <!-- Unexpected problems: a safe JSON 500. -->

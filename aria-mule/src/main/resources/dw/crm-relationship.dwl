@@ -12,7 +12,8 @@ var optedOut   = not isEmpty(contacts filter ((c) -> c.HasOptedOutOfEmail == tru
 var hasOpenOpp = not isEmpty(opps)
 ---
 {
-  "type": if (optedOut)       "contact_opted_out"
+  // AC-151: "opted_out" matches decision-action.dwl's canonical rule spec.
+  "type": if (optedOut)       "opted_out"
           else if (hasOpenOpp) "open_opportunity"
           else "none",
   owner: null
