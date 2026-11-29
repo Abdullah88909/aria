@@ -26,6 +26,8 @@ else {
   breakdown: s.breakdown,
   // Criteria with no data (scored 0, never guessed).
   missing_data: s.missing_data,
+  // AC-149: data_coverage 0-100; needed by crm.xml to detect absent scoring data.
+  data_coverage: s.data_coverage,
   // ICP version and name.
   icp_version: s.icp_version,
   // ICP name.
