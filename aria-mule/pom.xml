@@ -132,6 +132,10 @@
                             <sf.clientSecret>${env.ARIA_SF_CLIENT_SECRET}</sf.clientSecret>
                             <!-- 0.8.0 Gmail OAuth access token (Phase 4; 1-hour TTL; replaced by per-user refresh tokens in Phase 4b). -->
                             <gmail.accessToken>${env.ARIA_GMAIL_ACCESS_TOKEN}</gmail.accessToken>
+                            <!-- Apollo API key for company enrichment (tech stack, contacts). -->
+                            <apollo.apiKey>${env.ARIA_APOLLO_API_KEY}</apollo.apiKey>
+                            <!-- Slack webhook URL for monitor alerts. -->
+                            <slack.webhookUrl>${env.ARIA_SLACK_WEBHOOK_URL}</slack.webhookUrl>
                         </secureProperties>
                         <!-- Deployment options. -->
                         <deploymentSettings>
