@@ -532,6 +532,43 @@
           </try>
         </when>
       </choice>
+      <!-- AC-167-169: AI reasoning — replaces keyword scoring with full-context model judgment. -->
+      <!-- Fallback: when key absent or call fails, vars.aiScore stays null and discover-row uses icpScore. -->
+      <set-variable variableName="aiScore" value="#[null]" />
+      <try>
+        <choice>
+          <when expression="#[not isEmpty(trim(p('anthropic.apiKey') default ''))]">
+            <!-- Build request: company profile + ICP + signals. -->
+            <ee:transform>
+              <ee:message>
+                <!-- payload = candidate (company profile). -->
+                <ee:set-payload resource="dw/company-ai-payload.dwl" />
+              </ee:message>
+            </ee:transform>
+            <ee:transform>
+              <ee:message>
+                <ee:set-payload resource="dw/company-ai-request.dwl" />
+              </ee:message>
+            </ee:transform>
+            <http:request method="POST" config-ref="ARIA_Anthropic" path="/v1/messages" responseTimeout="10000">
+              <http:headers>#[{'x-api-key': p('anthropic.apiKey'), 'anthropic-version': '2023-06-01'}]</http:headers>
+              <http:response-validator><http:success-status-code-validator values="1..599" /></http:response-validator>
+            </http:request>
+            <ee:transform>
+              <ee:variables>
+                <!-- vars.aiScore = {score, tier, fit, action, reasoning, what_would_change, confidence, ai_driven} -->
+                <ee:set-variable variableName="aiScore" resource="dw/company-ai-response.dwl" />
+              </ee:variables>
+            </ee:transform>
+          </when>
+        </choice>
+        <error-handler>
+          <on-error-continue type="ANY">
+            <!-- AI unavailable: discover-row falls back to icpScore. -->
+          </on-error-continue>
+        </error-handler>
+      </try>
+
       <!-- This company's row; parallel-foreach collects each payload. -->
       <ee:transform>
         <!-- Replace the payload. -->

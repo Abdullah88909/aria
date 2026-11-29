@@ -2421,6 +2421,89 @@ check('AC-147: Slack blocks[0].text.type=mrkdwn',   (spay.get('blocks') or [{}])
 check('AC-147: Slack text includes account',        'Stockwise' in (spay.get('text') or ''))
 check('AC-147: Slack blocks text includes account', 'Stockwise' in ((spay.get('blocks') or [{}])[0].get('text', {}).get('text') or ''))
 
+# =============================================================================
+# AC-167: company-ai-request.dwl — builds Anthropic request from company + ICP
+# =============================================================================
+def ai_request(company, icp=None, signal_result=None, apollo=None, history=None):
+    vars_ = {
+        'icp': icp or {'name': 'B2B SaaS', 'pain_points': ['manual ops', 'slow growth']},
+        'signalResult': signal_result or {},
+        'apolloResult': apollo or {},
+    }
+    if history is not None:
+        vars_['historicalContext'] = history
+    return run('company-ai-request.dwl', company, vars_, ext='json')
+
+air = ai_request({'name': 'Acme Corp', 'industry': 'SaaS', 'size': '50-200', 'type': 'Private', 'country': 'US', 'description': 'Workflow automation platform'})
+check('AC-167: request has model field',          bool(air.get('model')))
+check('AC-167: request max_tokens=400',           air.get('max_tokens') == 400)
+check('AC-167: request stream=false',             air.get('stream') == False)
+check('AC-167: messages is list of one',          isinstance(air.get('messages'), list) and len(air['messages']) == 1)
+check('AC-167: message role=user',                air['messages'][0].get('role') == 'user')
+check('AC-167: content includes company name',    'Acme Corp' in (air['messages'][0].get('content') or ''))
+check('AC-167: content includes ICP name',        'B2B SaaS' in (air['messages'][0].get('content') or ''))
+check('AC-167: content includes pain point',      'manual ops' in (air['messages'][0].get('content') or ''))
+check('AC-167: JSON schema in prompt',            'fit' in (air['messages'][0].get('content') or '') and 'action' in (air['messages'][0].get('content') or ''))
+
+# Apollo tech stack surfaces in prompt.
+air_tech = ai_request({'name': 'TechCo', 'industry': 'Fintech'}, apollo={'tech_stack': ['Salesforce', 'HubSpot', 'AWS']})
+check('AC-167: tech stack included when present', 'Salesforce' in (air_tech['messages'][0].get('content') or ''))
+
+# Historical context surfaces when provided.
+air_hist = ai_request({'name': 'HistoryCo'}, history='Rep flagged as not a fit last quarter.')
+check('AC-167: historical context included when present', 'Rep flagged' in (air_hist['messages'][0].get('content') or ''))
+
+# Description truncated to 300 chars.
+long_desc = 'D' * 400
+air_long = ai_request({'name': 'BigDesc', 'description': long_desc})
+content_long = air_long['messages'][0].get('content') or ''
+import re as _re
+_desc_runs = _re.findall('D{10,}', content_long)
+check('AC-167: description truncated to 300 chars in prompt', bool(_desc_runs) and max(len(r) for r in _desc_runs) <= 300)
+
+# =============================================================================
+# AC-168: company-ai-response.dwl — parses Anthropic response into ARIA shape
+# =============================================================================
+def ai_response(text, content_type='text'):
+    payload = {'content': [{'type': content_type, 'text': text}]}
+    return run('company-ai-response.dwl', payload, {})
+
+good_json = '{"fit":"strong","score":85,"reasoning":"Great product-market fit.","action":"Contact","what_would_change":"Lower price point.","confidence":"high"}'
+resp = ai_response(good_json)
+check('AC-168: ai_driven=true on valid response',     resp.get('ai_driven') == True)
+check('AC-168: score preserved',                      resp.get('score') == 85)
+check('AC-168: tier=A for score 85',                  resp.get('tier') == 'A')
+check('AC-168: fit=strong',                           resp.get('fit') == 'strong')
+check('AC-168: action=Contact',                       resp.get('action') == 'Contact')
+check('AC-168: reasoning present',                    bool(resp.get('reasoning')))
+check('AC-168: confidence=high',                      resp.get('confidence') == 'high')
+
+# Lowercase action should be capitalised.
+lower_action = '{"fit":"mid","score":60,"reasoning":"Decent fit.","action":"watch","what_would_change":"More signals.","confidence":"medium"}'
+resp_lower = ai_response(lower_action)
+check('AC-168: lowercase action capitalised',         resp_lower.get('action') == 'Watch')
+check('AC-168: tier=B for score 60',                  resp_lower.get('tier') == 'B')
+
+# Markdown fences stripped.
+fenced = '```json\n' + good_json + '\n```'
+resp_fenced = ai_response(fenced)
+check('AC-168: markdown fences stripped',             resp_fenced.get('ai_driven') == True and resp_fenced.get('score') == 85)
+
+# Score derived from fit when model omits it.
+no_score = '{"fit":"weak","reasoning":"Weak match.","action":"Skip","what_would_change":"Better timing.","confidence":"low"}'
+resp_no_score = ai_response(no_score)
+check('AC-168: score derived from fit when absent',   resp_no_score.get('score') == 40)
+check('AC-168: tier=C for score 40',                  resp_no_score.get('tier') == 'C')
+
+# Malformed JSON → ai_driven=false (DataWeave fallback).
+resp_bad = ai_response('not valid json at all')
+check('AC-168: malformed JSON → ai_driven=false',     resp_bad.get('ai_driven') == False)
+check('AC-168: malformed JSON → score=null',          resp_bad.get('score') is None)
+
+# Non-text block type → fallback.
+resp_no_text = run('company-ai-response.dwl', {'content': [{'type': 'tool_use', 'text': good_json}]}, {})
+check('AC-168: non-text content block → ai_driven=false', resp_no_text.get('ai_driven') == False)
+
 print('RESULT:', 'ALL PASS' if not fails else f'{len(fails)} FAILED: {fails}')
 # The exit code is what CI reads (it never reads the words above): 0 = all passed, 1 = something failed.
 sys.exit(1 if fails else 0)
