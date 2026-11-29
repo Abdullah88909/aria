@@ -430,6 +430,51 @@
     </ee:transform>
     <!-- Write it. -->
     <logger level="INFO" message="#[vars.discoverLog]" />
+
+    <!-- AC-164-166: AI pre-filter — drop obvious non-fits before scoring. One model call for the whole batch. -->
+    <!-- Fallback: if key absent or call fails, unfiltered candidates pass through unchanged. -->
+    <set-variable variableName="step" value="discover_ai_filter" />
+    <try>
+      <choice>
+        <when expression="#[not isEmpty(trim(p('anthropic.apiKey') default ''))]">
+          <!-- Build the filter request. -->
+          <ee:transform>
+            <ee:message>
+              <ee:set-payload resource="dw/discover-filter-request.dwl" />
+            </ee:message>
+          </ee:transform>
+          <!-- Call Anthropic with a 5s timeout. -->
+          <http:request method="POST" config-ref="ARIA_Anthropic" path="/v1/messages" responseTimeout="5000">
+            <http:headers>#[{'x-api-key': p('anthropic.apiKey'), 'anthropic-version': '2023-06-01'}]</http:headers>
+            <http:response-validator><http:success-status-code-validator values="1..599" /></http:response-validator>
+          </http:request>
+          <!-- Parse the response — opt-out model, fallback on malformed JSON. -->
+          <ee:transform>
+            <ee:variables>
+              <ee:set-variable variableName="discoverFilterResult" resource="dw/discover-filter-response.dwl" />
+            </ee:variables>
+          </ee:transform>
+          <!-- Replace the candidate list with the filtered one (see dw/discover-filter-apply.dwl). -->
+          <ee:transform>
+            <ee:variables>
+              <ee:set-variable variableName="discoverCandidates" resource="dw/discover-filter-apply.dwl" />
+            </ee:variables>
+          </ee:transform>
+          <logger level="INFO" message='#[output text/plain ---
+            "ARIA discover filter: kept=" ++ (sizeOf(vars.discoverCandidates.candidates) as String)
+            ++ " dropped=" ++ (sizeOf(vars.discoverFilterResult.dropped default []) as String)
+            ++ " fallback=" ++ ((vars.discoverFilterResult.fallback default false) as String)
+            ++ " correlation_id=" ++ correlationId]' />
+        </when>
+      </choice>
+      <!-- AI unavailable, key absent, or any error: continue with unfiltered candidates. -->
+      <error-handler>
+        <on-error-continue type="ANY">
+          <logger level="WARN" message='#[output text/plain --- "ARIA discover filter unavailable, using unfiltered candidates, correlation_id=" ++ correlationId]' />
+        </on-error-continue>
+      </error-handler>
+    </try>
+
     <!-- Breadcrumb for error logs. -->
     <set-variable variableName="step" value="discover_score" />
     <!-- Each company at the same time, at most discover.maxConcurrency at once; each route's payload is that company's row. -->

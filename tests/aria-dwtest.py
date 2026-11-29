@@ -1895,6 +1895,38 @@ check('AC-154: max 3 contacts in prompt', ai_content_capped.count('Person') == 3
 check('AC-154: max 10 tech stack items in prompt', sum(1 for i in range(15) if f'Tool{i}' in ai_content_capped) <= 10)
 
 # =============================================================================
+# AC-164/165: discover-filter-request and discover-filter-response
+# =============================================================================
+_df_candidates = [
+    {'domain': 'lululemon.com', 'name': 'Lululemon', 'industry': 'Retail', 'size': '10,001-50,000'},
+    {'domain': 'walmart.com',   'name': 'Walmart',   'industry': 'Retail', 'size': '1,000,001+'},
+    {'domain': 'acme-retail.com','name': 'Acme Retail','industry': 'Retail','size': '50-200'},
+]
+_df_icp = {'name': 'Multi-location North American retailers', 'pain_points': ['inventory visibility', 'stock-outs']}
+df_req = run('discover-filter-request.dwl', {}, {'discoverCandidates': {'candidates': _df_candidates}, 'icp': _df_icp})
+check('AC-164: filter request has max_tokens 300', df_req.get('max_tokens') == 300)
+check('AC-164: filter request contains all 3 domains', all(c['domain'] in df_req['messages'][0]['content'] for c in _df_candidates))
+check('AC-164: filter request has no extra top-level keys', set(df_req.keys()) <= {'model', 'max_tokens', 'stream', 'messages'})
+
+def df_resp(model_text, candidates=_df_candidates):
+    anthropic_resp = {'content': [{'type': 'text', 'text': model_text}]}
+    return run('discover-filter-response.dwl', anthropic_resp, {'discoverCandidates': {'candidates': candidates}})
+
+# Normal case: walmart dropped, lululemon + acme kept; c.com (not mentioned) also kept (opt-out).
+_extra = _df_candidates + [{'domain': 'c.com', 'name': 'C Corp', 'industry': 'Retail', 'size': '100'}]
+df_normal = df_resp('{"keep":["lululemon.com","acme-retail.com"],"dropped":[{"domain":"walmart.com","reason":"Fortune 500 mega-retailer"}]}', _extra)
+check('AC-165: walmart dropped', 'walmart.com' not in df_normal['filtered'])
+check('AC-165: lululemon kept', 'lululemon.com' in df_normal['filtered'])
+check('AC-165: c.com kept (opt-out — not explicitly dropped)', 'c.com' in df_normal['filtered'])
+check('AC-165: dropped list has reason', df_normal['dropped'][0]['reason'] == 'Fortune 500 mega-retailer')
+check('AC-165: fallback=False on valid response', df_normal['fallback'] == False)
+
+# Malformed JSON fallback — all candidates pass through.
+df_fallback = df_resp('oops not json')
+check('AC-165: malformed JSON -> fallback=True', df_fallback['fallback'] == True)
+check('AC-165: fallback keeps all candidates', len(df_fallback['filtered']) == len(_df_candidates))
+
+# =============================================================================
 # AC-099: pipeline-verification — stale timing claim on Ridgeline.
 # =============================================================================
 def verification(fixture_name, analysis_result):
