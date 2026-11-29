@@ -222,7 +222,7 @@
                 <!-- One Task on the Account. -->
                 <salesforce:create config-ref="ARIA_Salesforce" type="Task">
                   <!-- The planned Task plus WhatId (the Account). -->
-                  <salesforce:records>#[[vars.crmPlan.task ++ {WhatId: vars.accountSave.id}]]</salesforce:records>
+                  <salesforce:records>#[[vars.crmPlan.task ++ {WhatId: (vars.accountSave.id as String)}]]</salesforce:records>
                 </salesforce:create>
                 <!-- Read the result. -->
                 <ee:transform>
@@ -240,14 +240,15 @@
                   <!-- Breadcrumb. -->
                   <set-variable variableName="step" value="crm_relationship" />
                   <!-- CRM-derived signals: query Contacts for email opt-out. -->
+                  <!-- Cast accountId to String so SOQL quotes it correctly; without the cast the connector omits quotes and SOQL fails. -->
                   <salesforce:query config-ref="ARIA_Salesforce" target="crmContacts">
                     <salesforce:salesforce-query>SELECT HasOptedOutOfEmail FROM Contact WHERE AccountId = :accountId LIMIT 10</salesforce:salesforce-query>
-                    <salesforce:parameters>#[output application/java --- {accountId: vars.accountSave.id}]</salesforce:parameters>
+                    <salesforce:parameters>#[output application/java --- {accountId: (vars.accountSave.id as String)}]</salesforce:parameters>
                   </salesforce:query>
                   <!-- CRM-derived signals: query open Opportunities. -->
                   <salesforce:query config-ref="ARIA_Salesforce" target="crmOpportunities">
                     <salesforce:salesforce-query>SELECT IsClosed FROM Opportunity WHERE AccountId = :accountId AND IsClosed = false LIMIT 1</salesforce:salesforce-query>
-                    <salesforce:parameters>#[output application/java --- {accountId: vars.accountSave.id}]</salesforce:parameters>
+                    <salesforce:parameters>#[output application/java --- {accountId: (vars.accountSave.id as String)}]</salesforce:parameters>
                   </salesforce:query>
                   <!-- Derive relationship type (see dw/crm-relationship.dwl: AC-081). -->
                   <ee:transform>
@@ -361,7 +362,7 @@ var apl  = vars.pipelineApolloResult default {contacts: [], tech_stack: []}
                   "ARIA crm_sync_summary"
                   ++ " icp=" ++ (if (vars.briefFit is Object and (vars.briefFit.data_coverage default 0) > 0) "pass" else "fail")
                   ++ " signals=" ++ (if (vars.briefTiming is Object and (vars.briefTiming.clay_error == null)) "pass" else "fail")
-                  ++ " apollo=" ++ (if (not isEmpty(vars.pipelineApolloResult.contacts default [])) "pass" else if (isEmpty(trim(p("apollo.apiKey") default ""))) "skip" else "fail")
+                  ++ " apollo=" ++ (if (isEmpty(trim(p("apollo.apiKey") default ""))) "skip" else if ((vars.pipelineApolloResult.contacts is Array) or (vars.pipelineApolloResult.tech_stack is Array)) "pass" else "fail")
                   ++ " ai=" ++ (if (vars.pipelineAnalysis is Object) "pass" else if (isEmpty(trim(p("anthropic.apiKey") default ""))) "skip" else "fail")
                   ++ " sf=" ++ (if (vars.accountSave.ok default false) "pass" else "fail")
                   ++ " correlation_id=" ++ correlationId]' />
