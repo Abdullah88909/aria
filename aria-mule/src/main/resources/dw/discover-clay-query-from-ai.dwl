@@ -6,7 +6,7 @@ output application/java
 var r   = vars.aiQueryResult default {}
 var raw = if (r.query is String) trim(r.query as String) else null
 // Safety: query must start with the expected prefix — no arbitrary input reaches Clay.
-var q   = if (raw != null and lower(raw) startsWith "select from companies where") raw else null
+var q   = if (raw != null and (lower(raw) startsWith "select from companies where")) raw else null
 ---
 if (q != null)
   {query: q, used: {ai_generated: true, reasoning: (r.reasoning default "") as String}}
