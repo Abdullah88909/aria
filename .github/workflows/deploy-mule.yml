@@ -166,6 +166,10 @@ jobs:
       ARIA_GOOGLE_REDIRECT_URI: ${{ secrets.ARIA_GOOGLE_REDIRECT_URI || 'not-configured' }}
       # 0.8.0 Gmail sending (Phase 4). Access token expires in 1 h; Phase 4b replaces this with per-user OAuth.
       ARIA_GMAIL_ACCESS_TOKEN: ${{ secrets.ARIA_GMAIL_ACCESS_TOKEN }}
+      # Apollo API key for company enrichment.
+      ARIA_APOLLO_API_KEY: ${{ secrets.ARIA_APOLLO_API_KEY }}
+      # Slack webhook URL for monitor alerts.
+      ARIA_SLACK_WEBHOOK_URL: ${{ secrets.ARIA_SLACK_WEBHOOK_URL }}
       ARIA_GMAIL_SENDER_EMAIL: ${{ secrets.ARIA_GMAIL_SENDER_EMAIL || 'not-configured' }}
       ARIA_OUTREACH_TEST_INBOXES: ${{ secrets.ARIA_OUTREACH_TEST_INBOXES || '' }}
       # Optional overrides from repo variables (empty = pom.xml defaults).
