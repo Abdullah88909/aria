@@ -32,7 +32,13 @@ var industryMap = {
   "law": ["Law Practice", "Legal Services"], "consulting": ["Business Consulting and Services"], "marketing": ["Advertising Services"],
   "advertising": ["Advertising Services"], "hospitality": ["Hospitality"], "logistics": ["Transportation, Logistics, Supply Chain and Storage"],
   "staffing": ["Staffing and Recruiting"], "recruiting": ["Staffing and Recruiting"], "biotech": ["Biotechnology Research"],
-  "biotechnology": ["Biotechnology Research"], "automotive": ["Motor Vehicle Manufacturing"], "media": ["Broadcast Media Production and Distribution"]
+  "biotechnology": ["Biotechnology Research"], "automotive": ["Motor Vehicle Manufacturing"], "media": ["Broadcast Media Production and Distribution"],
+  "dental": ["Medical Practices", "Hospitals and Health Care"], "dental clinic": ["Medical Practices", "Hospitals and Health Care"],
+  "dental clinics": ["Medical Practices", "Hospitals and Health Care"], "dentistry": ["Medical Practices"],
+  "clinic": ["Medical Practices", "Hospitals and Health Care"], "clinics": ["Medical Practices", "Hospitals and Health Care"],
+  "medical practice": ["Medical Practices"], "medical practices": ["Medical Practices"],
+  "pharmacy": ["Pharmaceutical Manufacturing"], "wellness": ["Wellness and Fitness Services"],
+  "fitness": ["Wellness and Fitness Services"], "gym": ["Wellness and Fitness Services"]
 }
 // Short country codes and other spellings -> the country name Clay uses.
 var countryMap = {"us": "United States", "usa": "United States", "u.s.": "United States", "united states of america": "United States", "ca": "Canada",
