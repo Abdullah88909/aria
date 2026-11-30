@@ -510,6 +510,8 @@ vars.researchPack]]></ee:set-payload>
                 </ee:transform>
                 <!-- Call AI analysis sub-flow; on success sets vars.pipelineAnalysis and vars.pipelineAiStatus. -->
                 <flow-ref name="aria-pipeline-analysis-ai" />
+                <!-- Reset step so any later error is not misattributed to pipeline_analysis_ai_parse. -->
+                <set-variable variableName="step" value="post_ai_analysis" />
                 <set-variable variableName="pipelineAiLatencyMs"
                   value="#[now() as Number {unit: 'milliseconds'} - vars.pipelineAiStartMs]" />
                 <!-- Fall back to DW rules result if the gateway returned a non-200 status. -->
