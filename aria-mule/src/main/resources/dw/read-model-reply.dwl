@@ -40,5 +40,7 @@ var blocks = (if (body.content is Array) body.content else []) filter ((b) -> b 
     output_tokens: toNumber(body.usage.output_tokens)
   },
   // The short error type on failure replies (for example "rate_limit_error"), or null.
-  errorType: if (body.error."type" is String) body.error."type" else null
+  errorType: if (body.error."type" is String) body.error."type" else null,
+  // The error message (safe to log — no key or user data, just a structural description), or null.
+  errorMessage: if (body.error.message is String) body.error.message else null
 }

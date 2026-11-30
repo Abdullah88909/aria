@@ -368,8 +368,8 @@ vars.recorded.sources]]></ee:set-variable>
                 </when>
                 <!-- E: the gateway returned an error status (401, 403, 429, 500, ...). -->
                 <otherwise>
-                  <!-- Log the status and the short error type (safe: type is a fixed code, not a message or key). -->
-                  <logger level="WARN" message='#[output text/plain --- "ARIA ask provider error, status=" ++ (vars.modelStatus as String) ++ ", error_type=" ++ ((vars.reply.errorType default "unknown") as String) ++ ", round=" ++ (vars.round as String) ++ ", correlation_id=" ++ correlationId]' />
+                  <!-- Log status, error type, and the structural error message (no key or user data in Anthropic 400 messages). -->
+                  <logger level="WARN" message='#[output text/plain --- "ARIA ask provider error, status=" ++ (vars.modelStatus as String) ++ ", error_type=" ++ ((vars.reply.errorType default "unknown") as String) ++ ", error_msg=" ++ ((vars.reply.errorMessage default "none") as String) ++ ", round=" ++ (vars.round as String) ++ ", correlation_id=" ++ correlationId]' />
                   <!-- Reply 502 Bad Gateway: the problem is upstream, not in the caller's request. -->
                   <set-variable variableName="httpStatus" value="#[502]" />
                   <!-- Share the status and the short error type only; no raw message, headers, or key. -->
