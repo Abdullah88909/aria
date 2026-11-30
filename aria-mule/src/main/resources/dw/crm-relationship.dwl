@@ -6,8 +6,8 @@
 output application/java
 var contacts = vars.crmContacts     default []
 var opps     = vars.crmOpportunities default []
-// Any contact who opted out of email.
-var optedOut   = not isEmpty(contacts filter ((c) -> c.HasOptedOutOfEmail == true))
+// Any contact who opted out of email (field absent in some dev orgs — default false).
+var optedOut   = not isEmpty(contacts filter ((c) -> (c.HasOptedOutOfEmail default false) == true))
 // Any open (not closed) Opportunity.
 var hasOpenOpp = not isEmpty(opps)
 ---

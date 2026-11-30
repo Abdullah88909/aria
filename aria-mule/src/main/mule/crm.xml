@@ -242,7 +242,7 @@
                   <!-- CRM-derived signals: query Contacts for email opt-out. -->
                   <!-- ID embedded directly with quotes — Salesforce connector parameterization does not quote String IDs correctly. SF IDs are strictly alphanumeric so this is safe. -->
                   <salesforce:query config-ref="ARIA_Salesforce" target="crmContacts">
-                    <salesforce:salesforce-query>#["SELECT HasOptedOutOfEmail FROM Contact WHERE AccountId = '" ++ ((vars.accountSave.id default "") as String) ++ "' LIMIT 10"]</salesforce:salesforce-query>
+                    <salesforce:salesforce-query>#["SELECT Id, Email FROM Contact WHERE AccountId = '" ++ ((vars.accountSave.id default "") as String) ++ "' LIMIT 10"]</salesforce:salesforce-query>
                   </salesforce:query>
                   <!-- CRM-derived signals: query open Opportunities. -->
                   <salesforce:query config-ref="ARIA_Salesforce" target="crmOpportunities">
