@@ -196,8 +196,45 @@
       <!-- Ready. -->
       <when expression="#[vars.discoverOutcome == null]">
         <!-- Breadcrumb for error logs. -->
+        <set-variable variableName="step" value="discover_ai_industries" />
+        <!-- Ask Claude which LinkedIn industry names match this ICP (no hardcoded map). -->
+        <!-- On any failure, vars.aiIndustries stays null and Clay searches by size only. -->
+        <try>
+          <ee:transform>
+            <ee:message>
+              <ee:set-payload resource="dw/discover-clay-ai-industries-request.dwl" />
+            </ee:message>
+          </ee:transform>
+          <http:request method="POST" config-ref="ARIA_Anthropic" path="/v1/messages" responseTimeout="15000">
+            <http:headers>#[{'x-api-key': p('anthropic.apiKey'), 'anthropic-version': '2023-06-01'}]</http:headers>
+            <http:response-validator>
+              <http:success-status-code-validator values="100..599" />
+            </http:response-validator>
+          </http:request>
+          <choice>
+            <when expression="#[attributes.statusCode == 200]">
+              <ee:transform>
+                <ee:variables>
+                  <ee:set-variable variableName="aiIndustries" resource="dw/discover-clay-ai-industries-response.dwl" />
+                </ee:variables>
+              </ee:transform>
+              <logger level="INFO" message='#[output text/plain --- "ARIA discover ai industries=" ++ (vars.aiIndustries joinBy ", ") ++ ", correlation_id=" ++ correlationId]' />
+            </when>
+            <otherwise>
+              <set-variable variableName="aiIndustries" value="#[[]]" />
+              <logger level="WARN" message='#[output text/plain --- "ARIA discover ai industries failed status=" ++ (attributes.statusCode as String) ++ ", falling back to size-only search, correlation_id=" ++ correlationId]' />
+            </otherwise>
+          </choice>
+          <error-handler>
+            <on-error-continue type="ANY">
+              <set-variable variableName="aiIndustries" value="#[[]]" />
+              <logger level="WARN" message='#[output text/plain --- "ARIA discover ai industries error=" ++ error.errorType.identifier ++ ", falling back to size-only search, correlation_id=" ++ correlationId]' />
+            </on-error-continue>
+          </error-handler>
+        </try>
+        <!-- Breadcrumb for error logs. -->
         <set-variable variableName="step" value="discover_map_query" />
-        <!-- The ICP as a Clay search query. -->
+        <!-- The ICP as a Clay search query (uses vars.aiIndustries set above). -->
         <ee:transform>
           <!-- One variable. -->
           <ee:variables>

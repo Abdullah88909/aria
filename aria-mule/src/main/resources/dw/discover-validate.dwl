@@ -6,7 +6,7 @@ output application/java
 // Bring in "try", which turns a crash into a {success, result} answer.
 import try from dw::Runtime
 // Most results one call may ask for (Clay quota is spent per result).
-var maxLimit = vars.discoverMaxLimit default 25
+var maxLimit = vars.discoverMaxLimit default 100
 // Try to read the body; broken JSON becomes success=false.
 var parsed = try(() -> payload)
 // The body, only if reading worked.

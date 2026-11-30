@@ -3,6 +3,7 @@
 output application/json
 ---
 {
-  // How many companies (1-25 for discover; Clay allows 1-500).
-  limit: (vars.discoverRequest.limit default 10) as Number
+  // Over-fetch 2x so the AI pre-filter has enough candidates after dropping non-fits.
+  // discover-candidates.dwl caps the final list at the user's requested limit.
+  limit: [((vars.discoverRequest.limit default 10) as Number) * 2, 25] min
 }
