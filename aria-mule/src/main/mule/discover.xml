@@ -196,52 +196,59 @@
       <!-- Ready. -->
       <when expression="#[vars.discoverOutcome == null]">
         <!-- Breadcrumb for error logs. -->
-        <set-variable variableName="step" value="discover_ai_industries" />
-        <!-- Ask Claude which LinkedIn industry names match this ICP (no hardcoded map). -->
-        <!-- On any failure, vars.aiIndustries stays null and Clay searches by size only. -->
+        <set-variable variableName="step" value="discover_ai_query" />
+        <!-- Ask Claude to decide the full Clay search query from the ICP — no hardcoded taxonomy. -->
+        <!-- Claude decides whether to filter by industry, size, region, or nothing. -->
+        <!-- On any failure, falls back to a size-only search. -->
         <try>
+          <!-- Build the Anthropic request. -->
           <ee:transform>
             <ee:message>
-              <ee:set-payload resource="dw/discover-clay-ai-industries-request.dwl" />
+              <ee:set-payload resource="dw/discover-clay-ai-query-request.dwl" />
             </ee:message>
           </ee:transform>
-          <http:request method="POST" config-ref="ARIA_Anthropic" path="/v1/messages" responseTimeout="15000">
+          <!-- Call the AI (up to 20 seconds). -->
+          <http:request method="POST" config-ref="ARIA_Anthropic" path="/v1/messages" responseTimeout="20000">
             <http:headers>#[{'x-api-key': p('anthropic.apiKey'), 'anthropic-version': '2023-06-01'}]</http:headers>
             <http:response-validator>
               <http:success-status-code-validator values="100..599" />
             </http:response-validator>
           </http:request>
+          <!-- AI replied. -->
           <choice>
             <when expression="#[attributes.statusCode == 200]">
+              <!-- Parse {query, reasoning}. -->
               <ee:transform>
                 <ee:variables>
-                  <ee:set-variable variableName="aiIndustries" resource="dw/discover-clay-ai-industries-response.dwl" />
+                  <ee:set-variable variableName="aiQueryResult" resource="dw/discover-clay-ai-query-response.dwl" />
                 </ee:variables>
               </ee:transform>
-              <logger level="INFO" message='#[output text/plain --- "ARIA discover ai industries=" ++ (vars.aiIndustries joinBy ", ") ++ ", correlation_id=" ++ correlationId]' />
+              <!-- Valid query or fall back. -->
+              <choice>
+                <when expression="#[vars.aiQueryResult.query != null]">
+                  <set-variable variableName="clayQuery" value="#[{query: vars.aiQueryResult.query as String, used: {ai_generated: true, reasoning: vars.aiQueryResult.reasoning}}]" />
+                  <logger level="INFO" message='#[output text/plain --- "ARIA discover ai query=" ++ vars.aiQueryResult.query ++ ", reasoning=" ++ (vars.aiQueryResult.reasoning default "") ++ ", correlation_id=" ++ correlationId]' />
+                </when>
+                <otherwise>
+                  <set-variable variableName="clayQuery" value="#[{query: 'select from companies where estimated_employee_count >= 1', used: {ai_generated: false, reasoning: 'AI parse failed'}}]" />
+                  <logger level="WARN" message='#[output text/plain --- "ARIA discover ai query parse failed, using size-only fallback, correlation_id=" ++ correlationId]' />
+                </otherwise>
+              </choice>
             </when>
+            <!-- AI call failed. -->
             <otherwise>
-              <set-variable variableName="aiIndustries" value="#[[]]" />
-              <logger level="WARN" message='#[output text/plain --- "ARIA discover ai industries failed status=" ++ (attributes.statusCode as String) ++ ", falling back to size-only search, correlation_id=" ++ correlationId]' />
+              <set-variable variableName="clayQuery" value="#[{query: 'select from companies where estimated_employee_count >= 1', used: {ai_generated: false, reasoning: 'AI unavailable'}}]" />
+              <logger level="WARN" message='#[output text/plain --- "ARIA discover ai query failed status=" ++ (attributes.statusCode as String) ++ ", using size-only fallback, correlation_id=" ++ correlationId]' />
             </otherwise>
           </choice>
+          <!-- Any connection error. -->
           <error-handler>
             <on-error-continue type="ANY">
-              <set-variable variableName="aiIndustries" value="#[[]]" />
-              <logger level="WARN" message='#[output text/plain --- "ARIA discover ai industries error=" ++ error.errorType.identifier ++ ", falling back to size-only search, correlation_id=" ++ correlationId]' />
+              <set-variable variableName="clayQuery" value="#[{query: 'select from companies where estimated_employee_count >= 1', used: {ai_generated: false, reasoning: 'AI error'}}]" />
+              <logger level="WARN" message='#[output text/plain --- "ARIA discover ai query error=" ++ error.errorType.identifier ++ ", using size-only fallback, correlation_id=" ++ correlationId]' />
             </on-error-continue>
           </error-handler>
         </try>
-        <!-- Breadcrumb for error logs. -->
-        <set-variable variableName="step" value="discover_map_query" />
-        <!-- The ICP as a Clay search query (uses vars.aiIndustries set above). -->
-        <ee:transform>
-          <!-- One variable. -->
-          <ee:variables>
-            <!-- vars.clayQuery (see dw/discover-clay-query.dwl). -->
-            <ee:set-variable variableName="clayQuery" resource="dw/discover-clay-query.dwl" />
-          </ee:variables>
-        </ee:transform>
         <!-- The cache key for this request. -->
         <ee:transform>
           <!-- One variable. -->
@@ -857,29 +864,23 @@
             </on-error-continue>
           </error-handler>
         </try>
-        <!-- Fallback: if Clay rejected the query (bad industry value), retry once without the industry filter. -->
+        <!-- Fallback: if Clay rejected the AI query (400), retry once with a size-only query. -->
         <choice>
-          <!-- Status 400 and industries were used — the industry name is invalid. -->
-          <when expression="#[vars.clayStatus == 400 and not isEmpty(vars.aiIndustries default [])]">
-            <!-- Drop the bad industries. -->
-            <set-variable variableName="aiIndustries" value="#[[]]" />
+          <!-- Clay returned 400 — the AI-generated query had an invalid field or value. -->
+          <when expression="#[vars.clayStatus == 400]">
             <!-- Reset Clay state so the retry starts clean. -->
             <set-variable variableName="clayError" value="#[null]" />
             <set-variable variableName="clayStatus" value="#[null]" />
             <set-variable variableName="claySearch" value="#[null]" />
-            <!-- Rebuild the query without an industry filter. -->
-            <ee:transform>
-              <ee:variables>
-                <ee:set-variable variableName="clayQuery" resource="dw/discover-clay-query.dwl" />
-              </ee:variables>
-            </ee:transform>
-            <!-- Rebuild the create body. -->
+            <!-- Drop to the simplest possible query so Clay cannot reject it. -->
+            <set-variable variableName="clayQuery" value="#[{query: 'select from companies where estimated_employee_count >= 1', used: {ai_generated: false, reasoning: 'Clay rejected AI query; using size-only fallback'}}]" />
+            <!-- Rebuild the create body with the fallback query. -->
             <ee:transform>
               <ee:message>
                 <ee:set-payload resource="dw/discover-clay-create-body.dwl" />
               </ee:message>
             </ee:transform>
-            <!-- Retry Call 1 without the rejected industry filter (up to 15 seconds). -->
+            <!-- Retry Call 1 with the safe fallback query (up to 15 seconds). -->
             <try>
               <http:request method="POST" config-ref="ARIA_Clay_API" path="/public/v0/search/query-mode" responseTimeout="15000">
                 <http:headers>#[{'clay-api-key': p('clay.apiKey')}]</http:headers>
