@@ -36,10 +36,10 @@
         <deploy.target>Cloudhub-US-East-2</deploy.target>
         <!-- App name shown in Runtime Manager (the live app). -->
         <deploy.appName>aria-mule-ma</deploy.appName>
-        <!-- Mule runtime version on CloudHub 2.0 (current 4.13 Edge in November 2026). -->
-        <deploy.muleVersion>4.13.2</deploy.muleVersion>
-        <!-- Release channel: EDGE or LTS. -->
-        <deploy.releaseChannel>EDGE</deploy.releaseChannel>
+        <!-- Mule runtime version on CloudHub 2.0. Using LTS for stability — EDGE auto-patches and the 4.13 stream validation became fatal in Nov 2026. -->
+        <deploy.muleVersion>4.9.6</deploy.muleVersion>
+        <!-- Release channel: EDGE or LTS. LTS avoids automatic runtime patch upgrades that can break validation rules. -->
+        <deploy.releaseChannel>LTS</deploy.releaseChannel>
         <!-- Java 17, same as mule-artifact.json. -->
         <deploy.javaVersion>17</deploy.javaVersion>
         <!-- One replica (demo, not high availability). -->
