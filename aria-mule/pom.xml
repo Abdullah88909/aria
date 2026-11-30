@@ -24,7 +24,7 @@
         <!-- Read files as UTF-8. -->
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <!-- Same Mule baseline as the main project. -->
-        <app.runtime>4.9.6</app.runtime>
+        <app.runtime>4.13.2</app.runtime>
         <!-- Same Mule build plugin version as the main project (already downloaded). -->
         <mule.maven.plugin.version>4.10.3</mule.maven.plugin.version>
         <!-- CloudHub 2.0 deploy settings (CI). Non-secret defaults; the workflow can override them with -D from repo variables. -->
@@ -36,10 +36,10 @@
         <deploy.target>Cloudhub-US-East-2</deploy.target>
         <!-- App name shown in Runtime Manager (the live app). -->
         <deploy.appName>aria-mule-ma</deploy.appName>
-        <!-- Mule runtime version on CloudHub 2.0. Using LTS for stability — EDGE auto-patches and the 4.13 stream validation became fatal in Nov 2026. -->
-        <deploy.muleVersion>4.9.6</deploy.muleVersion>
-        <!-- Release channel: EDGE or LTS. LTS avoids automatic runtime patch upgrades that can break validation rules. -->
-        <deploy.releaseChannel>LTS</deploy.releaseChannel>
+        <!-- Mule runtime version on CloudHub 2.0. EDGE required — LTS 4.9.6 predates JavaVersion.JAVA_25 in the SDK enum; connectors declare JAVA_25 support and 4.9.6 crashes with EnumConstantNotPresentException. -->
+        <deploy.muleVersion>4.13.2</deploy.muleVersion>
+        <!-- Release channel: EDGE. EDGE has JAVA_25 in the JavaVersion enum; LTS 4.9.6 does not. -->
+        <deploy.releaseChannel>EDGE</deploy.releaseChannel>
         <!-- Java 17, same as mule-artifact.json. -->
         <deploy.javaVersion>17</deploy.javaVersion>
         <!-- One replica (demo, not high availability). -->
