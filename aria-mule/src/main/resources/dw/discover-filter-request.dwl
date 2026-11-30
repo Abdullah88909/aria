@@ -9,7 +9,7 @@ var candidates = if (vars.discoverCandidates.candidates is Array) vars.discoverC
 var icp        = if (vars.icp is Object) vars.icp else {}
 var icpName    = (icp.name default "the seller's target customer") as String
 var painPoints = if (icp.pain_points is Array)
-  (icp.pain_points map ((p) -> "- " ++ (p default "") as String) joinBy "\n")
+  (icp.pain_points map ((pt) -> "- " ++ (pt default "") as String) joinBy "\n")
   else "Not specified."
 
 // Compact one-line summary per company: domain | name | industry | size

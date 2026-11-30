@@ -12,7 +12,7 @@ var sigs = (b.signals default []) filter ((s) -> (s.signal != "tech_gaps") and (
 // Fit facts: criteria that earned points and have a readable value.
 var facts = (b.fit.breakdown default []) filter ((r) -> ((r.points default 0) > 0) and (r.value != null))
 // The ICP's buyer pain points (up to 6).
-var pains = take((vars.icp.pain_points default []) filter ((p) -> p is String), 6)
+var pains = take((vars.icp.pain_points default []) filter ((pt) -> pt is String), 6)
 ---
 // One flat list: {id, kind, text, source_url?, as_of?}.
 (sigs map ((s, i) -> {
