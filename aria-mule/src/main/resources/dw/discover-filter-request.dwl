@@ -23,7 +23,7 @@ var companyList = companyLines joinBy "\n"
 ---
 {
   model: p('ai.model'),
-  max_tokens: 300,
+  max_tokens: 600,
   stream: false,
   messages: [{
     role: "user",

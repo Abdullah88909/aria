@@ -8,7 +8,7 @@ import try from dw::Runtime
 
 // Extract the first text block from the model response.
 var content = if (payload.content is Array) payload.content else []
-var textBlock = (content filter ((b) -> b."type" == "text"))[0]
+var textBlock = (content filter ((b) -> b is Object and b."type" == "text"))[0]
 var raw = (textBlock.text default "") as String
 
 // Strip markdown code fences if the model wrapped the JSON.

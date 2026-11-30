@@ -134,6 +134,8 @@ vars.loopStart.usage]]></ee:set-variable>
                   <ee:set-payload resource="dw/ask-model-request.dwl" />
                 </ee:message>
               </ee:transform>
+              <!-- Save the request body so a 502/503 retry can replay it without rebuilding. -->
+              <set-variable variableName="modelRequestBody" value="#[payload]" />
               <!-- Breadcrumb: calling the model. -->
               <set-variable variableName="step" value="model_call" />
               <!-- Send it to Anthropic's Messages endpoint; wait as long as the plan allows (up to 90 seconds). -->
@@ -167,6 +169,33 @@ vars.loopStart.usage]]></ee:set-variable>
                   <ee:set-variable variableName="usage" resource="dw/add-usage.dwl" />
                 </ee:variables>
               </ee:transform>
+              <!-- Retry once on transient provider errors (502 / 503) before surfacing the failure. -->
+              <choice>
+                <when expression="#[vars.modelStatus == 502 or vars.modelStatus == 503]">
+                  <!-- Restore the saved request body. -->
+                  <set-payload value="#[vars.modelRequestBody]" />
+                  <!-- One retry, same call, same timeout. -->
+                  <http:request method="POST" config-ref="ARIA_Anthropic" path="/v1/messages" responseTimeout="#[vars.plan.timeoutMs]">
+                    <http:headers>#[{'x-api-key': p('anthropic.apiKey'), 'anthropic-version': '2023-06-01', 'X-Aria-Trace-ID': correlationId}]</http:headers>
+                    <http:response-validator>
+                      <http:success-status-code-validator values="100..599" />
+                    </http:response-validator>
+                  </http:request>
+                  <!-- Overwrite status and reply with the retry result. -->
+                  <set-variable variableName="modelStatus" value="#[attributes.statusCode]" />
+                  <ee:transform>
+                    <ee:variables>
+                      <ee:set-variable variableName="reply" resource="dw/read-model-reply.dwl" />
+                    </ee:variables>
+                  </ee:transform>
+                  <ee:transform>
+                    <ee:variables>
+                      <ee:set-variable variableName="usage" resource="dw/add-usage.dwl" />
+                    </ee:variables>
+                  </ee:transform>
+                  <logger level="WARN" message='#[output text/plain --- "ARIA model retry, new_status=" ++ (vars.modelStatus as String) ++ ", correlation_id=" ++ correlationId]' />
+                </when>
+              </choice>
               <!-- Log what the model chose: tool names only (never inputs or keys), or none if it answered in words. -->
               <logger level="INFO" message='#[output text/plain --- "ARIA model reply round=" ++ (vars.round as String) ++ ", status=" ++ (vars.modelStatus as String) ++ ", stop_reason=" ++ ((vars.reply.stopReason default "none") as String) ++ ", tools_chosen=" ++ ((vars.reply.toolNames default "none") as String) ++ ", correlation_id=" ++ correlationId]' />
               <!-- Decide what to do with the reply. -->
@@ -481,6 +510,8 @@ vars.researchPack]]></ee:set-payload>
                 </ee:transform>
                 <!-- Call AI analysis sub-flow; on success sets vars.pipelineAnalysis and vars.pipelineAiStatus. -->
                 <flow-ref name="aria-pipeline-analysis-ai" />
+                <!-- Reset step so any later error is not misattributed to pipeline_analysis_ai_parse. -->
+                <set-variable variableName="step" value="post_ai_analysis" />
                 <set-variable variableName="pipelineAiLatencyMs"
                   value="#[now() as Number {unit: 'milliseconds'} - vars.pipelineAiStartMs]" />
                 <!-- Fall back to DW rules result if the gateway returned a non-200 status. -->
