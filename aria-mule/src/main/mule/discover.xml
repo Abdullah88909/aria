@@ -197,9 +197,11 @@
       <when expression="#[vars.discoverOutcome == null]">
         <!-- Breadcrumb for error logs. -->
         <set-variable variableName="step" value="discover_ai_query" />
+        <!-- No AI query result yet. -->
+        <set-variable variableName="aiQueryResult" value="#[null]" />
         <!-- Ask Claude to decide the full Clay search query from the ICP — no hardcoded taxonomy. -->
         <!-- Claude decides whether to filter by industry, size, region, or nothing. -->
-        <!-- On any failure, falls back to a size-only search. -->
+        <!-- On any failure, aiQueryResult stays null and discover-clay-query-from-ai.dwl uses size-only. -->
         <try>
           <!-- Build the Anthropic request. -->
           <ee:transform>
@@ -214,41 +216,34 @@
               <http:success-status-code-validator values="100..599" />
             </http:response-validator>
           </http:request>
-          <!-- AI replied. -->
+          <!-- Parse AI reply when status 200. -->
           <choice>
             <when expression="#[attributes.statusCode == 200]">
-              <!-- Parse {query, reasoning}. -->
+              <!-- {query, reasoning} — query is null if the response could not be parsed safely. -->
               <ee:transform>
                 <ee:variables>
                   <ee:set-variable variableName="aiQueryResult" resource="dw/discover-clay-ai-query-response.dwl" />
                 </ee:variables>
               </ee:transform>
-              <!-- Valid query or fall back. -->
-              <choice>
-                <when expression="#[vars.aiQueryResult.query != null]">
-                  <set-variable variableName="clayQuery" value="#[{query: vars.aiQueryResult.query as String, used: {ai_generated: true, reasoning: vars.aiQueryResult.reasoning}}]" />
-                  <logger level="INFO" message='#[output text/plain --- "ARIA discover ai query=" ++ vars.aiQueryResult.query ++ ", reasoning=" ++ (vars.aiQueryResult.reasoning default "") ++ ", correlation_id=" ++ correlationId]' />
-                </when>
-                <otherwise>
-                  <set-variable variableName="clayQuery" value="#[{query: 'select from companies where estimated_employee_count >= 1', used: {ai_generated: false, reasoning: 'AI parse failed'}}]" />
-                  <logger level="WARN" message='#[output text/plain --- "ARIA discover ai query parse failed, using size-only fallback, correlation_id=" ++ correlationId]' />
-                </otherwise>
-              </choice>
+              <logger level="INFO" message='#[output text/plain --- "ARIA discover ai query=" ++ ((vars.aiQueryResult.query default "null") as String) ++ ", reasoning=" ++ ((vars.aiQueryResult.reasoning default "") as String) ++ ", correlation_id=" ++ correlationId]' />
             </when>
-            <!-- AI call failed. -->
             <otherwise>
-              <set-variable variableName="clayQuery" value="#[{query: 'select from companies where estimated_employee_count >= 1', used: {ai_generated: false, reasoning: 'AI unavailable'}}]" />
               <logger level="WARN" message='#[output text/plain --- "ARIA discover ai query failed status=" ++ (attributes.statusCode as String) ++ ", using size-only fallback, correlation_id=" ++ correlationId]' />
             </otherwise>
           </choice>
-          <!-- Any connection error. -->
+          <!-- Any connection error: aiQueryResult stays null, fallback kicks in below. -->
           <error-handler>
             <on-error-continue type="ANY">
-              <set-variable variableName="clayQuery" value="#[{query: 'select from companies where estimated_employee_count >= 1', used: {ai_generated: false, reasoning: 'AI error'}}]" />
               <logger level="WARN" message='#[output text/plain --- "ARIA discover ai query error=" ++ error.errorType.identifier ++ ", using size-only fallback, correlation_id=" ++ correlationId]' />
             </on-error-continue>
           </error-handler>
         </try>
+        <!-- Build vars.clayQuery from the AI result (or size-only fallback when aiQueryResult is null). -->
+        <ee:transform>
+          <ee:variables>
+            <ee:set-variable variableName="clayQuery" resource="dw/discover-clay-query-from-ai.dwl" />
+          </ee:variables>
+        </ee:transform>
         <!-- The cache key for this request. -->
         <ee:transform>
           <!-- One variable. -->
@@ -872,8 +867,14 @@
             <set-variable variableName="clayError" value="#[null]" />
             <set-variable variableName="clayStatus" value="#[null]" />
             <set-variable variableName="claySearch" value="#[null]" />
-            <!-- Drop to the simplest possible query so Clay cannot reject it. -->
-            <set-variable variableName="clayQuery" value="#[{query: 'select from companies where estimated_employee_count >= 1', used: {ai_generated: false, reasoning: 'Clay rejected AI query; using size-only fallback'}}]" />
+            <!-- Drop aiQueryResult so discover-clay-query-from-ai.dwl falls back to size-only. -->
+            <set-variable variableName="aiQueryResult" value="#[null]" />
+            <!-- Rebuild clayQuery as size-only so Clay cannot reject it. -->
+            <ee:transform>
+              <ee:variables>
+                <ee:set-variable variableName="clayQuery" resource="dw/discover-clay-query-from-ai.dwl" />
+              </ee:variables>
+            </ee:transform>
             <!-- Rebuild the create body with the fallback query. -->
             <ee:transform>
               <ee:message>
