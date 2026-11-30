@@ -5,5 +5,5 @@ output application/json
 {
   // Over-fetch 2x so the AI pre-filter has enough candidates after dropping non-fits.
   // discover-candidates.dwl caps the final list at the user's requested limit.
-  limit: [((vars.discoverRequest.limit default 10) as Number) * 2, 25] min
+  limit: [((vars.discoverRequest.limit default 10) as Number) * 2, 100] min
 }

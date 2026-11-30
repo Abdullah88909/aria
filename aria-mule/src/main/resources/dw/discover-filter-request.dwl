@@ -25,17 +25,19 @@ var companyList = companyLines joinBy "\n"
   model: p('ai.model'),
   max_tokens: 600,
   stream: false,
+  system: "You are a B2B sales filter. Your job is to identify which companies on a list are plausible buyers for a given seller. Default to KEEPING companies — only drop a company when it is completely impossible for anyone there to be a customer. Output only valid JSON.",
   messages: [{
     role: "user",
     content:
-      "You are a sales filter. The seller sells to: " ++ icpName ++ "\n"
-      ++ "Their pain points: \n" ++ painPoints ++ "\n\n"
-      ++ "Here are companies returned by a search (domain | name | industry | size):\n"
+      "Seller's target customer profile: " ++ icpName ++ "\n"
+      ++ "Pain points the seller solves:\n" ++ painPoints ++ "\n\n"
+      ++ "Companies to filter (domain | name | industry | size):\n"
       ++ companyList ++ "\n\n"
-      ++ "Task: based ONLY on the ICP name and pain points above, decide which companies are plausible customers.\n"
-      ++ "Keep a company if employees there are likely to experience those exact pain points.\n"
-      ++ "Drop a company only if it is clearly the wrong type of organisation for those pain points.\n"
-      ++ "Do NOT drop companies because they are large, well-known, or in a broad industry — judge only by fit to the pain points.\n"
+      ++ "Rules:\n"
+      ++ "- KEEP a company if any employee there could plausibly experience those pain points.\n"
+      ++ "- DROP only if it is impossible — e.g. a government body for a pure B2B SaaS, or a farm for a fintech product.\n"
+      ++ "- Do NOT drop because a company is large, well-known, or already has tools — buyers still switch.\n"
+      ++ "- When unsure, KEEP.\n"
       ++ "Reply with ONLY valid JSON, no markdown:\n"
       ++ "{\"keep\":[\"domain1\",\"domain2\",...],\"dropped\":[{\"domain\":\"x\",\"reason\":\"one line\"}]}"
   }]

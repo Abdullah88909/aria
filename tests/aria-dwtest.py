@@ -1907,7 +1907,7 @@ _df_icp = {'name': 'Multi-location North American retailers', 'pain_points': ['i
 df_req = run('discover-filter-request.dwl', {}, {'discoverCandidates': {'candidates': _df_candidates}, 'icp': _df_icp})
 check('AC-164: filter request has max_tokens 600', df_req.get('max_tokens') == 600)
 check('AC-164: filter request contains all 3 domains', all(c['domain'] in df_req['messages'][0]['content'] for c in _df_candidates))
-check('AC-164: filter request has no extra top-level keys', set(df_req.keys()) <= {'model', 'max_tokens', 'stream', 'messages'})
+check('AC-164: filter request has no extra top-level keys', set(df_req.keys()) <= {'model', 'max_tokens', 'stream', 'messages', 'system'})
 
 def df_resp(model_text, candidates=_df_candidates):
     anthropic_resp = {'content': [{'type': 'text', 'text': model_text}]}
