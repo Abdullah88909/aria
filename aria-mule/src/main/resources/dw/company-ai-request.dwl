@@ -14,7 +14,7 @@ var history    = if (vars.historicalContext is String and sizeOf(vars.historical
 // ICP description.
 var icpName    = (icp.name default "the seller's target customer") as String
 var icpPains   = if (icp.pain_points is Array)
-  (icp.pain_points map ((p) -> "- " ++ (p default "") as String) joinBy "\n")
+  (icp.pain_points map ((pt) -> "- " ++ (pt default "") as String) joinBy "\n")
   else "Not specified."
 
 // Company facts.

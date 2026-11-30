@@ -12,14 +12,14 @@ var body   = if (parsed.success and (parsed.result is Object)) parsed.result els
 
 // Results list from Google Places API (key can be "results" or "places").
 var places      = if (body.results is Array) body.results else (if (body.places is Array) body.places else [])
-var validPlaces = places filter ((p) -> p is Object)
+var validPlaces = places filter ((pl) -> pl is Object)
 var count       = sizeOf(validPlaces)
 
 // Up to 3 sample addresses using take to avoid null on empty list (never log the full list).
 fun addressOf(p) = if (p.formatted_address is String) p.formatted_address as String
                   else if (p.address         is String) p.address         as String
                   else ""
-var sampleAddresses = (take(validPlaces, 3) map ((p) -> addressOf(p))) filter ((a) -> not isEmpty(a))
+var sampleAddresses = (take(validPlaces, 3) map ((pl) -> addressOf(pl))) filter ((a) -> not isEmpty(a))
 
 // Classify expansion signal (spec AC-129).
 var signal   = if (count >= 2) "location_expansion" else if (count == 1) "single_location" else "unknown"

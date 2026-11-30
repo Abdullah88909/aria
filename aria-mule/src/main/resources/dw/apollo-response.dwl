@@ -14,10 +14,10 @@ var org    = if (body.organization is Object) body.organization else {}
 var people = if (body.people is Array) body.people else (if (body.contacts is Array) body.contacts else [])
 
 // Up to 3 contacts using take to avoid null on empty list; never log names.
-var contacts = (take(people filter ((p) -> p is Object), 3)) map ((p) -> {
-  name:         if (p.name         is String) p.name         as String else null,
-  title:        if (p.title        is String) p.title        as String else null,
-  linkedin_url: if (p.linkedin_url is String) p.linkedin_url as String else null
+var contacts = (take(people filter ((pt) -> pt is Object), 3)) map ((pt) -> {
+  name:         if (pt.name         is String) pt.name         as String else null,
+  title:        if (pt.title        is String) pt.title        as String else null,
+  linkedin_url: if (pt.linkedin_url is String) pt.linkedin_url as String else null
 })
 
 // Tech stack: list of tool/product names from Apollo's current_technologies.
