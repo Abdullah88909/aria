@@ -857,6 +857,49 @@
             </on-error-continue>
           </error-handler>
         </try>
+        <!-- Fallback: if Clay rejected the query (bad industry value), retry once without the industry filter. -->
+        <choice>
+          <!-- Status 400 and industries were used — the industry name is invalid. -->
+          <when expression="#[vars.clayStatus == 400 and not isEmpty(vars.aiIndustries default [])]">
+            <!-- Drop the bad industries. -->
+            <set-variable variableName="aiIndustries" value="#[[]]" />
+            <!-- Reset Clay state so the retry starts clean. -->
+            <set-variable variableName="clayError" value="#[null]" />
+            <set-variable variableName="clayStatus" value="#[null]" />
+            <set-variable variableName="claySearch" value="#[null]" />
+            <!-- Rebuild the query without an industry filter. -->
+            <ee:transform>
+              <ee:variables>
+                <ee:set-variable variableName="clayQuery" resource="dw/discover-clay-query.dwl" />
+              </ee:variables>
+            </ee:transform>
+            <!-- Rebuild the create body. -->
+            <ee:transform>
+              <ee:message>
+                <ee:set-payload resource="dw/discover-clay-create-body.dwl" />
+              </ee:message>
+            </ee:transform>
+            <!-- Retry Call 1 without the rejected industry filter (up to 15 seconds). -->
+            <try>
+              <http:request method="POST" config-ref="ARIA_Clay_API" path="/public/v0/search/query-mode" responseTimeout="15000">
+                <http:headers>#[{'clay-api-key': p('clay.apiKey')}]</http:headers>
+                <http:response-validator>
+                  <http:success-status-code-validator values="100..599" />
+                </http:response-validator>
+              </http:request>
+              <set-variable variableName="clayStatus" value="#[attributes.statusCode]" />
+              <error-handler>
+                <on-error-continue type="HTTP:CONNECTIVITY, HTTP:TIMEOUT">
+                  <ee:transform>
+                    <ee:variables>
+                      <ee:set-variable variableName="clayError" resource="dw/clay-error-kind.dwl" />
+                    </ee:variables>
+                  </ee:transform>
+                </on-error-continue>
+              </error-handler>
+            </try>
+          </when>
+        </choice>
         <!-- Read the search id when call 1 worked. -->
         <choice>
           <!-- Call 1 OK. -->

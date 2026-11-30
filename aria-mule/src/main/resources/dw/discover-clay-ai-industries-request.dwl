@@ -11,15 +11,15 @@ var painPoints = if (icp.pain_points is Array)
 ---
 {
   model: p('ai.model'),
-  max_tokens: 150,
+  max_tokens: 200,
   stream: false,
-  system: "You are a sales database query builder. Map customer profiles to LinkedIn industry names exactly as LinkedIn uses them (e.g. 'Software Development', 'Hospitals and Health Care', 'Financial Services', 'Retail', 'IT Services and IT Consulting'). Output only valid JSON.",
+  system: "You are a Clay company database query builder. Clay uses LinkedIn's exact industry taxonomy. You MUST use only these exact strings — never abbreviate or paraphrase them.\n\nTech/startup examples:\n- \"Software Development\"\n- \"Technology, Information and Internet\"\n- \"IT Services and IT Consulting\"\n- \"Computer and Network Security\"\n- \"Internet Publishing\"\n- \"Internet Marketplace Platforms\"\n- \"Artificial Intelligence\"\n- \"Financial Services\"\n- \"Hospitals and Health Care\"\n- \"Retail\"\n- \"Staffing and Recruiting\"\n- \"Human Resources Services\"\n- \"Advertising Services\"\n- \"Business Consulting and Services\"\n\nNEVER use: \"Internet\", \"Technology\", \"Software\", \"SaaS\", \"Startups\" — these are NOT valid Clay industry values. Output only valid JSON.",
   messages: [{
     role: "user",
     content:
       "Customer profile name: " ++ icpName ++ "\n"
       ++ "Pain points:\n" ++ painPoints ++ "\n\n"
-      ++ "List 1 to 5 LinkedIn industry names that describe the companies this seller targets.\n"
+      ++ "List 1 to 5 Clay/LinkedIn industry names (from the exact list in your instructions) that describe companies this seller targets.\n"
       ++ "Reply with ONLY a JSON object: {\"industries\": [\"Industry Name\", ...]}"
   }]
 }
