@@ -14,6 +14,6 @@ var q         = if (parsed.query is String) trim(parsed.query as String) else nu
 var reasoning = if (parsed.reasoning is String) (parsed.reasoning as String) else ""
 
 // Safety: must start with the expected prefix — no arbitrary input reaches Clay.
-var safeQ     = if (q != null and lower(q) startsWith "select from companies where") q else null
+var safeQ     = if (q != null and (lower(q) startsWith "select from companies where")) q else null
 ---
 {query: safeQ, reasoning: reasoning}
