@@ -75,8 +75,8 @@ fun text(name, dflt) = do { var v = trim((p(name) default "") as String) --- if 
               <ee:transform>
                 <!-- One variable. -->
                 <ee:variables>
-                  <!-- vars.reply. -->
-                  <ee:set-variable variableName="reply" resource="dw/read-model-reply.dwl" />
+                  <!-- vars.signalsAiReply (named to avoid colliding with the ask loop's vars.reply). -->
+                  <ee:set-variable variableName="signalsAiReply" resource="dw/read-model-reply.dwl" />
                 </ee:variables>
               </ee:transform>
               <!-- Verify only a good reply. -->
@@ -94,14 +94,14 @@ fun text(name, dflt) = do { var v = trim((p(name) default "") as String) --- if 
                   <!-- Used (or unreadable answer = failed). -->
                   <set-variable variableName="aiStatus" value="#[if (vars.aiVerified.ok) 'used' else 'failed']" />
                   <!-- Say why, when the answer was not readable JSON (stop reason helps spot token limits). -->
-                  <set-variable variableName="aiFailReason" value="#[if (vars.aiVerified.ok) null else ('unreadable_answer_stop_' ++ ((vars.reply.stopReason default 'unknown') as String))]" />
+                  <set-variable variableName="aiFailReason" value="#[if (vars.aiVerified.ok) null else ('unreadable_answer_stop_' ++ ((vars.signalsAiReply.stopReason default 'unknown') as String))]" />
                 </when>
                 <!-- Provider error. -->
                 <otherwise>
                   <!-- Rules only. -->
                   <set-variable variableName="aiStatus" value="failed" />
                   <!-- e.g. provider_status_429 plus the provider's short error type. -->
-                  <set-variable variableName="aiFailReason" value="#['provider_status_' ++ (vars.aiReadStatus as String) ++ (if (vars.reply.errorType != null) ('_' ++ (vars.reply.errorType as String)) else '')]" />
+                  <set-variable variableName="aiFailReason" value="#['provider_status_' ++ (vars.aiReadStatus as String) ++ (if (vars.signalsAiReply.errorType != null) ('_' ++ (vars.signalsAiReply.errorType as String)) else '')]" />
                 </otherwise>
               </choice>
               <!-- Timeouts and connection problems. -->

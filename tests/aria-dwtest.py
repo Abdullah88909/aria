@@ -982,7 +982,7 @@ check('0.8.1 ai candidates: only about-us results inside their window, numbered 
 rq81 = run('signals-ai-request.dwl', {}, {'aiCandidates': c81, 'lookupDomain': 'acmerobotics.com', 'signalsAiConfig': {'model': 'm', 'maxTokens': 1200, 'reasoningOff': True}})
 check('0.9.2 ai request: builds, shows the 50M example, lists the numbered results', '50M or null' in rq81['system'] and '"R1"' in rq81['messages'][0]['content'] and rq81['temperature'] == 0)
 def ver(findings, cand=None):
-    return run('signals-ai-verify.dwl', {}, {'reply': {'text': json.dumps({'findings': findings})}, 'aiCandidates': cand or c81})
+    return run('signals-ai-verify.dwl', {}, {'signalsAiReply': {'text': json.dumps({'findings': findings})}, 'aiCandidates': cand or c81})
 v_ok = ver([{'result': 'R1', 'type': 'funding', 'quote': 'Acme Robotics secures $50M Series B', 'amount': '$50M'},
             {'result': 'R2', 'type': 'event', 'quote': 'today launched Atlas, a picking robot for grocery chains', 'amount': None},
             {'result': 'R3', 'type': 'hiring', 'quote': 'Acme Robotics is hiring 40 engineers', 'amount': None}])
@@ -995,7 +995,7 @@ v_id = ver([{'result': 'R9', 'type': 'funding', 'quote': 'Acme Robotics secures 
 check('0.8.1 ai verify: an unknown result id is rejected', v_id['verified'] == [] and v_id['rejected'][0]['reason'] == 'unknown result id')
 v_pub = ver([{'result': 'R1', 'type': 'funding', 'quote': 'Acme Robotics secures $50M Series B'}], dict(c81, isPublic=True))
 check('0.8.1 ai verify: funding for a public company is rejected', v_pub['verified'] == [] and 'public' in v_pub['rejected'][0]['reason'])
-check('0.8.1 ai verify: a non-JSON answer gives ok false and nothing verified', run('signals-ai-verify.dwl', {}, {'reply': {'text': 'I think they raised money'}, 'aiCandidates': c81}) == {'ok': False, 'verified': [], 'rejected': []})
+check('0.8.1 ai verify: a non-JSON answer gives ok false and nothing verified', run('signals-ai-verify.dwl', {}, {'signalsAiReply': {'text': 'I think they raised money'}, 'aiCandidates': c81}) == {'ok': False, 'verified': [], 'rejected': []})
 RULES81 = {'signals': [{'signal': 'funding', 'status': 'not_detected', 'strength': 0}, {'signal': 'hiring_surge', 'status': 'detected', 'strength': 3, 'evidence': 'rules saw 3 pages'},
                        {'signal': 'tech_gaps', 'status': 'not_detected', 'strength': 0}, {'signal': 'website_traffic', 'status': 'not_available', 'strength': 0},
                        {'signal': 'news_mentions', 'status': 'detected', 'strength': 1}, {'signal': 'headcount_growth', 'status': 'not_available', 'strength': 0}], 'summary': {}}

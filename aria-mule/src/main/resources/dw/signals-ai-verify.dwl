@@ -4,14 +4,14 @@
 // - its quote appears word for word (case and spacing ignored) in that result's title or snippet;
 // - funding: the company is not public, the result is <= 365 days old, and any amount appears in the quote;
 // - event: the result is dated and <= 90 days old.
-// Input: vars.reply.text, vars.aiCandidates. Output: {ok, verified: [...], rejected: [{result, reason}]}.
+// Input: vars.signalsAiReply.text, vars.aiCandidates. Output: {ok, verified: [...], rejected: [{result, reason}]}.
 output application/java
 // Bring in "try".
 import try from dw::Runtime
 // Normalise text for comparing quotes: lower case, one space between words, straight quotes.
-fun norm(t) = trim(((lower((t default "") as String) replace /[‘’]/ with "'") replace /[“”]/ with "\"") replace /\s+/ with " ")
+fun norm(t) = trim(((lower((t default "") as String) replace /[\u2018\u2019]/ with "'") replace /[\u201c\u201d]/ with "\"") replace /\s+/ with " ")
 // Cut out the JSON object.
-var raw = (vars.reply.text default "") as String
+var raw = (vars.signalsAiReply.text default "") as String
 var start = (raw find "{")[0] default -1
 var ends = raw find "}"
 var stop = if (isEmpty(ends)) -1 else ends[-1]
