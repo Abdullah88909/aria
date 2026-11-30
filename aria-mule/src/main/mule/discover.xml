@@ -830,6 +830,8 @@
             <ee:set-payload resource="dw/discover-clay-create-body.dwl" />
           </ee:message>
         </ee:transform>
+        <!-- Diagnostic: log key length and prefix to confirm the right value is loaded (never logs the key itself). -->
+        <logger level="INFO" message='#[output text/plain --- "ARIA clay key check: len=" ++ sizeOf((p("clay.apiKey") default "") as String) as String ++ " prefix_ok=" ++ (((p("clay.apiKey") default "") as String) startsWith "clay_scoped_") as String ++ ", correlation_id=" ++ correlationId]' />
         <!-- Call 1: create the search (up to 15 seconds). -->
         <try>
           <!-- Clay Public API (ARIA_Clay_API in tools.xml); the key comes only from the protected clay.apiKey property. -->
