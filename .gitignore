@@ -19,3 +19,15 @@ node_modules/
 # Claude Code: per-machine settings and loop state are never committed.
 .claude/settings.local.json
 .claude/state/
+.claude/projects/
+
+# Salesforce CLI local cache and coverage reports.
+aria-sf/.sf/
+aria-sf/coverage/
+
+# Next.js public build output.
+aria-web/public/
+
+# Generated images and Python bytecode.
+generated_images/
+scripts/__pycache__/
