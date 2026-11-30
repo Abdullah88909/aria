@@ -7,7 +7,7 @@ output application/java
   // The conversation starts with just the caller's question (already checked by validate-ask.dwl).
   // Use the array content format so all messages in the conversation are consistent; Anthropic's
   // validator can reject round-2 requests when the first message uses the shorthand string form.
-  messages: [{role: "user", content: [{type: "text", text: vars.validation.question}]}],
+  messages: [{role: "user", content: [{"type": "text", text: vars.validation.question}]}],
   // No searches have run yet.
   toolsUsed: [],
   // No source web addresses yet.
