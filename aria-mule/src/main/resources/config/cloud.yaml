@@ -36,12 +36,12 @@ discover: # Company discovery settings (0.7.0, discover.xml). None of these are 
   maxConcurrency: "3" # How many companies are scored (with buying signals) at the same time.
   signalsMax: "10" # Buying signals (4 Tavily searches each) run for at most this many companies per call; the rest get top_signals [].
 clay: # Clay budget settings for discover (the key itself is NOT here).
+  apiKey: "" # Empty default so ${clay.apiKey} resolves at start-up without shadowing the Runtime Manager secure property (same pattern as apollo.apiKey / maps.apiKey).
   discover: # Discover's own budget guard.
     periodBudget: "10000" # Clay results discover may use per rolling 30 days (Clay's trial allows 10,000; the free plan only 100 per 30 days).
     reserve: "100" # Results always kept back for single-company lookups (company_research, icp_score, buying_signals).
   lookup: # Single-company lookups (company_research, icp_score, buying_signals).
     extraResults: "9" # 0.7.1: when Clay's first record is not a clear match (for example a sub-brand), ask for this many more (1-20; each uses Clay quota).
-# clay.apiKey (Clay Public API key for company_research) is NOT here on purpose. Set it as a protected property in Runtime Manager; without it the tool is simply switched off.
 mcp: # 0.8.0 MCP server (mcp.xml). None of these are secret.
   maxCallsPerMinute: "30" # 0.9.0: tool calls one client app may make per minute; more gets RATE_LIMITED (protects the Clay and search budgets from a runaway agent).
   serverVersion: "0.9.3" # The version agents see in the MCP initialize reply.
