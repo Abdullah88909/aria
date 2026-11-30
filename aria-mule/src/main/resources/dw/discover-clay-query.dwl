@@ -38,7 +38,11 @@ var industryMap = {
   "clinic": ["Medical Practices", "Hospitals and Health Care"], "clinics": ["Medical Practices", "Hospitals and Health Care"],
   "medical practice": ["Medical Practices"], "medical practices": ["Medical Practices"],
   "pharmacy": ["Pharmaceutical Manufacturing"], "wellness": ["Wellness and Fitness Services"],
-  "fitness": ["Wellness and Fitness Services"], "gym": ["Wellness and Fitness Services"]
+  "fitness": ["Wellness and Fitness Services"], "gym": ["Wellness and Fitness Services"],
+  "startup": ["Software Development", "Technology, Information and Internet"],
+  "startups": ["Software Development", "Technology, Information and Internet"],
+  "saas": ["Software Development"], "b2b saas": ["Software Development"],
+  "b2b": ["Software Development", "IT Services and IT Consulting"]
 }
 // Short country codes and other spellings -> the country name Clay uses.
 var countryMap = {"us": "United States", "usa": "United States", "u.s.": "United States", "united states of america": "United States", "ca": "Canada",
