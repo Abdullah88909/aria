@@ -356,9 +356,9 @@ var apl  = vars.pipelineApolloResult default {contacts: [], tech_stack: []}
                       <logger level="WARN" message='#[output text/plain --- "ARIA skipping recommendation — scoring data missing, correlation_id=" ++ correlationId]' />
                     </when>
                     <otherwise>
-                      <!-- Create the ARIA_Recommendation__c record. -->
+                      <!-- Create the ARIA_Recommendation__c record (strip internal flag before write). -->
                       <salesforce:create config-ref="ARIA_Salesforce" type="ARIA_Recommendation__c">
-                        <salesforce:records>#[[vars.crmRecommendationRecord]]</salesforce:records>
+                        <salesforce:records>#[[vars.crmRecommendationRecord - "scoring_data_missing"]]</salesforce:records>
                       </salesforce:create>
                     </otherwise>
                   </choice>

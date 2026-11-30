@@ -52,6 +52,7 @@ var o = vars.crmRequest.outreach
     Subject: cut("ARIA: " ++ ((b.verdict.label default "account review") as String) ++ " - " ++ ((b.company default d) as String), 255),
     Description: cut(summary ++ (if (o != null) ("\n\nAPPROVED EMAIL\nSubject: " ++ (o.subject as String) ++ "\n\n" ++ (o.body as String)) else ""), 32000),
     Status: "Not Started",
+    Type: "Other",
     Priority: if (b.verdict.timing == "hot") "High" else "Normal",
     ActivityDate: today
   },
