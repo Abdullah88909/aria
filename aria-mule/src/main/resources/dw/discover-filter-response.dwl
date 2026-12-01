@@ -30,7 +30,7 @@ var dropList = if (parsed.dropped is Array) parsed.dropped else []
 
 // Opt-out: keep everything NOT explicitly in dropped; ignore keepList (defensive).
 var droppedDomains = dropList map ((d) -> lower(trim((d.domain default "") as String)))
-var isFallback     = (keepList == null) and isEmpty(dropList) and not isEmpty(raw)
+var isFallback     = (keepList == null) and isEmpty(dropList)
 
 ---
 if (isFallback or (not (parsed is Object)))

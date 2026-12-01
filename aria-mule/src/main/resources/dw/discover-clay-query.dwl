@@ -13,7 +13,7 @@ fun criterion(id) = (crit filter ((c) -> c.id == id))[0] default null
 // The group with the most points in a criterion (the best-fit group), or null.
 fun topGroup(c) = ((c.groups default []) orderBy ((g) -> -((g.points default 0) as Number)))[0] default null
 // Industries from Claude's ICP understanding (set by discover.xml before this runs); empty = no industry filter.
-var industries = if (vars.aiIndustries is Array)
+var industries = if (vars.icp.intent == null and vars.aiIndustries == null) ((topGroup(criterion("industry")).keywords default []) filter ((x,i) -> i < 10)) else if (vars.aiIndustries is Array)
   ((vars.aiIndustries filter ((i) -> (i is String) and not isEmpty(trim(i as String)))) distinctBy ((x) -> x)) filter ((x, i) -> i < 10)
   else []
 // Short country codes and other spellings -> the country name Clay uses.
@@ -34,7 +34,7 @@ var regionKeys = {
   "mea": ["united arab emirates", "saudi arabia", "israel", "south africa", "egypt", "nigeria", "kenya", "qatar", "turkey"]
 }
 // Country values: the request's regions (region keys expanded to countries), else the best-fit region group of the ICP.
-var rawCountries = if (f.regions is Array) flatten(f.regions map ((r) -> regionKeys[lower(trim(r as String))] default [r])) else ((topGroup(criterion("region")).values) default [])
+var rawCountries = if (f.regions is Array) flatten(f.regions map ((r) -> regionKeys[lower(trim(r as String))] default [r])) else if (vars.icp.intent is Object) (vars.icp.intent.countries default []) else ((topGroup(criterion("region")).values) default [])
 // Clay country names (mapped, title-cased, safe, max 30).
 var countries = ((rawCountries map ((v) -> do { var k = lower(trim(v as String)) --- safe(countryMap[k] default titleCase(k)) })) filter ((x) -> not isEmpty(x)) distinctBy ((x) -> x)) filter ((x, i) -> i < 30)
 // Smallest employee band that still earns points.
@@ -46,9 +46,9 @@ var topScoringMin = ((empBands filter ((b) -> ((b.points default 0) as Number) >
 // The first zero-point band above it (its min is the cut-off), or null when the top band earns points.
 var cutBand = if (topScoringMin == null) null else ((empBands filter ((b) -> (((b.points default 0) as Number) == 0) and ((b.min as Number) > (topScoringMin as Number))))[0] default null)
 // Largest employee count to search for, or null for no upper limit.
-var maxEmployees = if (cutBand == null) null else ((cutBand.min as Number) - 1)
+var maxEmployees = if (vars.icp.intent is Object) vars.icp.intent.maxEmployees else if (cutBand == null) null else ((cutBand.min as Number) - 1)
 // Smallest employee count: the request's min_employees, else the ICP's.
-var minEmployees = (f.min_employees default icpMinEmployees) as Number
+var minEmployees = if (vars.icp.intent is Object) max([f.min_employees default 0, vars.icp.intent.minEmployees default 0]) else f.min_employees default icpMinEmployees
 // The query clauses.
 var clauses = (if (isEmpty(industries)) [] else ["(" ++ ((industries map ((x) -> "industry = \"" ++ safe(x) ++ "\"")) joinBy " or ") ++ ")"])
   ++ (if (isEmpty(countries)) [] else ["locations.any(is_headquarters = true and (" ++ ((countries map ((x) -> "country_name = \"" ++ x ++ "\"")) joinBy " or ") ++ "))"])

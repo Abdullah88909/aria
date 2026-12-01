@@ -8,7 +8,7 @@ var c = do { var r = try(() -> read(vars.discoverCached as String, "application/
 // The old meta without the fields we replace.
 var oldMeta = (if (c.meta is Object) c.meta else {}) - "cached" - "clay_results_used" - "correlation_id"
 ---
-{
+if (not ((c.results is Array) and (c.meta is Object))) {ok:false,status:502,error:"INVALID_CACHED_DISCOVERY",message:"Saved search results are unreadable. Run the search again."} else {
   // Success.
   ok: true,
   // HTTP 200.

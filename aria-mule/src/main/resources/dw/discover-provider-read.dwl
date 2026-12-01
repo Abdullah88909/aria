@@ -56,6 +56,7 @@ var firstFields = if (isEmpty(rawRows)) "none" else ((keysOf(rawRows[0]) map ((k
 ---
 // Clay treated the query as a people search: not usable here.
 if ((body.source_type is String) and (body.source_type == "people")) {ok: false, status: 502, error: "PROVIDER_ERROR", message: "Clay ran the query as a people search, not a company search.", rows: [], resultsReturned: 0, quota: null, shape: {rows_key: rowsKey, top_keys: "people", first_row_fields: "none", source_type: "people", has_more: null, exhaustion_reason: null}}
+else if (rowsKey == "none") {ok: false, status: 502, error: "BAD_PROVIDER_REPLY", message: "Company search returned an unreadable result list.", rows: [], resultsReturned: 0, quota: null}
 else {
   // Read fine (an empty list is fine too).
   ok: true,

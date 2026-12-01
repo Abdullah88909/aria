@@ -61,6 +61,7 @@ function Setup() {
   // Show a new proposal (from the AI, the template or a saved profile).
   function show(p: Proposal, meta: ProposeResponse["ai"] | null) {
     setProposal(p);
+    setTweak(p.reviewedIcp?.intent?.buyer || "");
     setBaseWeights(p.weights);
     setAiMeta(meta);
     setSaved(null);
@@ -76,6 +77,8 @@ function Setup() {
   useEffect(() => {
     if (autoRan.current) return;
     autoRan.current = true;
+    const review = params.get("review");
+    if (review && validProfileName(review)) { void loadProfile(review, true); return; }
     const d = params.get("describe");
     if (d) setDescription(d);
     if (params.get("template") === "1") show(templateProposal(), null);
@@ -99,10 +102,10 @@ function Setup() {
     setProposing(null);
     if (!r.ok) return setError(r.error);
     show(r.data.proposal, r.data.ai);
-    if (tweakText) setTweak("");
+    if (tweakText && !r.data.proposal.reviewedIcp?.intent) setTweak("");
   }
 
-  async function loadProfile(name: string) {
+  async function loadProfile(name: string, review = false) {
     setBusyProfile(name);
     setListError(null);
     const r = await api<ProfileDetail>(`/api/icp/profiles/${encodeURIComponent(name)}`);
@@ -110,7 +113,11 @@ function Setup() {
     if (!r.ok) return setListError(r.error);
     const isDefault = RESERVED_PROFILE_NAMES.includes(name);
     const p = isDefault ? { ...icpToProposal(r.data.icp, "template", TEMPLATE_NOTES), summary: TEMPLATE_SUMMARY } : icpToProposal(r.data.icp, "profile");
-    show(p, null);
+    if (review && !p.reviewedIcp?.intent) {
+      setProposal(null);
+      setDescription("");
+    } else show(p, null);
+    if (p.reviewedIcp?.intent) setDescription(p.reviewedIcp.intent.offer + ". We sell to " + p.reviewedIcp.intent.buyer);
     setNameTouched(!isDefault);
     setProfileName(isDefault ? slugify(p.name) : name);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -157,7 +164,7 @@ function Setup() {
             <Card id="profile-business">
               <CardHeader>
                 <CardTitle>Describe your business</CardTitle>
-                <CardDescription>Include your product, typical buyer, and deal size.</CardDescription>
+                <CardDescription>{params.get("review") ? "Review the original description of what you sell and who buys. Save the new criteria under the existing profile ID." : "Describe what you sell and who buys it."}</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
                 <Textarea rows={4} maxLength={DESC_MAX} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={EXAMPLE} aria-label="Describe your business" />
@@ -201,8 +208,20 @@ function Setup() {
             {proposal && !proposing ? (
               <>
                 {/* 2. Proposal (read-only weights) + plain-English tweaks */}
-                <ProposalCard proposal={proposal} aiMeta={aiMeta} tweak={tweak} setTweak={setTweak} onTweak={() => propose(description, tweak)} />
-                <Advanced open={advancedOpen} setOpen={setAdvancedOpen} proposal={proposal} setProposal={setProposal} baseWeights={baseWeights ?? proposal.weights} />
+                {proposal.reviewedIcp?.intent ? (
+                  <Card id="profile-review"><CardHeader><CardTitle>{proposal.name}</CardTitle></CardHeader><CardContent className="space-y-4">
+                    <p><strong>Your offer</strong> · {proposal.reviewedIcp.intent.offer}</p>
+                    <p><strong>Buyer</strong> · {proposal.reviewedIcp.intent.buyer}</p>
+                    <p>Funding rounds: {proposal.reviewedIcp.intent.stages.join(", ") || "Unspecified"} · Industries: {proposal.reviewedIcp.intent.industries.join(", ") || "Unspecified"} · Countries: {proposal.reviewedIcp.intent.countries.join(", ") || "Unspecified"}</p>
+                    <p>Employees: {proposal.reviewedIcp.intent.minEmployees ?? "Any minimum"} to {proposal.reviewedIcp.intent.maxEmployees ?? "any maximum"}</p>
+                    {!!proposal.reviewedIcp.intent.other.length && <p>Requires additional research: {proposal.reviewedIcp.intent.other.join("; ")}</p>}
+                    <p>Optional buying signals: {proposal.reviewedIcp.intent.signals.join(", ") || "Unspecified"}</p>
+                    <Label htmlFor="buyer-edit">Revise the buyer description</Label>
+                    <Textarea id="buyer-edit" value={tweak} onChange={e => setTweak(e.target.value)} placeholder={proposal.reviewedIcp.intent.buyer} />
+                    <Button disabled={!!proposing || !tweak.trim() || tweak.trim() === proposal.reviewedIcp.intent.buyer} onClick={() => propose(description || JSON.stringify(proposal.reviewedIcp?.intent), tweak)}>Update profile preview</Button>
+                  </CardContent></Card>
+                ) : <ProposalCard proposal={proposal} aiMeta={aiMeta} tweak={tweak} setTweak={setTweak} onTweak={() => propose(description, tweak)} />}
+                {!proposal.reviewedIcp?.intent && <Advanced open={advancedOpen} setOpen={setAdvancedOpen} proposal={proposal} setProposal={setProposal} baseWeights={baseWeights ?? proposal.weights} />}
                 {/* 3. Confirm */}
                 <ConfirmCard
                   proposal={proposal}
@@ -508,7 +527,7 @@ function ConfirmCard({ proposal, setProposal, profileName, setProfileName, savin
   proposal: Proposal; setProposal: Dispatch<SetStateAction<Proposal | null>>; profileName: string; setProfileName: (v: string) => void;
   saving: boolean; saveError: ApiError | null; saved: SaveProfileResponse | null; onSave: () => void;
 }) {
-  const total = weightTotal(proposal.weights);
+  const total = proposal.reviewedIcp?.criteria.reduce((sum, criterion) => sum + criterion.weight, 0) ?? weightTotal(proposal.weights);
   const reserved = RESERVED_PROFILE_NAMES.includes(profileName);
   const nameOk = validProfileName(profileName);
   const canSave = nameOk && total === 100 && proposal.name.trim().length > 0;

@@ -1,6 +1,6 @@
 %dw 2.0
 // The discover reply (contract shape): {results: [{domain, company, score, tier, top_signals, why_fits}], meta}.
-// results keep EXACTLY these six fields; why_fits is the AI line or null; top_signals is always a list (0.7.1: all guarded).
+// Each result carries the same score, evidence and criterion breakdown into the account page.
 output application/java
 // Bring in "try", which turns a crash into a {success, result} answer.
 import try from dw::Runtime
@@ -15,6 +15,10 @@ fun whyFor(d) = do { var w = try(() -> why[d as String]).result default null ---
   // The ranked companies.
   results: (rows filter ((r) -> (r is Object) and (r.domain is String))) map ((r) -> {
     // Domain.
+    qualification: r.qualification,
+    breakdown: r.breakdown,
+    data_coverage: r.data_coverage,
+    missing_data: r.missing_data,
     domain: r.domain as String,
     // Company name or null.
     company: if (r.company is String) r.company else null,

@@ -7,4 +7,4 @@ var soFar = (vars.savedList default []) as Array
 // Only add a row when the saved profile could be read back.
 if (vars.storedIcp == null) soFar
 // Name from the key; name, version and time from the saved profile.
-else soFar ++ [{name: vars.profileKey, icp_name: vars.storedIcp.icp.name default null, icp_version: vars.storedIcp.icp.version default null, saved_at: vars.storedIcp.saved_at default null}]
+else soFar ++ [{needs_buyer_review: vars.storedIcp.icp.intent == null, buyer_summary: vars.storedIcp.icp.intent.buyer, name: vars.profileKey, icp_name: vars.storedIcp.icp.name default null, icp_version: vars.storedIcp.icp.version default null, saved_at: vars.storedIcp.saved_at default null}]

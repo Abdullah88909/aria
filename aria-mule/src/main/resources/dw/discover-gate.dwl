@@ -16,6 +16,8 @@ else if (not (icpR.ok default false)) {ok: false, status: (icpR.status default 4
 // Unknown provider: 501.
 else if (not ((cfg.provider == "clay") or (cfg.provider == "mock"))) {ok: false, status: 501, error: "PROVIDER_NOT_AVAILABLE", message: "No company-search provider is configured (discover.provider must be clay or mock)."}
 // Clay without a key: 503.
-else if ((cfg.provider == "clay") and not (cfg.clayKeySet default false)) {ok: false, status: 503, error: "CLAY_NOT_CONFIGURED", message: "The Clay key is not set on this server."}
+else if ((cfg.provider == "clay") and isEmpty(vars.icp.intent.stages default []) and not (cfg.clayKeySet default false)) {ok: false, status: 503, error: "CLAY_NOT_CONFIGURED", message: "The Clay key is not set on this server."}
+else if (cfg.provider == "clay" and (not isEmpty(vars.icp.intent.stages default [])) and not (cfg.searchKeySet default false)) {ok:false,status:503,error:"SEARCH_NOT_CONFIGURED",message:"Funding-stage discovery requires the company search provider. Check the Exa configuration."}
+else if (cfg.provider == "clay" and (not isEmpty(vars.icp.intent.stages default [])) and not (cfg.apolloKeySet default false)) {ok:false,status:503,error:"FUNDING_NOT_CONFIGURED",message:"Funding-stage verification requires Apollo organization enrichment. Check the Apollo configuration."}
 // Ready.
 else null

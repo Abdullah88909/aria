@@ -33,11 +33,13 @@ function AccountRoute() {
   const { domain: raw } = useParams<{ domain: string }>();
   const domain = decodeURIComponent(raw);
   const requestedProfile = useSearchParams().get("profile") || "";
+  const assessmentRun = useSearchParams().get("run") || "";
   // Start a fresh brief when navigation changes the account or scoring profile.
-  return <Detail key={JSON.stringify([domain, requestedProfile])} domain={domain} requestedProfile={requestedProfile} />;
+  return <Detail key={JSON.stringify([domain, requestedProfile, assessmentRun])} assessmentRun={assessmentRun} domain={domain} requestedProfile={requestedProfile} />;
 }
 
-function Detail({ domain, requestedProfile }: { domain: string; requestedProfile: string }) {
+function Detail({ domain, requestedProfile, assessmentRun }: { domain: string; requestedProfile: string; assessmentRun: string }) {
+  const [previous, setPrevious] = useState<ScoreResult | null>(null);
   const [row, setRow] = useState<ScoreResult | null>(null);
   const [meta, setMeta] = useState<Meta | null>(null);
   const [sig, setSig] = useState<SignalsResult | null>(null);
@@ -77,9 +79,28 @@ function Detail({ domain, requestedProfile }: { domain: string; requestedProfile
   // Reuse research only when the account, requested profile and demo mode match.
   useEffect(() => {
     const run = loadRun();
+    const previousRun = new URLSearchParams(location.search).get("previousRun");
+    if (previousRun) {
+      try {
+        const saved = JSON.parse(sessionStorage.getItem("aria:discovery:" + previousRun) || "null");
+        if (saved?.profile === requestedProfile && saved.sample === isSampleMode())
+          setPrevious(saved.result.results.find((r: ScoreResult) => r.domain === domain) ?? null);
+      } catch { setPrevious(null); }
+    }
+    if (assessmentRun) {
+      try {
+        const saved = JSON.parse(sessionStorage.getItem("aria:discovery:" + assessmentRun) || "null");
+        const item = saved?.result?.results?.find((r: ScoreResult) => r.domain === domain);
+        if (!item || saved.profile !== requestedProfile || saved.sample !== isSampleMode()) throw Error();
+        setRow(item);
+        setMeta({icp_name:saved.result.icp_name, icp_version:saved.result.meta?.icp?.version, profile:requestedProfile, data_note:"Discovery assessment", correlation_id:saved.result.correlation_id, sample:saved.sample});
+        void fetchSignals();
+      } catch { setScoreErr({error:"ASSESSMENT_UNAVAILABLE",message:"This discovery assessment is unavailable in this tab. Return to the shortlist or start new research."}); }
+      return;
+    }
     const matchesProfile = !requestedProfile || requestedProfile === run?.profile || requestedProfile === run?.score.icp_profile;
     const fromRun = run && matchesProfile && run.sample === isSampleMode() ? run.score.results.find((r) => r.domain === domain) : null;
-    if (run && fromRun) {
+    if (run && fromRun && !new URLSearchParams(location.search).has("refresh")) {
       setRow(fromRun);
       setMeta({ icp_name: run.score.icp_name, icp_version: run.score.icp_version, profile: run.score.icp_profile ?? run.profile, data_note: run.score.data_note, correlation_id: run.score.correlation_id, sample: run.sample });
       if (run.signals[domain]) {
@@ -92,7 +113,7 @@ function Detail({ domain, requestedProfile }: { domain: string; requestedProfile
       void fetchSignals();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [domain, requestedProfile]);
+  }, [domain, requestedProfile, assessmentRun]);
 
   // Use the same displayed signals for the list and both totals, including cached runs.
   const visibleSignals = (sig?.signals ?? []).filter(item => showsSignal(item.signal)).sort(signalOrder);
@@ -124,7 +145,7 @@ function Detail({ domain, requestedProfile }: { domain: string; requestedProfile
       ? `${fitGap.label} is unknown and carries ${fitGap.max} points in this profile.`
       : `${fitGap.label} earned ${fitGap.points} of ${fitGap.max} possible points.`
     : null;
-  const hasDraft = Boolean(row && !row.error);
+  const hasDraft = Boolean(row && !row.error && (!row.qualification || row.qualification.status === "match"));
   const next = verdict?.tone === "positive" && hasDraft ? { id: "outreach", label: "Draft outreach" }
     : verdict?.fit === "weak" || verdict?.fit === "unknown" ? { id: "fit-evidence", label: "Review customer fit" }
     : { id: "timing-evidence", label: "Review buying signals" };
@@ -146,7 +167,7 @@ function Detail({ domain, requestedProfile }: { domain: string; requestedProfile
             {row && <div className="brief-score"><span>Fit score</span><strong>{row.score ?? "—"}<small> / 100</small></strong>{row.tier && <span>Tier {row.tier}</span>}</div>}
           </div>
           {verdict && <div className="brief-decision">
-            <div><span className="brief-caption">Recommendation</span><h2>{sigAt && !sig ? "Checking buying signals…" : verdict.label}</h2>{fitReason && <p className="brief-reason">{fitReason}</p>}</div>
+            <div><span className="brief-caption">Recommendation</span><h2>{row?.qualification && row.qualification.status !== "match" ? row.qualification.reason : sigAt && !sig ? "Checking buying signals…" : verdict.label}</h2>{fitReason && <p className="brief-reason">{fitReason}</p>}</div>
             <div className="brief-actions">
               <a className="brief-button lime" href={`#${next.id}`} onClick={() => { const target = document.getElementById(next.id); if (target instanceof HTMLDetailsElement) target.open = true; }}>{next.label}<ArrowRight size={15} /></a>
               <Link href={askHref} className="brief-ask"><MessageSquare size={15} /> Ask ARIA</Link>
@@ -155,8 +176,11 @@ function Detail({ domain, requestedProfile }: { domain: string; requestedProfile
         </div>
       </header>
       <div className="brief-wrap brief-body brief-evidence">
+        {assessmentRun && <p><Link href={`/accounts/${encodeURIComponent(domain)}?profile=${encodeURIComponent(requestedProfile)}&previousRun=${encodeURIComponent(assessmentRun)}&refresh=1`}>Run a new assessment</Link></p>}
+        {previous && row && <p>Previous discovery score {previous.score ?? "unavailable"} (tier {previous.tier ?? "unknown"}). Updated research score {row.score ?? "unavailable"} (tier {row.tier ?? "unknown"}).
+          {row.breakdown.filter(c => previous.breakdown.find(old => old.criterion === c.criterion)?.points !== c.points).map(c => <span key={c.criterion}> {c.label} now earns {c.points}/{c.max}.</span>)}</p>}
         {scoreAt && <LoadingState steps={["Looking up the company…", "Scoring customer fit…"]} startedAt={scoreAt} stepMs={9000} />}
-        {scoreErr && <ErrorState error={scoreErr} onRetry={() => fetchScore(requestedProfile)} />}
+        {scoreErr && <ErrorState error={scoreErr} onRetry={assessmentRun ? undefined : () => fetchScore(requestedProfile)} />}
         {row?.match_warning && <Callout title="Clay matched a different company">{row.match_warning}</Callout>}
         {row?.error && !row.match_warning && <Callout title={row.error.code === "CLAY_NOT_FOUND" ? "Clay has no company for this domain" : `Couldn’t score this account (${str(row.error.code)})`}>{str(row.error.reason) || "The company data could not be verified."}</Callout>}
         {/* The overview shows the conclusion. Each disclosure keeps its evidence and provenance together. */}

@@ -195,56 +195,9 @@
     <choice>
       <!-- Ready. -->
       <when expression="#[vars.discoverOutcome == null]">
-        <!-- Breadcrumb for error logs. -->
-        <set-variable variableName="step" value="discover_ai_query" />
-        <!-- No AI query result yet. -->
-        <set-variable variableName="aiQueryResult" value="#[null]" />
-        <!-- Ask Claude to decide the full Clay search query from the ICP — no hardcoded taxonomy. -->
-        <!-- Claude decides whether to filter by industry, size, region, or nothing. -->
-        <!-- On any failure, aiQueryResult stays null and discover-clay-query-from-ai.dwl uses size-only. -->
-        <try>
-          <!-- Build the Anthropic request. -->
-          <ee:transform>
-            <ee:message>
-              <ee:set-payload resource="dw/discover-clay-ai-query-request.dwl" />
-            </ee:message>
-          </ee:transform>
-          <!-- Call the AI (up to 20 seconds). -->
-          <http:request method="POST" config-ref="ARIA_Anthropic" path="/v1/messages" responseTimeout="20000">
-            <http:headers>#[{'x-api-key': p('anthropic.apiKey'), 'anthropic-version': '2023-06-01'}]</http:headers>
-            <http:response-validator>
-              <http:success-status-code-validator values="100..599" />
-            </http:response-validator>
-          </http:request>
-          <!-- Parse AI reply when status 200. -->
-          <choice>
-            <when expression="#[attributes.statusCode == 200]">
-              <!-- {query, reasoning} — query is null if the response could not be parsed safely. -->
-              <ee:transform>
-                <ee:variables>
-                  <ee:set-variable variableName="aiQueryResult" resource="dw/discover-clay-ai-query-response.dwl" />
-                </ee:variables>
-              </ee:transform>
-              <logger level="INFO" message='#[output text/plain --- "ARIA discover ai query=" ++ ((vars.aiQueryResult.query default "null") as String) ++ ", reasoning=" ++ ((vars.aiQueryResult.reasoning default "") as String) ++ ", correlation_id=" ++ correlationId]' />
-            </when>
-            <otherwise>
-              <logger level="WARN" message='#[output text/plain --- "ARIA discover ai query failed status=" ++ (attributes.statusCode as String) ++ ", using size-only fallback, correlation_id=" ++ correlationId]' />
-            </otherwise>
-          </choice>
-          <!-- Any connection error: aiQueryResult stays null, fallback kicks in below. -->
-          <error-handler>
-            <on-error-continue type="ANY">
-              <logger level="WARN" message='#[output text/plain --- "ARIA discover ai query error=" ++ error.errorType.identifier ++ ", using size-only fallback, correlation_id=" ++ correlationId]' />
-            </on-error-continue>
-          </error-handler>
-        </try>
-        <!-- Build vars.clayQuery from the AI result (or size-only fallback when aiQueryResult is null). -->
-        <ee:transform>
-          <ee:variables>
-            <ee:set-variable variableName="clayQuery" resource="dw/discover-clay-query-from-ai.dwl" />
-          </ee:variables>
-        </ee:transform>
-        <!-- The cache key for this request. -->
+        <!-- Compile explicit buyer filters. Funding stages are verified against dated events after retrieval. -->
+        <set-variable variableName="aiIndustries" value="#[vars.icp.intent.industries default null]" />
+        <ee:transform><ee:variables><ee:set-variable variableName="clayQuery" resource="dw/discover-clay-query.dwl" /></ee:variables></ee:transform>
         <ee:transform>
           <!-- One variable. -->
           <ee:variables>
@@ -271,6 +224,9 @@
                 <ee:set-variable variableName="discoverOutcome" resource="dw/discover-cached-body.dwl" />
               </ee:variables>
             </ee:transform>
+            <choice><when expression="#[vars.discoverOutcome.error == 'INVALID_CACHED_DISCOVERY']">
+              <flow-ref name="aria-discover-fresh" />
+            </when></choice>
             <!-- Log line "cache_hit" (built safely in dw/discover-log.dwl). -->
             <set-variable variableName="logEvent" value="cache_hit" />
             <!-- Build the line. -->
@@ -325,6 +281,11 @@
   <flow name="aria-discover-fresh">
     <!-- Breadcrumb for error logs. -->
     <set-variable variableName="step" value="discover_budget" />
+    <choice>
+      <when expression="#[vars.discoverConfig.provider == 'clay' and not isEmpty(vars.icp.intent.stages default [])]">
+        <ee:transform><ee:variables><ee:set-variable variableName="discoverConfig" resource="dw/discover-stage-config.dwl" /></ee:variables></ee:transform>
+      </when>
+    </choice>
     <!-- The budget counter ("" when none yet). -->
     <os:retrieve key="discover-usage" objectStore="ARIA_Clay_Budget" target="budgetText">
       <!-- Missing: empty text. -->
@@ -475,7 +436,7 @@
     <set-variable variableName="step" value="discover_ai_filter" />
     <try>
       <choice>
-        <when expression="#[not isEmpty(trim(p('anthropic.apiKey') default ''))]">
+        <when expression="#[vars.icp.intent == null and not isEmpty(trim(p('anthropic.apiKey') default ''))]">
           <!-- Build the filter request. -->
           <ee:transform>
             <ee:message>
@@ -520,6 +481,7 @@
     <parallel-foreach collection="#[vars.discoverCandidates.candidates default []]" maxConcurrency="${discover.maxConcurrency}" timeout="120000">
       <!-- This company. -->
       <set-variable variableName="candidate" value="#[payload]" />
+      <flow-ref name="aria-qualify-candidate" />
       <!-- ICP score for this company (the provider row is the profile). -->
       <ee:transform>
         <!-- One variable. -->
@@ -571,43 +533,6 @@
           </try>
         </when>
       </choice>
-      <!-- AC-167-169: AI reasoning — replaces keyword scoring with full-context model judgment. -->
-      <!-- Fallback: when key absent or call fails, vars.aiScore stays null and discover-row uses icpScore. -->
-      <set-variable variableName="aiScore" value="#[null]" />
-      <try>
-        <choice>
-          <when expression="#[not isEmpty(trim(p('anthropic.apiKey') default ''))]">
-            <!-- Build request: company profile + ICP + signals. -->
-            <ee:transform>
-              <ee:message>
-                <!-- payload = candidate (company profile). -->
-                <ee:set-payload resource="dw/company-ai-payload.dwl" />
-              </ee:message>
-            </ee:transform>
-            <ee:transform>
-              <ee:message>
-                <ee:set-payload resource="dw/company-ai-request.dwl" />
-              </ee:message>
-            </ee:transform>
-            <http:request method="POST" config-ref="ARIA_Anthropic" path="/v1/messages" responseTimeout="10000">
-              <http:headers>#[{'x-api-key': p('anthropic.apiKey'), 'anthropic-version': '2023-06-01'}]</http:headers>
-              <http:response-validator><http:success-status-code-validator values="1..599" /></http:response-validator>
-            </http:request>
-            <ee:transform>
-              <ee:variables>
-                <!-- vars.aiScore = {score, tier, fit, action, reasoning, what_would_change, confidence, ai_driven} -->
-                <ee:set-variable variableName="aiScore" resource="dw/company-ai-response.dwl" />
-              </ee:variables>
-            </ee:transform>
-          </when>
-        </choice>
-        <error-handler>
-          <on-error-continue type="ANY">
-            <!-- AI unavailable: discover-row falls back to icpScore. -->
-          </on-error-continue>
-        </error-handler>
-      </try>
-
       <!-- This company's row; parallel-foreach collects each payload. -->
       <ee:transform>
         <!-- Replace the payload. -->
@@ -682,10 +607,12 @@
     <!-- Breadcrumb for error logs. -->
     <set-variable variableName="step" value="discover_cache_write" />
     <!-- Cache the reply for 1 hour. -->
+    <choice><when expression="#[(vars.discoverOutcome.ok default false) and (vars.discoverRanked.provider_failures default 0) == 0]">
     <os:store key="#[vars.discoverCacheKey]" objectStore="ARIA_Discover_Cache">
       <!-- The JSON text. -->
       <os:value>#[vars.discoverOutcome.body]</os:value>
     </os:store>
+    </when></choice>
     <!-- Log line "scored" (built safely in dw/discover-log.dwl). -->
     <set-variable variableName="logEvent" value="scored" />
     <!-- Build the line. -->
@@ -726,7 +653,7 @@
             <!-- Same gateway and key header as ask.xml; up to 45 seconds. -->
             <http:request method="POST" config-ref="ARIA_Anthropic" path="/v1/messages" responseTimeout="45000">
               <!-- The key comes from the protected property. -->
-              <http:headers>#[{'x-api-key': p('ai.gateway.apiKey'), 'anthropic-version': '2023-06-01'}]</http:headers>
+              <http:headers>#[{'x-api-key': p('anthropic.apiKey'), 'anthropic-version': '2023-06-01'}]</http:headers>
               <!-- Read every status ourselves. -->
               <http:response-validator>
                 <!-- 100-599 count as received. -->
@@ -800,6 +727,16 @@
     <!-- Which provider. -->
     <choice>
       <!-- Mock: fictional, labelled companies from a file; no Clay results used. -->
+      <when expression="#[vars.discoverConfig.provider == 'exa']">
+        <try>
+          <http:request method="POST" config-ref="ARIA_Exa_API" path="/search" responseTimeout="15000">
+            <http:body>#[output application/json --- {category: "company", query: vars.icp.intent.buyer ++ " Latest funding rounds: " ++ (vars.icp.intent.stages joinBy ", "), numResults: min([100, 2 * vars.discoverRequest.limit])}]</http:body>
+            <http:headers>#[{'x-api-key': p('search.apiKey')}]</http:headers>
+          </http:request>
+          <ee:transform><ee:variables><ee:set-variable variableName="providerResult" resource="dw/discover-stage-candidates.dwl"/></ee:variables></ee:transform>
+          <error-handler><on-error-continue type="ANY"><ee:transform><ee:variables><ee:set-variable variableName="providerResult" resource="dw/discover-stage-error.dwl" /></ee:variables></ee:transform></on-error-continue></error-handler>
+        </try>
+      </when>
       <when expression="#[vars.discoverConfig.provider == 'mock']">
         <!-- The mock file (resources/mock/clay-discover-mock.json). -->
         <ee:transform>
@@ -862,49 +799,6 @@
           </error-handler>
         </try>
         <!-- Fallback: if Clay rejected the AI query (400), retry once with a size-only query. -->
-        <choice>
-          <!-- Clay returned 400 — the AI-generated query had an invalid field or value. -->
-          <when expression="#[vars.clayStatus == 400]">
-            <!-- Reset Clay state so the retry starts clean. -->
-            <set-variable variableName="clayError" value="#[null]" />
-            <set-variable variableName="clayStatus" value="#[null]" />
-            <set-variable variableName="claySearch" value="#[null]" />
-            <!-- Drop aiQueryResult so discover-clay-query-from-ai.dwl falls back to size-only. -->
-            <set-variable variableName="aiQueryResult" value="#[null]" />
-            <!-- Rebuild clayQuery as size-only so Clay cannot reject it. -->
-            <ee:transform>
-              <ee:variables>
-                <ee:set-variable variableName="clayQuery" resource="dw/discover-clay-query-from-ai.dwl" />
-              </ee:variables>
-            </ee:transform>
-            <!-- Rebuild the create body with the fallback query. -->
-            <ee:transform>
-              <ee:message>
-                <ee:set-payload resource="dw/discover-clay-create-body.dwl" />
-              </ee:message>
-            </ee:transform>
-            <!-- Retry Call 1 with the safe fallback query (up to 15 seconds). -->
-            <try>
-              <http:request method="POST" config-ref="ARIA_Clay_API" path="/public/v0/search/query-mode" responseTimeout="15000">
-                <http:headers>#[{'clay-api-key': p('clay.apiKey')}]</http:headers>
-                <http:response-validator>
-                  <http:success-status-code-validator values="100..599" />
-                </http:response-validator>
-              </http:request>
-              <set-variable variableName="clayStatus" value="#[attributes.statusCode]" />
-              <error-handler>
-                <on-error-continue type="HTTP:CONNECTIVITY, HTTP:TIMEOUT">
-                  <ee:transform>
-                    <ee:variables>
-                      <ee:set-variable variableName="clayError" resource="dw/clay-error-kind.dwl" />
-                    </ee:variables>
-                  </ee:transform>
-                </on-error-continue>
-              </error-handler>
-            </try>
-          </when>
-        </choice>
-        <!-- Read the search id when call 1 worked. -->
         <choice>
           <!-- Call 1 OK. -->
           <when expression="#[vars.clayError == null and vars.clayStatus == 200]">
@@ -1016,4 +910,19 @@
       </otherwise>
     </choice>
   </flow>
+  <sub-flow name="aria-qualify-candidate">
+      <set-variable variableName="stageRecord" value="#[null]" />
+      <choice>
+        <when expression="#[(not isEmpty(vars.icp.intent.stages default [])) and vars.discoverConfig.provider != 'mock' and not isEmpty(trim(p('apollo.apiKey') default ''))]">
+          <try>
+            <ee:transform><ee:variables><ee:set-variable variableName="toolCall" resource="dw/discover-stage-lookup.dwl" /></ee:variables></ee:transform>
+            <flow-ref name="aria-tool-apollo-research" target="stageRecord" />
+            <error-handler><on-error-continue type="ANY"><ee:transform><ee:variables><ee:set-variable variableName="stageRecord" resource="dw/discover-stage-unavailable.dwl" /></ee:variables></ee:transform><logger level="WARN" message="Funding verification unavailable for this candidate." /></on-error-continue></error-handler>
+          </try>
+        </when>
+      </choice>
+      <ee:transform><ee:variables><ee:set-variable variableName="candidate" resource="dw/discover-stage-facts.dwl" /></ee:variables></ee:transform>
+      <ee:transform><ee:variables><ee:set-variable variableName="qualification" resource="dw/discover-qualification.dwl" /></ee:variables></ee:transform>
+      <ee:transform><ee:message><ee:set-payload resource="dw/discover-stage-profile.dwl" /></ee:message></ee:transform>
+  </sub-flow>
 </mule>

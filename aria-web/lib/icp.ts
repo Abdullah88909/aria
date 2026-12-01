@@ -128,6 +128,7 @@ export const TEMPLATE_SUMMARY =
 
 // The editable form of an ICP.
 export interface Proposal {
+  reviewedIcp?: Icp;
   // Where it came from: the AI, template rules, a saved profile, or hand edits.
   source: "ai" | "template" | "profile";
   notice?: string;
@@ -430,6 +431,7 @@ function hasTargetFromProposal(p: Proposal): Partial<Record<CriterionId, boolean
 
 // Turn the friendly proposal into the ICP JSON Mule validates and stores.
 export function proposalToIcp(p: Proposal, version = makeVersion()): Icp {
+  if (p.reviewedIcp?.intent) return { ...p.reviewedIcp, name: p.name.trim(), version };
   const w = fillOmittedWeights(p.weights, hasTargetFromProposal(p));
   const tpl = (id: string) => DEFAULT_ICP.criteria.find((c) => c.id === id) as Criterion;
 
@@ -530,7 +532,8 @@ export function icpToProposal(icp: Icp, source: Proposal["source"], reasons?: Re
   const cleanedTypes = (weights.company_type ?? 0) > 0 ? typeValues : [];
   return {
     source,
-    notice: unsupported.length
+    reviewedIcp: icp.intent ? icp : undefined,
+    notice: !icp.intent && unsupported.length
       ? `This profile also uses ${unsupported.join(", ")}, which the guided editor doesn't edit. Saving from here keeps the seven standard criteria${total !== 100 ? ", so the weights were rescaled to 100" : ""}.`
       : undefined,
     name: icp.name,

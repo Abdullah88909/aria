@@ -18,7 +18,7 @@ import { ScoreBar, showsSignal, SignalChip, TierBadge } from "@/components/signa
 import { CompanyLogo } from "@/components/company-logo";
 import { OpeningScene, ResearchChapter, WatchChapter } from "@/components/home-story";
 
-const LIMITS = [10, 25, 50];
+const LIMITS = [10, 25];
 const TIERS = ["A", "B", "C"];
 
 export default function FindCompaniesPage() {
@@ -29,14 +29,16 @@ export default function FindCompaniesPage() {
   const [limit, setLimit] = useState(10);
   const [regions, setRegions] = useState<RegionKey[]>([]);
   const [minEmployees, setMinEmployees] = useState(0);
-  const [tiers, setTiers] = useState<string[]>(["A", "B"]);
+  const [tiers, setTiers] = useState<string[]>([]);
   const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [assessmentRun, setAssessmentRun] = useState("");
   const [searchedProfile, setSearchedProfile] = useState("");
   const [result, setResult] = useState<DiscoverResponse | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
 
   // Preselect the most recently saved profile; with none saved, nudge the user to Setup.
   usePreferredProfile(list, profile, setProfile);
+  const selected = list?.profiles.find(item => item.name === profile);
   const noProfile = list !== null && userProfiles(list).length === 0;
   const toggle = <T,>(arr: T[], v: T) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
 
@@ -58,6 +60,11 @@ export default function FindCompaniesPage() {
     });
     setStartedAt(null);
     if (!r.ok) return setError(r.error);
+    const id = crypto.randomUUID();
+    try {
+      sessionStorage.setItem("aria:discovery:" + id, JSON.stringify({profile, sample, result:r.data}));
+      setAssessmentRun(id);
+    } catch { setAssessmentRun(""); }
     setResult(r.data);
   }
 
@@ -94,6 +101,8 @@ export default function FindCompaniesPage() {
                 <Label htmlFor="discovery-profile">Customer profile</Label>
                 <ProfileSelect id="discovery-profile" appearance="charcoal" value={profile} onChange={setProfile} list={list} disabled={!!startedAt} />
               </div>
+              {selected?.needs_buyer_review && <p>This profile was saved before ARIA recorded required buyer criteria. <Link className="underline" href={'/setup?review=' + encodeURIComponent(profile)}>Review the original buyer description</Link> to qualify companies against it.</p>}
+              {selected?.buyer_summary && <p>{selected.buyer_summary} <Link className="underline" href={'/setup?review=' + encodeURIComponent(profile)}>Edit buyer criteria</Link></p>}
               <fieldset className="search-field">
                 <legend>Number of results</legend>
                 <div className="limit-switch">
@@ -144,7 +153,7 @@ export default function FindCompaniesPage() {
       {(startedAt || error || result) && <div className="discovery-results space-y-6" ref={resultsRegion} tabIndex={-1} role="region" aria-label="Company search results">
       {startedAt ? (
         <LoadingState
-          steps={["Sending your profile to ARIA…", "Searching Clay for matching companies…", "Enriching and scoring each candidate…", "Pulling buying signals…", "Ranking the results…"]}
+          steps={["Sending your profile to ARIA…", "Finding candidates for your profile…", "Enriching and scoring each candidate…", "Pulling buying signals…", "Ranking the results…"]}
           startedAt={startedAt}
           stepMs={25000}
           hint="A full discovery run can take about 2 minutes. Keep this tab open."
@@ -154,6 +163,10 @@ export default function FindCompaniesPage() {
 
       {result && !result.available ? <ComingSoon message={result.message} status={result.upstream_status ?? null} /> : null}
 
+      {result?.available && result.meta?.counts && <p role="status">
+        {result.meta.counts.returned_by_provider ?? 0} candidates retrieved · {result.meta.counts.reviewed ?? 0} evaluated · {result.results.length} shortlisted · {(result.meta.counts.outside ?? 0) + (result.meta.counts.dropped_by_model ?? 0)} outside the target · {result.meta.counts.research ?? 0} need research
+      </p>}
+      {!!result?.meta?.research?.length && <details><summary>Companies needing verification</summary><ul>{result.meta.research.map(x => <li key={x.domain}>{x.domain} — {x.reason}</li>)}</ul></details>}
       {result?.available ? (
         result.results.length ? (
           <div className="space-y-3">
@@ -174,7 +187,7 @@ export default function FindCompaniesPage() {
                 {result.results.map((c, i) => (
                   <li key={c.domain} className="animate-fade-up" style={{ animationDelay: `${i * 40}ms` }}>
                     <Link
-                      href={`/accounts/${encodeURIComponent(c.domain)}?profile=${encodeURIComponent(resultProfile)}`}
+                      href={`/accounts/${encodeURIComponent(c.domain)}?profile=${encodeURIComponent(resultProfile)}&run=${encodeURIComponent(assessmentRun || "unavailable")}`}
                       className="grid w-full grid-cols-[2rem_1fr_auto] items-center gap-4 px-4 py-3 text-left transition-colors hover:bg-zinc-800/30 md:grid-cols-[2rem_minmax(0,1.4fr)_10rem_2rem_minmax(0,1fr)_1rem]"
                     >
                       <span className="font-mono text-xs text-zinc-500">{i + 1}</span>
@@ -186,6 +199,7 @@ export default function FindCompaniesPage() {
                           {/\.example$/i.test(c.domain) ? <Badge variant="danger" className="shrink-0">Mock data</Badge> : null}
                         </span>
                         <span className="block truncate font-mono text-[11px] text-zinc-500">{c.domain}</span>
+                        {c.qualification?.stage && <span className="block text-xs">{c.qualification.stage} · {c.qualification.source} · {c.qualification.date?.slice(0,10)}</span>}
                         {c.why_fits ? <span className="mt-0.5 block truncate text-xs text-zinc-400">{c.why_fits}</span> : null}
                         </span>
                       </span>
@@ -259,13 +273,14 @@ function EmptyResult({ meta, tiers }: { meta?: DiscoverMeta | null; tiers: strin
   const noIndustry = (meta?.mapping?.industries ?? []).length === 0;
   // One line per reason that applies.
   const reasons: string[] = [];
-  if (found === 0) reasons.push("Clay found no companies for this search.");
-  if (hidden > 0) reasons.push(`${hidden} compan${hidden === 1 ? "y was" : "ies were"} found but scored below tier ${tiers.join("/")}. Add tier C to see ${hidden === 1 ? "it" : "them"}.`);
+  if (found === 0) reasons.push("The provider returned no candidates for this search.");
+  if ((meta?.counts?.dropped_no_domain ?? 0) > 0) reasons.push("Some provider records had no usable company domain.");
+  if (hidden > 0) reasons.push(`${hidden} compan${hidden === 1 ? "y was" : "ies were"} found but scored below tier ${tiers.join("/")}. Clear the tier filter to see ${hidden === 1 ? "it" : "them"}.`);
   if (unmapped.length > 0 && noIndustry) reasons.push(`ARIA has no Clay industry name for "${unmapped.join('", "')}", so the search ignored industry. Edit the profile's industry keywords in Setup.`);
   return (
     <Card className="border-dashed p-10 text-center text-sm text-zinc-400">
-      <p>No companies matched these filters.</p>
-      {reasons.length ? reasons.map((r) => <p key={r} className="mt-2 text-zinc-300">{r}</p>) : <p className="mt-2">Try fewer filters or another profile.</p>}
+      <p>No qualified companies to show.</p>
+      {reasons.length ? reasons.map((r) => <p key={r} className="mt-2 text-zinc-300">{r}</p>) : <p className="mt-2">Review the buyer requirements or run another search.</p>}
     </Card>
   );
 }

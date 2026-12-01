@@ -10,6 +10,9 @@ fun textOrNull(v) = if (v is String) v else if (v == null) null else (try(() -> 
 ---
 ((vars.discoverRanked.rows default []) filter ((r) -> (r is Object) and (r.domain is String))) map ((r) -> {
   // Domain (always text here).
+  qualification: r.qualification,
+  breakdown: r.breakdown,
+  data_coverage: r.data_coverage,
   domain: r.domain as String,
   // Company name or null.
   company: textOrNull(r.company),

@@ -111,22 +111,13 @@
     <set-variable variableName="apolloStatus" value="#[null]" />
     <!-- AC-161: capture start time for latency. -->
     <set-variable variableName="apolloStartMs" value="#[now() as Number]" />
-    <!-- Build the Apollo request body as JSON for the direct REST API. -->
-    <ee:transform>
-      <ee:message>
-        <ee:set-payload><![CDATA[%dw 2.0
-// Apollo /v1/organizations/enrich expects {domain}.
-output application/json
----
-{domain: (vars.toolCall.query default "") as String}]]></ee:set-payload>
-      </ee:message>
-    </ee:transform>
     <!-- try: catch HTTP transport problems so they are reported as apollo failures. -->
     <try>
       <!-- POST to Apollo's direct organization enrichment API. -->
-      <http:request config-ref="ARIA_Apollo_API" method="POST" path="/v1/organizations/enrich">
+      <http:request config-ref="ARIA_Apollo_API" method="GET" path="/api/v1/organizations/enrich" responseTimeout="10000">
         <!-- API key goes in x-api-key header; never logged. -->
         <http:headers><![CDATA[#[{"x-api-key": p('apollo.apiKey'), "Content-Type": "application/json"}]]]></http:headers>
+        <http:query-params>#[{domain: vars.toolCall.query}]</http:query-params>
         <http:response-validator><http:success-status-code-validator values="200" /></http:response-validator>
       </http:request>
       <set-variable variableName="apolloStatus" value="#[200]" />
