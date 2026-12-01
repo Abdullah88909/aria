@@ -779,10 +779,14 @@ def chain(reply, req=None, why=None, cfg=None):
     prr = run('discover-provider-read.dwl', reply, {})
     cc = run('discover-candidates.dwl', {}, {'providerResult': prr, 'discoverRequest': req, 'discoverConfig': cfg})
     rows = []
+    # This provider-shape test intentionally includes all companies, including a row with no facts.
+    audience = 'All companies'
+    shape_profile = dict(ICP, description=audience, intent=dict(buyer=audience,offer='Example offer',stages=[],other=[],industries=[],countries=[],signals=[]),coverage=dict(fields=[],unrestricted=audience))
+    check('Provider-shape fixture has an explicitly reviewed unrestricted audience', run('icp-validate.dwl',{},dict(icpCandidate=shape_profile))['ok'])
     for c in cc['candidates']:
         sc = run('icp-score.dwl', c, {'icp': ICP})
         plan = run('discover-signal-plan.dwl', {}, {'candidate': c, 'discoverConfig': cfg})
-        qualification = run('discover-qualification.dwl', {}, {'candidate':c, 'icp':ICP, 'discoverRequest':req})
+        qualification = run('discover-qualification.dwl', {}, {'candidate':c, 'icp':shape_profile, 'discoverRequest':req})
         rows.append({'payload': run('discover-row.dwl', {}, {'qualification':qualification, 'candidate': c, 'icpScore': sc, 'signalResult': None, 'signalsStatus': plan['status']})})
     rk_ = run('discover-rank.dwl', rows, {'discoverRequest': req})
     rws = run('discover-rows.dwl', {}, {'discoverRanked': rk_})

@@ -138,7 +138,7 @@
                     </when>
                   </choice>
                   <!-- The candidate the validator reads. -->
-                  <set-variable variableName="icpCandidate" value="#[vars.proposeRead.candidate]" />
+                  <set-variable variableName="icpCandidate" value="#[if (vars.proposeRead.candidate is Object) (vars.proposeRead.candidate - 'coverage' - 'description') ++ {description:vars.proposeRequest.description, coverage:vars.requirementsRead.candidate - 'version'} else null]" />
                   <!-- 0.7.3 weight safety net: weights adding up to 80-120 are rescaled to exactly 100 (see dw/icp-propose-normalize.dwl). -->
                   <ee:transform>
                     <!-- Save as one variable. -->
@@ -148,7 +148,7 @@
                     </ee:variables>
                   </ee:transform>
                   <!-- The validator now reads the (maybe rescaled) draft. -->
-                  <set-variable variableName="icpCandidate" value="#[if (vars.proposeNorm.candidate is Object) (vars.proposeNorm.candidate - 'coverage' - 'description') ++ {description:vars.proposeRequest.description, coverage:vars.requirementsRead.candidate - 'version'} else null]" />
+                  <set-variable variableName="icpCandidate" value="#[vars.proposeNorm.candidate]" />
                   <!-- Same validator as saved profiles (see dw/icp-validate.dwl). -->
                   <ee:transform>
                     <!-- Save as one variable. -->
