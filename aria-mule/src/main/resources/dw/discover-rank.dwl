@@ -10,11 +10,17 @@ var rows = ((if (payload is Array) payload else []) map ((m) -> if ((m is Object
 // Tiers to keep, or null for all.
 var tiers = if (vars.discoverRequest.filters.tiers is Array) vars.discoverRequest.filters.tiers else null
 // Rows in allowed tiers.
-var kept = if (tiers is Array) (rows filter ((r) -> tiers contains (r.tier default ""))) else rows
+var qualified = rows filter ((r) -> r.qualification.status == "match")
+var kept = if (tiers is Array) (qualified filter ((r) -> tiers contains (r.tier default ""))) else qualified
+var ranked = kept orderBy ((r) -> r.domain as String) orderBy ((r) -> -(sortNum(r.signal_strength, 0))) orderBy ((r) -> -(sortNum(r.score, -1)))
 ---
 {
   // Highest score first, then strongest signals, then domain A-Z (so the order is stable).
-  rows: kept orderBy ((r) -> r.domain as String) orderBy ((r) -> -(sortNum(r.signal_strength, 0))) orderBy ((r) -> -(sortNum(r.score, -1))),
+  rows: ranked filter ((r,i) -> i < (vars.discoverRequest.limit default 25)),
+  research: (rows filter ((r) -> not (["match","outside"] contains r.qualification.status))) map ((r) -> {domain: r.domain, reason: r.qualification.reason default "Qualification incomplete"}),
+  outside: sizeOf(rows filter ((r) -> r.qualification.status == "outside")),
+  provider_failures: sizeOf(rows filter ((r) -> r.verification_failed default false)),
+  evaluated: sizeOf(rows),
   // How many were dropped by the tier filter.
-  filtered_by_tier: sizeOf(rows) - sizeOf(kept)
+  filtered_by_tier: sizeOf(qualified) - sizeOf(kept)
 }

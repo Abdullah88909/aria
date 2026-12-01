@@ -11,6 +11,7 @@ var cfg = vars.proposeConfig default {}
 // One small, valid example in the exact layout (3 criteria; real drafts use 3 to 7).
 var example = {
   name: "Mid-size US insurers", version: "draft",
+  intent: {offer:"Claims software", buyer:"Mid-size US insurers", stages:[], countries:["United States"], industries:["Insurance"], minEmployees:null, maxEmployees:null, other:[], signals:[]},
   tiers: [{tier: "A", min: 80}, {tier: "B", min: 60}, {tier: "C", min: 40}, {tier: "D", min: 0}],
   criteria: [
     {id: "employees", "type": "employee_bands", field: "size", weight: 40, reason: "Mid-size teams feel the pain most.", bands: [{min: 500, points: 40}, {min: 100, points: 20}, {min: 0, points: 0}]},
@@ -32,21 +33,11 @@ var example = {
   // One complete answer, not streamed.
   stream: false,
   // Short rules.
-  system: "Return ONE JSON object only: an Ideal Customer Profile (ICP) for the seller described by the user. No prose, no code fences. Your answer must start with { and end with }."
-    // The layout.
-    ++ " Same layout as this example: " ++ write(example, "application/json", {indent: false})
-    // Allowed criteria.
-    ++ " Allowed criteria (id: type, field): employees: employee_bands, size; industry: keyword_groups, industry; revenue: money_bands, annual_revenue; funding: money_bands, total_funding_usd; region: value_list, country; tech_stack: keyword_groups, technologies; company_type: value_list, type. Use 3 to 7, each id once."
-    // 0.9.3: company_type and industry must use the labels Clay stores, or nothing can ever match.
-    ++ " company_type values only: public company, privately held, nonprofit, government agency, educational. Industry keywords: LinkedIn industry names (lowercase), e.g. software, healthcare, dental, clinic, medical practice, wellness, financial services, insurance, retail, education, legal. Use closest standard name; never invent descriptive phrases."
-    // Which list each criterion type uses (0.7.3: the free model put "groups" on money_bands).
-    ++ " employee_bands and money_bands criteria use \"bands\": [{min, points}] and never groups. keyword_groups criteria use \"groups\" with \"keywords\". value_list criteria use \"groups\" with \"values\". Set band numbers from the description; do not copy the example's numbers."
-    // Numbers (0.7.3: the weights rule is stated more firmly).
-    ++ " Weights are whole numbers adding up to exactly 100: add them up before you answer; 90 or 110 is wrong. Points are whole numbers from 0 to the criterion's weight. Every band list has a band with min 0. Keywords and values are lower-case, up to 60 characters."
-    // Reasons, pain points, level, name.
-    // 0.7.6: always an industry criterion, graded bands in the right direction, so scores spread between companies.
-    ++ " Always include the industry criterion. Include revenue or funding unless the description says money does not matter. Give employee_bands and money_bands 3 or 4 bands, with the MOST points on the size the seller fits best (for most B2B sellers bigger companies get more points; only give small companies more points when the description says it sells to small businesses). Never give one band full points for everyone (min 0 with all the points)."
-    ++ " Every criterion has a reason (one sentence, max 300 characters). pain_points: 3 to 6 short texts. Level broad = generous points for partial fits, balanced = normal, strict = points only for close fits. name: max 60 characters; version: \"draft\". Use only facts from the description; never name real companies.",
+  system: "Return ONE JSON object for the seller’s ICP. No prose. The answer must start with { and end with }. Follow this example: " ++ write(example, "application/json", {indent: false})
+    ++ " Allowed criteria (id/type/field): funding_stage/value_list/funding_stage, employees/employee_bands/size, industry/keyword_groups/industry, revenue/money_bands/annual_revenue, funding/money_bands/total_funding_usd, region/value_list/country, tech_stack/keyword_groups/technologies, company_type/value_list/type. Include only relevant criteria, each once."
+    ++ " Separate what we sell from who buys. Use one editable buyer sentence. Record explicit hard requirements in intent. Empty arrays and null bounds mean unspecified. Use other for further mandatory conditions needing evidence. Keep signals optional. Never infer buyer industry, geography, size or installed tools from the offer. Expand explicit ranges into their individual stages. Score only criteria justified by the description. Funding dollars and employees cannot prove a round."
+    ++ " Use standard industry names and company types. employee_bands and money_bands criteria use \"bands\": [{min,points}], never groups. Use 3 or 4 bands where supported. Include min 0. keyword_groups use groups with keywords; value_list uses groups with values. Keywords and values are lowercase. Weights are whole numbers adding up to exactly 100; 90 or 110 is wrong. Points range from 0 to weight."
+    ++ " Give each criterion a one-sentence reason and 3–6 short pain_points for the buyer. Apply the requested broad, balanced or strict scoring. Name the buyer audience in <=60 characters; version draft.",
   // The conversation so far (the request, plus a fix-it turn on retry); must be a list.
   messages: if (vars.proposeMessages is Array) vars.proposeMessages else []
 }

@@ -125,6 +125,12 @@ output application/java
 vars.account.profile]]></ee:set-payload>
           </ee:message>
         </ee:transform>
+        <choice>
+          <when expression="#[not isEmpty(vars.icp.intent.stages default [])]">
+            <set-variable variableName="candidate" value="#[vars.account.profile]" />
+            <flow-ref name="aria-qualify-candidate" />
+          </when>
+        </choice>
         <!-- Score it. -->
         <ee:transform>
           <!-- Save as one variable. -->

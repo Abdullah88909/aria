@@ -24,7 +24,7 @@ var left = (min([budget - ((state.used default 0) as Number)] ++ (if (clayRemain
 // What this call may use after the reserve.
 var allowed = (max([0, left - reserve]) default 0) as Number
 // What this call wants.
-var wanted = vars.discoverRequest.limit as Number
+var wanted = min([100, (vars.discoverRequest.limit as Number) * 2])
 ---
 {
   // OK only if the whole limit fits.

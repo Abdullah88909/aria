@@ -31,12 +31,19 @@ var rows = if (vars.discoverRows is Array) vars.discoverRows else []
     countries: if (cq.used.countries is Array) cq.used.countries else [],
     // Minimum employees used, or null.
     min_employees: if (cq.used.min_employees is Number) cq.used.min_employees else null,
+    max_employees: cq.used.max_employees,
+    stages: vars.icp.intent.stages default [],
     // ICP keywords with no Clay industry name.
     unmapped_industry_keywords: if (cq.unmapped_industry_keywords is Array) cq.unmapped_industry_keywords else []
   },
   // Counts at each step.
+  research: vars.discoverRanked.research default [],
   counts: {
     // Rows the provider sent.
+    reviewed: vars.discoverRanked.evaluated default 0,
+    outside: vars.discoverRanked.outside default 0,
+    research: sizeOf(vars.discoverRanked.research default []),
+    dropped_by_model: sizeOf(vars.discoverFilterResult.dropped default []),
     returned_by_provider: count(pr.rows),
     // Rows with no usable domain.
     dropped_no_domain: num(vars.discoverCandidates.dropped_no_domain, 0),

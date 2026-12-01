@@ -562,6 +562,7 @@ PCFG = {'model': 'claude-haiku-4-5-20251001', 'maxTokens': 3000, 'reasoningOff':
 preq = run('icp-propose-model-request.dwl', {}, {'proposeConfig': PCFG, 'proposeMessages': msgs})
 check('propose model request (0.7.2): propose model, thinking disabled, max_tokens 3000, no tools keys, compact example and rules in system, messages passed', 'tools' not in preq and 'tool_choice' not in preq and preq['max_tokens'] == 3000 and preq['thinking'] == {'type': 'disabled'} and 'start with {' in preq['system'] and '"criteria"' in preq['system'] and 'adding up to exactly 100' in preq['system'] and 'reason' in preq['system'] and 'pain_points' in preq['system'] and preq['messages'] == msgs and preq['model'] == 'claude-haiku-4-5-20251001')
 draft = copy.deepcopy(ICP); draft.pop('_about', None); draft['name'] = 'Health insurers contact center'
+draft['intent'] = dict(offer='Contact center software', buyer='US health insurers', industries=['Insurance'], countries=['United States'], stages=[], other=[], signals=[], minEmployees=None, maxEmployees=None)
 for c in draft['criteria']: c['reason'] = 'Matters because ' + c['id'] + ' predicts fit.'
 draft['pain_points'] = ['Long hold times', 'Rising call volumes during enrollment', 'Legacy on-prem phone systems']
 def pread(text): return run('icp-propose-read.dwl', {}, {'reply': {'text': text}})
@@ -654,7 +655,7 @@ row_ab = run('discover-row.dwl', {}, {'candidate': c_ab, 'icpScore': sc, 'signal
 check('discover row: real ICP score of a Clay row, top_signals from signals summary', row_ab['domain'] == 'acmebank.com' and row_ab['company'] == 'Acme Bank' and isinstance(row_ab['score'], (int, float)) and row_ab['tier'] in 'ABCD' and row_ab['top_signals'] == ['hiring', 'leadership_change'] and row_ab['signal_strength'] == 5)
 row_ns = run('discover-row.dwl', {}, {'candidate': c_ab, 'icpScore': sc, 'signalResult': None, 'signalsStatus': 'skipped_limit'})
 check('discover row: no signals -> top_signals [] and status kept', row_ns['top_signals'] == [] and row_ns['signals_status'] == 'skipped_limit')
-R = lambda d, s, t, st=0: {'domain': d, 'company': d, 'score': s, 'tier': t, 'top_signals': [], 'signal_strength': st}
+R = lambda d, s, t, st=0: {'qualification': {'status':'match'}, 'domain': d, 'company': d, 'score': s, 'tier': t, 'top_signals': [], 'signal_strength': st}
 rk_in = [{'payload': R('b.com', 70, 'B', 2)}, {'payload': R('a.com', 90, 'A')}, {'payload': R('c.com', 70, 'B', 6)}, {'payload': R('d.com', 30, 'D')}, {'payload': R('e.com', None, None)}]
 rk = run('discover-rank.dwl', rk_in, {'discoverRequest': {'filters': {}}})
 check('rank: score desc, then signal strength desc, unscored last', [r['domain'] for r in rk['rows']] == ['a.com', 'c.com', 'b.com', 'd.com', 'e.com'] and rk['filtered_by_tier'] == 0)
@@ -669,12 +670,12 @@ check('why read: garbage reply -> no lines, ai_no_usable_lines, parse code (why_
 check('why read (0.7.1): prose-wrapped and string-wrapped replies parse', run('discover-why-read.dwl', {}, {'discoverRows': rk['rows'], 'reply': {'text': 'Sure: {"items":[{"domain":"A.com","why":"Fits."}]} thanks'}})['lines'] == {'a.com': 'Fits.'} and run('discover-why-read.dwl', {}, {'discoverRows': rk['rows'], 'reply': {'text': json.dumps('{"items":[{"domain":"a.com","why":"Fits."}]}')}})['lines'] == {'a.com': 'Fits.'})
 meta = run('discover-meta.dwl', {}, {'discoverConfig': {'provider': 'clay', 'periodBudget': 10000}, 'providerResult': prd, 'icp': ICP, 'icpProfile': 'default', 'clayQuery': q0, 'discoverCandidates': cx, 'discoverRank': rk2, 'budgetCheck': b0, 'discoverRows': rk2['rows']})
 resp = run('discover-response.dwl', {}, {'discoverRows': rk2['rows'], 'whyRead': {'lines': {'a.com': 'Big US bank.'}, 'status': 'ok'}, 'discoverMeta': meta})
-check('discover response: results have EXACTLY domain, company, score, tier, top_signals, why_fits', all(list(r) == ['domain', 'company', 'score', 'tier', 'top_signals', 'why_fits'] for r in resp['results']) and isinstance(resp['results'][0]['top_signals'], list))
+check('discover response: results have EXACTLY domain, company, score, tier, top_signals, why_fits', all(list(r) == ['qualification','breakdown','data_coverage','missing_data','domain', 'company', 'score', 'tier', 'top_signals', 'why_fits'] for r in resp['results']) and isinstance(resp['results'][0]['top_signals'], list))
 check('discover response: why_fits null when AI gave no line; meta has cached false, clay_results_used, provider', resp['results'][0]['why_fits'] == 'Big US bank.' and resp['results'][1]['why_fits'] is None and resp['meta']['cached'] is False and resp['meta']['provider'] == 'clay' and 'clay_results_used' in resp['meta'] and resp['meta']['correlation_id'] == 'cid-test')
 cbo = run('discover-cached-body.dwl', {}, {'discoverCached': json.dumps(resp)})
 cb = json.loads(cbo['body'])
 check('cached body: success outcome; same results, meta cached true, clay_results_used 0, single meta key', cbo['ok'] is True and cbo['status'] == 200 and cb['results'] == resp['results'] and cb['meta']['cached'] is True and cb['meta']['clay_results_used'] == 0 and cbo['body'].count('"meta"') == 1 and cbo['body'].count('"cached"') == 1)
-check('cached body (0.7.1): unreadable cache text -> empty results, still valid', json.loads(run('discover-cached-body.dwl', {}, {'discoverCached': 'garbage'})['body'])['results'] == [])
+check('cached body (0.7.1): unreadable cache text -> explicit error', run('discover-cached-body.dwl', {}, {'discoverCached': 'garbage'})['status'] == 502)
 tr = run('discover-tool-result.dwl', {}, {'discoverOutcome': {'ok': True, 'body': json.dumps(resp)}})
 check('tool result: companies without why_fits, sources = company sites, no-invent note', [c['domain'] for c in tr['companies']] == ['a.com', 'c.com', 'b.com'] and all('why_fits' not in c for c in tr['companies']) and tr['sources'][0] == 'https://a.com' and 'Do not add companies' in tr['data_note'])
 tre = run('discover-tool-result.dwl', {}, {'discoverOutcome': {'ok': False, 'error': 'CLAY_BUDGET_EXHAUSTED', 'message': 'm'}})
@@ -772,7 +773,8 @@ def chain(reply, req=None, why=None, cfg=None):
     for c in cc['candidates']:
         sc = run('icp-score.dwl', c, {'icp': ICP})
         plan = run('discover-signal-plan.dwl', {}, {'candidate': c, 'discoverConfig': cfg})
-        rows.append({'payload': run('discover-row.dwl', {}, {'candidate': c, 'icpScore': sc, 'signalResult': None, 'signalsStatus': plan['status']})})
+        qualification = run('discover-qualification.dwl', {}, {'candidate':c, 'icp':ICP, 'discoverRequest':req})
+        rows.append({'payload': run('discover-row.dwl', {}, {'qualification':qualification, 'candidate': c, 'icpScore': sc, 'signalResult': None, 'signalsStatus': plan['status']})})
     rk_ = run('discover-rank.dwl', rows, {'discoverRequest': req})
     rws = run('discover-rows.dwl', {}, {'discoverRanked': rk_})
     base = {'discoverConfig': cfg, 'providerResult': prr, 'icp': ICP, 'icpProfile': 'default', 'clayQuery': q0, 'discoverCandidates': cc, 'discoverRanked': rk_, 'budgetCheck': b0, 'discoverRows': rws}
@@ -782,7 +784,7 @@ def chain(reply, req=None, why=None, cfg=None):
     return prr, cc, rs, body
 p_doc, c_doc, r_doc, b_doc = chain(DOC, why={'lines': {'acmebank.com': 'US bank with 1,000+ staff.'}, 'status': 'ok'})
 check('0.7.1 fix3: documented Clay shape -> 1 row, documented fields, funding number, quota, shape facts', p_doc['ok'] and p_doc['resultsReturned'] == 1 and p_doc['rows'][0]['domain'] == 'acmebank.com' and p_doc['rows'][0]['total_funding_amount_range_usd'] == 25000000 and p_doc['quota']['remaining'] == 9997 and p_doc['shape']['rows_key'] == 'data' and p_doc['shape']['source_type'] == 'companies' and 'clay_company_id' in p_doc['shape']['first_row_fields'])
-check('0.7.1 fix3: documented shape -> full reply: exact 6 result fields, real score, why line, valid JSON body', [list(x) for x in r_doc['results']] == [['domain', 'company', 'score', 'tier', 'top_signals', 'why_fits']] and isinstance(r_doc['results'][0]['score'], (int, float)) and r_doc['results'][0]['why_fits'] == 'US bank with 1,000+ staff.' and json.loads(b_doc['body'])['meta']['clay_results_used'] == 1 and b_doc['status'] == 200)
+check('0.7.1 fix3: documented shape -> full reply: exact 6 result fields, real score, why line, valid JSON body', [list(x) for x in r_doc['results']] == [['qualification','breakdown','data_coverage','missing_data','domain', 'company', 'score', 'tier', 'top_signals', 'why_fits']] and isinstance(r_doc['results'][0]['score'], (int, float)) and r_doc['results'][0]['why_fits'] == 'US bank with 1,000+ staff.' and json.loads(b_doc['body'])['meta']['clay_results_used'] == 1 and b_doc['status'] == 200)
 p_e, c_e, r_e, b_e = chain(EMPTY)
 check('0.7.1 fix3: EMPTY Clay result -> 200 with results [], counts 0, why_fits_status skipped, no crash', p_e['ok'] and p_e['rows'] == [] and r_e['results'] == [] and r_e['meta']['counts']['results'] == 0 and r_e['meta']['counts']['returned_by_provider'] == 0 and r_e['meta']['why_fits_status'] == 'skipped' and json.loads(b_e['body'])['results'] == [])
 p_p, c_p, r_p, b_p = chain(PART)
@@ -794,13 +796,13 @@ pp = run('discover-provider-read.dwl', {'data': [], 'has_more': False, 'source_t
 check('0.7.1 fix3: Clay ran a people search -> PROVIDER_ERROR, not fake companies', pp['ok'] is False and pp['error'] == 'PROVIDER_ERROR' and pp['rows'] == [])
 check('0.7.1 fix3: unreadable provider body -> ok with 0 rows (reported as empty, not 500)', run('discover-provider-read.dwl', 'not json', {}, ext='txt')['resultsReturned'] == 0)
 mt0 = run('discover-meta.dwl', {}, {})
-check('0.7.1 fix3: meta with every var missing -> no crash, numbers 0, lists []', mt0['counts'] == {'returned_by_provider': 0, 'dropped_no_domain': 0, 'excluded': 0, 'filtered_by_tier': 0, 'results': 0} and mt0['mapping']['industries'] == [] and mt0['budget']['used_by_discover'] == 0)
+check('0.7.1 fix3: meta with every var missing -> no crash, numbers 0, lists []', mt0['counts'] == {'reviewed': 0, 'outside': 0, 'research': 0, 'dropped_by_model': 0, 'returned_by_provider': 0, 'dropped_no_domain': 0, 'excluded': 0, 'filtered_by_tier': 0, 'results': 0} and mt0['mapping']['industries'] == [] and mt0['budget']['used_by_discover'] == 0)
 rs0 = run('discover-response.dwl', {}, {})
 check('0.7.1 fix3: response with every var missing -> {results: [], meta {cached false, why_fits_status skipped, correlation_id}}', rs0['results'] == [] and rs0['meta'] == {'cached': False, 'why_fits_status': 'skipped', 'correlation_id': 'cid-test'})
 odd = run('discover-response.dwl', {}, {'discoverRows': [{'domain': 'x.com', 'company': None, 'score': 'n/a', 'tier': 5, 'top_signals': None}, {'domain': None}, 'junk'], 'whyRead': {'lines': None}})
-check('0.7.1 fix3: odd row values -> score/tier null, top_signals [], why_fits null; rows without domain dropped', odd['results'] == [{'domain': 'x.com', 'company': None, 'score': None, 'tier': None, 'top_signals': [], 'why_fits': None}])
+check('0.7.1 fix3: odd row values -> score/tier null, top_signals [], why_fits null; rows without domain dropped', odd['results'] == [{'breakdown':None,'data_coverage':None,'missing_data':None,'qualification':None,'domain': 'x.com', 'company': None, 'score': None, 'tier': None, 'top_signals': [], 'why_fits': None}])
 rw0 = run('discover-rows.dwl', {}, {'discoverRanked': {'rows': [{'domain': 'a.io', 'score': None, 'top_signals': ['hiring', 7], 'facts': None}]}})
-check('0.7.1 fix3: rows guard: non-text signals dropped, facts {}, signal_strength 0', rw0 == [{'domain': 'a.io', 'company': None, 'score': None, 'tier': None, 'top_signals': ['hiring'], 'signal_strength': 0, 'signals_status': 'unknown', 'missing_data': [], 'facts': {}}])
+check('0.7.1 fix3: rows guard: non-text signals dropped, facts {}, signal_strength 0', rw0 == [{'breakdown':None,'data_coverage':None,'qualification':None,'domain': 'a.io', 'company': None, 'score': None, 'tier': None, 'top_signals': ['hiring'], 'signal_strength': 0, 'signals_status': 'unknown', 'missing_data': [], 'facts': {}}])
 check('0.7.1 fix3: rank accepts parallel-foreach messages ({payload}) and plain rows, odd scores sort last', [r['domain'] for r in run('discover-rank.dwl', [{'payload': R('a.com', 50, 'C')}, R('b.com', 'x', None), R('c.com', 90, 'A')], {'discoverRequest': {}})['rows']] == ['c.com', 'a.com', 'b.com'])
 G = lambda **kw: run('discover-gate.dwl', {}, kw)
 okreq = {'ok': True, 'profileId': 'default', 'limit': 3, 'filters': {}}
@@ -912,8 +914,8 @@ check('0.7.6: own partners and integrations pages -> tech_gaps not detected', t_
 ni = copy.deepcopy(rd['candidate']); ni['criteria'] = [c for c in ni['criteria'] if c['id'] != 'industry']; tot = sum(c['weight'] for c in ni['criteria']); ni['criteria'][0]['weight'] += 100 - tot
 for b in ni['criteria'][0].get('bands', []): b['points'] = min(b['points'], ni['criteria'][0]['weight'])
 bad_ni = pcheck(ni)
-check('0.7.6: AI draft without an industry criterion -> not ok, asks for it', bad_ni['ok'] is False and any('industry criterion' in e for e in bad_ni['errors']))
-check('0.7.6: prompt asks for an industry criterion and graded bands', 'Always include the industry criterion' in preq['system'] and '3 or 4 bands' in preq['system'])
+check('0.7.6: AI draft may omit industry', bad_ni['ok'] is True)
+check('0.7.6: prompt allows industry to be omitted and supports graded bands', 'Always include the industry criterion' not in preq['system'] and '3 or 4 bands' in preq['system'])
 
 # ================= 0.8.0: Engage (grounded outreach) and MCP =================
 BRIEF = {"domain": "stripe.com", "company": "Stripe", "verdict": {"label": "Great fit, reach out now", "fit": "strong", "timing": "hot"},
@@ -2504,6 +2506,52 @@ check('AC-168: malformed JSON → score=null',          resp_bad.get('score') is
 # Non-text block type → fallback.
 resp_no_text = run('company-ai-response.dwl', {'content': [{'type': 'tool_use', 'text': good_json}]}, {})
 check('AC-168: non-text content block → ai_driven=false', resp_no_text.get('ai_driven') == False)
+
+# The demo regression spans provider identity, qualification, ranking and the saved assessment.
+stage_icp = json.load(open(REPO + '/tests/fixtures/funding-stage-icp.json'))
+check('Series A–E demo profile validates', run('icp-validate.dwl', {}, {'icpCandidate': stage_icp})['ok'])
+demo_vars = {'icp': stage_icp, 'candidate': {'domain':'arc.example','found': True}}
+def funding_lookup(domain, events, **fields):
+    return run('apollo-response.dwl', {'organization': dict(primary_domain=domain, funding_events=events, **fields)}, {})
+early = {'date':'2021-02-03','type':'Seed'}
+latest = {'funded_date':'2023-04-05','type':'series_b'}
+def assess(record):
+    ctx = dict(demo_vars, stageRecord=record)
+    ctx['candidate'] = run('discover-stage-facts.dwl', {}, ctx)
+    ctx['qualification'] = run('discover-qualification.dwl', {}, ctx)
+    scored = run('icp-score.dwl', run('discover-stage-profile.dwl', {}, ctx), ctx)
+    return run('discover-row.dwl', {}, dict(ctx, icpScore=scored))
+verified = assess(funding_lookup('arc.example',[latest,early]))
+check('Latest dated round wins, domain matches, score has evidence', verified['qualification'] == dict(status='match',reason='Passed configured requirements',stage='Series B',date='2023-04-05',source='Apollo') and verified['score'] == 100 and verified['breakdown'][0]['points'] == 100)
+for label, record, expected in [
+    ('wrong domain', funding_lookup('different.example',[latest]),'research'),
+    ('no dates', funding_lookup('arc.example',[latest,{'type':'Series F'}]),'research'),
+    ('future', funding_lookup('arc.example',[dict(latest,funded_date='2099-01-01')]),'research'),
+    ('round outside range',funding_lookup('arc.example',[early]),'outside'),
+    ('public enterprise despite old funding',funding_lookup('arc.example',[latest],publicly_traded_symbol='ARC'),'outside')]:
+    check(label, assess(record)['qualification']['status'] == expected)
+pool = [dict(verified,domain='row%d.example'%i,score=30) for i in range(10)] + [verified]
+pool += [dict(verified,domain='public.example',qualification={'status':'outside'}),dict(verified,domain='unknown.example',qualification={'status':'research','reason':'Stage unverified'})]
+ranked = run('discover-rank.dwl',pool,{'discoverRequest':{'limit':10}})
+check('Candidate 11 wins Top 10; unknown and excluded candidates stay separate',ranked['rows'][0] == verified and len(ranked['rows']) == 10 and ranked['outside'] == 1 and len(ranked['research']) == 1 and ranked['evaluated'] == 13)
+clean = run('discover-rows.dwl',{},dict(discoverRanked=ranked))
+snapshot = run('discover-response.dwl',{},dict(discoverRows=clean))['results'][0]
+check('Saved search response preserves the assessment exactly',all(snapshot[k] == verified[k] for k in ('domain','score','tier','qualification','breakdown','missing_data','data_coverage')))
+seed_profile = dict(stage_icp, name='Seed buyers', intent=dict(stage_icp['intent'], stages=['Seed']))
+check('Changing the target stage changes which companies qualify',
+      run('discover-qualification.dwl',{},dict(demo_vars,icp=seed_profile,stageRecord=funding_lookup('arc.example',[early])))['status']=='match' and
+      run('discover-qualification.dwl',{},dict(demo_vars,icp=seed_profile,stageRecord=funding_lookup('arc.example',[latest])))['status']=='outside')
+check('Missing assessment never qualifies',run('discover-rank.dwl',[{'domain':'unknown.example'}],{})['research'][0]['domain'] == 'unknown.example')
+for geography, industry, size, expected in [('Canada','Retail',80,'match'),('Canada','Retail',10,'outside'),('Canada',None,80,'research'),('France','Retail',80,'outside')]:
+    retail = {'intent':dict(stages=[],countries=['Canada'],industries=['Retail'],minEmployees=50,maxEmployees=100)}
+    facts = dict(domain='store.example',country=geography,industry=industry,size=size)
+    check('Independent retail ICP (%s, %s, %s)'%(geography,industry,size),run('discover-qualification.dwl',{},dict(icp=retail,candidate=facts))['status']==expected)
+check('Full rejection keeps zero candidates',run('discover-filter-apply.dwl',{},dict(discoverCandidates={'candidates':pool},discoverFilterResult={'filtered':[]}))['candidates'] == [])
+check('Unrecognized company-search reply is an error', not run('discover-stage-candidates.dwl',{'unexpected':[]},{})['ok'] and not run('discover-provider-read.dwl',{'unexpected':[]},{})['ok'])
+check('Company search with an empty array is a successful zero',run('discover-stage-candidates.dwl',{'results':[]},{})['rows'] == [])
+check('All funding lookups failing is retryable',run('discover-body.dwl',{},dict(discoverRanked=dict(evaluated=3,provider_failures=3)))['status'] == 503)
+check('Provider directory is not the candidate company',run('discover-stage-candidates.dwl',{'results':[{'url':'https://linkedin.com/company/fake','title':'Fake'}]}, {})['rows'][0]['domain'] is None)
+check('AI drafts require buyer intent; legacy stored profiles still validate',not pcheck(ICP)['ok'] and run('icp-validate.dwl',{},dict(icpCandidate=ICP))['ok'])
 
 print('RESULT:', 'ALL PASS' if not fails else f'{len(fails)} FAILED: {fails}')
 # The exit code is what CI reads (it never reads the words above): 0 = all passed, 1 = something failed.

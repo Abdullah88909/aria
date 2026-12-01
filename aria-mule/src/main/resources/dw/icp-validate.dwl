@@ -15,6 +15,7 @@ var maxBands = 10
 var maxWords = 100
 // The only criteria ARIA knows how to score, each with its required type and Clay profile field.
 var known = {
+  funding_stage: {kind: "value_list", field: "funding_stage"},
   // Employee count bands from Clay "size".
   employees: {kind: "employee_bands", field: "size"},
   // Industry keywords.
@@ -102,6 +103,9 @@ var tierErrors = if (tiers == null) []
     ++ (if (tiers[-1].min == 0) [] else ["the last tier must have min 0"])
     ++ (if (sizeOf(tiers distinctBy ((t) -> t.tier)) == sizeOf(tiers)) [] else ["tier names must be different"])
 // Every problem found, in a fixed order.
+fun texts(xs, cap) = xs is Array and sizeOf(xs) <= cap and isEmpty(xs filter ((v) -> not isText(v,200)))
+var intent = if (x is Object) x.intent else null
+var validIntent = intent == null or ((intent is Object) and isText(intent.buyer,300) and isText(intent.offer,300) and texts(intent.signals,10) and texts(intent.stages,12) and texts(intent.countries,30) and texts(intent.industries,20) and texts(intent.other,10) and (intent.minEmployees == null or isInt(intent.minEmployees,0,100000000)) and (intent.maxEmployees == null or isInt(intent.maxEmployees,0,100000000)) and (intent.minEmployees == null or intent.maxEmployees == null or intent.minEmployees <= intent.maxEmployees))
 var errors = if (not (x is Object)) ["the ICP must be a JSON object like icp.json"]
   else if (jsonSize > maxJsonChars) ["the ICP is too big (" ++ (jsonSize as String) ++ " characters; max " ++ (maxJsonChars as String) ++ ")"]
   else (if (isText(x.name, 60)) [] else ["name must be text up to 60 characters"])
@@ -113,6 +117,7 @@ var errors = if (not (x is Object)) ["the ICP must be a JSON object like icp.jso
     ++ flatten(criteria map ((c, i) -> critErrors(c, i)))
     ++ (if (sizeOf(ids distinctBy ((d) -> d)) == sizeOf(ids)) [] else ["each criterion id may appear only once"])
     ++ (if (weightSum == 100) [] else ["criterion weights must add up to 100 (they add up to " ++ (weightSum as String) ++ ")"])
+    ++ (if (validIntent) [] else ["Invalid buyer requirements. Review the buyer, offer, required criteria and optional signals."])
     ++ tierErrors
 ---
 {
@@ -122,6 +127,7 @@ var errors = if (not (x is Object)) ["the ICP must be a JSON object like icp.jso
   errors: errors filter ((e, i) -> i < 20),
   // A clean copy with only the known fields (null if not ok).
   icp: if (not isEmpty(errors)) null else {
+    (intent: intent) if (intent != null),
     // Display name.
     name: trim(x.name as String),
     // Version text.

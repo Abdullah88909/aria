@@ -33,6 +33,7 @@ export interface RowError {
 
 // POST /api/v1/icp/score -> results[]
 export interface ScoreResult {
+  qualification?: DiscoverItem["qualification"];
   domain: string;
   company: string | null;
   score: number | null;
@@ -127,6 +128,8 @@ export interface AskResponse {
 
 // GET /api/v1/icp/profiles (icp-profiles-list.dwl)
 export interface ProfileSummary {
+  needs_buyer_review?: boolean;
+  buyer_summary?: string | null;
   name: string;
   icp_name: string | null;
   icp_version: string | null;
@@ -171,7 +174,13 @@ export interface Tier {
   tier: string;
   min: number;
 }
+export interface BuyerIntent {
+  offer: string; buyer: string; signals: string[]; stages: string[];
+  countries: string[]; industries: string[]; other: string[];
+  minEmployees?: number | null; maxEmployees?: number | null;
+}
 export interface Icp {
+  intent?: BuyerIntent;
   name: string;
   version: string;
   data_note?: string;
@@ -225,6 +234,10 @@ export interface DiscoverRequest {
   filters: DiscoverFilters;
 }
 export interface DiscoverItem {
+  breakdown?: BreakdownRow[];
+  missing_data?: string[];
+  data_coverage?: number | null;
+  qualification?: { status: string; reason: string; stage?: string | null; date?: string | null; source?: string | null };
   domain: string;
   company: string | null;
   score: number | null;
@@ -244,10 +257,13 @@ export interface DiscoverResponse {
 }
 // Top-level meta from discover (0.7.0): how many Clay results were used, cache, budget.
 export interface DiscoverMeta {
+  provider?: string;
+  research?: {domain: string; reason: string}[];
+  icp?: {profile?: string; name?: string; version?: string};
   cached?: boolean | null;
   // 0.9.3: how the profile became a Clay search, and where rows were dropped (used to explain an empty list).
   mapping?: { industries?: string[]; countries?: string[]; min_employees?: number | null; unmapped_industry_keywords?: string[] } | null;
-  counts?: { returned_by_provider?: number; dropped_no_domain?: number; excluded?: number; filtered_by_tier?: number; results?: number } | null;
+  counts?: { reviewed?: number; outside?: number; research?: number; dropped_by_model?: number; returned_by_provider?: number; dropped_no_domain?: number; excluded?: number; filtered_by_tier?: number; results?: number } | null;
   clay_results_used?: number | null;
   budget?: unknown;
 }

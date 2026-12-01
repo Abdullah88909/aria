@@ -27,8 +27,8 @@ var unique = withDomain distinctBy ((r) -> r.nd)
 var kept = unique filter ((r) -> not (excluded contains r.nd))
 ---
 {
-  // Profiles to score, at most the asked limit.
-  candidates: (kept filter ((r, i) -> i < (vars.discoverRequest.limit as Number))) map ((c, i) -> {
+  // Qualify the full candidate pool before applying the display limit.
+  candidates: kept map ((c, i) -> {
     // Position in the provider's order (signals run only for the first few).
     discover_index: i,
     // Found in the provider.
@@ -52,7 +52,7 @@ var kept = unique filter ((r) -> not (excluded contains r.nd))
     // Total funding as a number, or null.
     total_funding_usd: fundingNumber(c.total_funding_amount_range_usd),
     // Where it came from.
-    data_source: if (vars.discoverConfig.provider == "mock") "MOCK DATA (not real companies)" else "Clay company database",
+    data_source: if (vars.discoverConfig.provider == "mock") "MOCK DATA (not real companies)" else if (vars.discoverConfig.provider == "exa") "Exa company search" else "Clay company database",
     // Short description.
     description: cap(c.description, 400),
     // LinkedIn page.

@@ -143,7 +143,7 @@ var shape = {
 ---
 {
   // The draft, or null.
-  candidate: if (found.obj != null) found.obj ++ {version: today ++ ".draft"} else null,
+  candidate: if (found.obj != null) (found.obj - "version") ++ {version: today ++ ".draft"} else null,
   // A short message for the retry turn, or null.
   parseError: if (reason == null) null else "The reply was not one JSON object (" ++ reason ++ (if (shape.stop_reason == "max_tokens") ", the answer was cut off at max_tokens" else "") ++ "). Return only the JSON object.",
   // Safe facts for the log.

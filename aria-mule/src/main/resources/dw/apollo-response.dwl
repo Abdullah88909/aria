@@ -30,17 +30,21 @@ var techStack = (techItems filter ((t) -> t is Object)) map ((t) ->
 
 // Funding: latest round from funding_events array.
 var fundingEvents = if (org.funding_events is Array) org.funding_events else []
-var latestFunding  = if (not isEmpty(fundingEvents)) fundingEvents[0] else null
+fun eventDate(e) = (e.date default e.funded_date default "") as String
+var datedEvents = (fundingEvents filter ((e) -> e is Object and (eventDate(e) matches /^\d{4}-\d\d-\d\d.*/))) orderBy ((e) -> eventDate(e))
+var latestFunding = if (sizeOf(datedEvents) == sizeOf(fundingEvents)) datedEvents[-1] default null else null
 var funding = if (latestFunding != null) {
   round:      if (latestFunding."type" is String) latestFunding."type" as String else (if (latestFunding."round" is String) latestFunding."round" as String else null),
   amount_usd: if (latestFunding.amount is Number) latestFunding.amount else null,
-  date:       if (latestFunding.date   is String) latestFunding.date   as String else null,
+  date:       eventDate(latestFunding),
   investors:  if (latestFunding.investors is Array) ((latestFunding.investors filter ((i) -> i is Object)) map ((i) -> if (i.name is String) i.name as String else "")) filter ((s) -> not isEmpty(s)) else []
 } else null
 
 var domain = if (org.website_url is String) org.website_url as String else (if (vars.toolCall.query is String) vars.toolCall.query as String else null)
 ---
 {
+  facts: {name: org.name, industry: org.industry, size: org.estimated_num_employees, country: org.country, "type": if (not isEmpty(org.publicly_traded_symbol default "")) "public company" else if (org.acquired_by is Object or org.acquisition.acquirer is Object) "acquired company" else null},
+  verified_domain: org.primary_domain default org.website_url default null,
   contacts:   contacts,
   tech_stack: techStack,
   funding:    funding,

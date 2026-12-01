@@ -21,7 +21,8 @@ fun isSet(name) = not isEmpty(trim((p(name) default "") as String))
   // Clay key set?
   clayKeySet: isSet('clay.apiKey'),
   // AI gateway key set?
-  aiKeySet: isSet('ai.gateway.apiKey'),
+  aiKeySet: isSet('anthropic.apiKey'),
   // Tavily key set?
-  searchKeySet: isSet('search.apiKey')
+  searchKeySet: isSet('search.apiKey'),
+  apolloKeySet: isSet('apollo.apiKey')
 }

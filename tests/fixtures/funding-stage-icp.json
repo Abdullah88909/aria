@@ -1,0 +1,60 @@
+{
+  "name": "Series A–E startups",
+  "version": "demo-stage-v1",
+  "intent": {
+    "offer": "AI-led GTM research, contact discovery and outreach",
+    "buyer": "Startups whose latest known venture round is Series A through E, across industries.",
+    "stages": [
+      "Series A",
+      "Series B",
+      "Series C",
+      "Series D",
+      "Series E"
+    ],
+    "countries": [],
+    "industries": [],
+    "minEmployees": null,
+    "maxEmployees": null,
+    "other": [],
+    "signals": []
+  },
+  "criteria": [
+    {
+      "id": "funding_stage",
+      "type": "value_list",
+      "field": "funding_stage",
+      "weight": 100,
+      "label": "Latest verified funding round",
+      "groups": [
+        {
+          "points": 100,
+          "values": [
+            "series a",
+            "series b",
+            "series c",
+            "series d",
+            "series e"
+          ]
+        }
+      ]
+    }
+  ],
+  "tiers": [
+    {
+      "tier": "A",
+      "min": 80
+    },
+    {
+      "tier": "B",
+      "min": 60
+    },
+    {
+      "tier": "C",
+      "min": 40
+    },
+    {
+      "tier": "D",
+      "min": 0
+    }
+  ]
+}
