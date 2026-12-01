@@ -2523,6 +2523,16 @@ resp_no_text = run('company-ai-response.dwl', {'content': [{'type': 'tool_use', 
 check('AC-168: non-text content block → ai_driven=false', resp_no_text.get('ai_driven') == False)
 
 # The demo regression spans provider identity, qualification, ranking and the saved assessment.
+import xml.etree.ElementTree as ET
+# Outreach enters the account scorer directly, with no discovery request to initialize its settings.
+account_flow = ET.parse(REPO + '/aria-mule/src/main/mule/icp.xml').find('.//{*}flow[@name="aria-icp-score-account"]')
+funding_branch = next(node for node in account_flow.iterfind('.//{*}when') if 'intent.stages' in node.get('expression', ''))
+processors = list(funding_branch.iter())
+settings = funding_branch.find('.//{*}set-variable[@variableName="discoverConfig"]')
+qualify = funding_branch.find('{*}flow-ref[@name="aria-qualify-candidate"]')
+check('Standalone funding checks initialize provider settings before qualification',
+      settings is not None and qualify is not None and settings.get('resource') == 'dw/discover-config.dwl'
+      and processors.index(settings) < processors.index(qualify))
 stage_icp = json.load(open(REPO + '/tests/fixtures/funding-stage-icp.json'))
 check('Series A–E demo profile validates', run('icp-validate.dwl', {}, {'icpCandidate': stage_icp})['ok'])
 # Editing a saved profile starts from the same words the seller approved.
