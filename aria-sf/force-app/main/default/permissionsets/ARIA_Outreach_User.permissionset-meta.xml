@@ -15,6 +15,7 @@
         <viewAllRecords>false</viewAllRecords>
     </objectPermissions>
 
+    <fieldPermissions><editable>true</editable><field>ARIA_Outreach__c.Dispatch_Claim__c</field><readable>true</readable></fieldPermissions>
     <!-- Field-level security: Read+Edit on every custom field (required since API v56) -->
     <fieldPermissions>
         <editable>true</editable>

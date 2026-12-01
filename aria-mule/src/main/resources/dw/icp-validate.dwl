@@ -111,8 +111,24 @@ var coverage = if (x is Object) x.coverage else null
 var ruleFields = ["stages","countries","industries","minEmployees","maxEmployees","other"]
 var findings = if (coverage is Object and coverage.fields is Array) coverage.fields else []
 fun quoted(v) = isText(v,2000) and ((x.description default "") contains v)
+// A backer name alone cannot establish an inferred round. Accept explicit round names and ranges.
+fun roundQuote(r) = do {
+  var quote = lower(r.quote)
+  // Expand only alphabetic Series ranges explicitly named by the seller.
+  var ranges = quote scan /\bseries\s+([a-z])\s*(?:[-–—]|to|through)\s*(?:series\s+)?([a-z])\b/
+  var letters = (quote scan /\b([a-z])\b/) map $[1]
+  fun supported(value) = if (not (value is String)) false else do {
+    var stage = lower(trim(value))
+    var letter = (stage match /^series\s+([a-z])$/)[1]
+    ---
+    if (letter == null) ((" " ++ (quote replace /[^a-z0-9]+/ with " ") ++ " ") contains (" " ++ (stage replace /[^a-z0-9]+/ with " ") ++ " "))
+    else (quote contains "series") and ((letters contains letter) or !isEmpty(ranges filter ((r) -> r[1] <= letter and letter <= r[2])))
+  }
+  ---
+  isEmpty(r.values filter ((v) -> not supported(v)))
+}
 fun validFinding(r) = r is Object and (ruleFields contains r.field) and quoted(r.quote) and
-  r.values is Array and (not isEmpty(r.values)) and sizeOf(r.values) <= 30 and
+  r.values is Array and (not isEmpty(r.values)) and sizeOf(r.values) <= 30 and (r.field != "stages" or roundQuote(r)) and
   (if (["minEmployees","maxEmployees"] contains r.field) sizeOf(r.values) == 1 and isInt(r.values[0],0,100000000)
    else isEmpty(r.values filter ((v) -> not isText(v,200))))
 fun normalized(xs) = (((xs map ((v) -> lower(trim(v as String)))) distinctBy $) orderBy $)

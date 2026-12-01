@@ -82,17 +82,62 @@ public with sharing class ARIAEvidencePanelController {
         return records.isEmpty() ? null : records[0];
     }
 
+    // Only contacts attached to the selected CRM account can receive a prepared draft.
+    @AuraEnabled(cacheable=true)
+    public static List<Contact> outreachContacts(Id accountId) {
+        // The private suppression flag gates eligibility even when the rep cannot see that field.
+        Set<Id> eligible = new Map<Id,Contact>([SELECT Id FROM Contact WHERE AccountId=:accountId AND HasOptedOutOfEmail=false AND Email!=null]).keySet();
+        return [SELECT Id, Name, Title FROM Contact WHERE Id IN :eligible WITH USER_MODE ORDER BY Name LIMIT 100];
+    }
+
+    // Use the saved task's actual draft text and the authenticated Salesforce rep's mailbox.
+    @AuraEnabled
+    public static String prepareLoggedDraft(Id accountId, Id contactId, Id taskId) {
+        if ([SELECT count() FROM Contact WHERE AccountId=:accountId AND Id=:contactId AND HasOptedOutOfEmail=false AND Email!=null] != 1) throw new AuraHandledException('Choose an eligible contact at this account.');
+        Contact recipient = [SELECT Email,Account.Website FROM Contact WHERE AccountId = :accountId AND Id = :contactId WITH USER_MODE LIMIT 1];
+        Task saved = [SELECT Subject,Description FROM Task WHERE WhatId = :accountId AND Id = :taskId WITH USER_MODE LIMIT 1];
+        Id rep = UserInfo.getUserId();
+        List<Opportunity> ownedElsewhere = [SELECT Owner.Name FROM Opportunity WHERE AccountId = :accountId AND IsClosed = false AND OwnerId != :rep WITH USER_MODE LIMIT 1];
+        if (!ownedElsewhere.isEmpty()) throw new AuraHandledException('Coordinate this outreach with the opportunity owner, ' + ownedElsewhere[0].Owner.Name + '.');
+        String boundary = '\n\nAPPROVED EMAIL\nSubject: ';
+        String entry = saved.Description;
+        if (entry == null || !saved.Subject.startsWith('ARIA:') || !entry.contains(boundary) || entry.indexOf(boundary) != entry.lastIndexOf(boundary)) {
+            throw new AuraHandledException('Choose the ARIA task containing the reviewed email.');
+        }
+        String mail = entry.substringAfter(boundary);
+        String subject = mail.substringBefore('\n\n');
+        String body = mail.substringAfter('\n\n');
+        if (String.isBlank(body) || String.isBlank(subject) || subject.contains('\n') || subject.contains('\r') || String.isBlank(recipient.Account.Website)) throw new AuraHandledException('The task has no usable outreach draft.');
+        HttpRequest req = muleRequest('/api/v1/outreach/save','POST',60000);
+        req.setHeader('Content-Type','application/json');
+        req.setBody(JSON.serialize(new Map<String,Object>{'domain'=>recipient.Account.Website.toLowerCase().removeStart('https://').removeStart('http://').removeStart('www.').substringBefore('/'),
+            'subject'=>subject,'body'=>body,'recipient'=>recipient.Email,'sfUserId'=>UserInfo.getUserId(),
+            'correlationId'=>String.valueOf(saved.Id)+'-'+String.valueOf(contactId)+'-'+UserInfo.getUserId()}));
+        HttpResponse response = new Http().send(req);
+        if (response.getStatusCode() != 201) throw new AuraHandledException('Could not prepare this draft. Check the connected Gmail account and permitted test recipient.');
+        return response.getBody();
+    }
+
+    @AuraEnabled(cacheable=true)
+    public static List<Task> recentDraftTasks(Id accountId) {
+        List<Task> tasks = [SELECT Id,Subject,Description FROM Task WHERE WhatId = :accountId AND Subject LIKE 'ARIA:%' WITH USER_MODE ORDER BY CreatedDate DESC LIMIT 30];
+        List<Task> drafts = new List<Task>();
+        for (Task entry : tasks) if (entry.Description != null && entry.Description.contains('\n\nAPPROVED EMAIL\nSubject: ')) drafts.add(new Task(Id=entry.Id,Subject=entry.Subject));
+        return drafts;
+    }
+
     // Calls Mule POST /api/v1/outreach/approve for the given record (AC-051).
     // Passes the approving user's Id so Mule can write Approved_By__c.
     // Requires Named Credential ARIA_Mule configured in Setup → Named Credentials.
     @AuraEnabled
-    public static String approveOutreach(Id outreachId) {
+    public static String approveOutreach(Id outreachId, String reviewedHash, Decimal reviewedEpoch, String reviewedRecipient) {
         HttpRequest req = muleRequest('/api/v1/outreach/approve', 'POST', 30000);
         req.setHeader('Content-Type', 'application/json');
         // Serialize so values are properly escaped — never string-build JSON manually.
         req.setBody(JSON.serialize(new Map<String, Object>{
             'id'         => String.valueOf(outreachId),
-            'approvedBy' => UserInfo.getUserId()
+            'approvedBy' => UserInfo.getUserId(),
+            'hash' => reviewedHash, 'epoch' => reviewedEpoch, 'recipient' => reviewedRecipient
         }));
         HttpResponse res = new Http().send(req);
         if (res.getStatusCode() == 200) {
@@ -112,7 +157,7 @@ public with sharing class ARIAEvidencePanelController {
             'id' => String.valueOf(outreachId)
         }));
         HttpResponse res = new Http().send(req);
-        if (res.getStatusCode() == 200) {
+        if (res.getStatusCode() == 200 || res.getStatusCode() == 202) {
             return res.getBody();
         }
         throw new AuraHandledException('Dispatch failed (' + res.getStatusCode() + ').');

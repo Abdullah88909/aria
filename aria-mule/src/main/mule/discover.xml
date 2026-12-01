@@ -82,12 +82,12 @@
     </error-handler>
   </flow>
 
-  <!-- aria-tool-discover-companies: the agent's discover_companies tool. Same logic, max 5 companies, no AI why lines. -->
+  <!-- aria-tool-discover-companies: the agent's discover_companies tool. Same assessment as the web search, up to five companies. -->
   <flow name="aria-tool-discover-companies">
     <!-- Breadcrumb for error logs. -->
     <set-variable variableName="step" value="discover_tool" />
-    <!-- No why lines for the agent (it writes its own answer). -->
-    <set-variable variableName="discoverWithWhy" value="#[false]" />
+    <!-- The agent receives the same recommendation and reviewed signal evidence. -->
+    <set-variable variableName="discoverWithWhy" value="#[true]" />
     <!-- Up to 5 companies per tool call. -->
     <set-variable variableName="discoverMaxLimit" value="#[5]" />
     <!-- The request from the tool call {profileId, limit}. -->
@@ -281,11 +281,18 @@
   <flow name="aria-discover-fresh">
     <!-- Breadcrumb for error logs. -->
     <set-variable variableName="step" value="discover_budget" />
-    <choice>
-      <when expression="#[vars.discoverConfig.provider == 'clay' and not isEmpty(vars.icp.intent.stages default [])]">
-        <ee:transform><ee:variables><ee:set-variable variableName="discoverConfig" resource="dw/discover-stage-config.dwl" /></ee:variables></ee:transform>
-      </when>
-    </choice>
+    <!-- Plan only on a cache miss. Claude selects a provider; Mule compiles the approved filters. -->
+    <set-variable variableName="plannerReply" value="#[null]"/>
+    <choice><when expression="#[vars.discoverConfig.provider != 'mock' and vars.discoverConfig.aiKeySet and vars.icp.intent != null]">
+      <try>
+        <ee:transform><ee:message><ee:set-payload resource="dw/seller-plan-request.dwl"/></ee:message></ee:transform>
+        <flow-ref name="aria-seller-model" target="plannerReply"/>
+        <error-handler><on-error-continue type="ANY" logException="false"><logger level="WARN" message="Discovery planner unavailable; using approved criteria."/></on-error-continue></error-handler>
+      </try>
+    </when></choice>
+    <set-payload value="#[vars.plannerReply]"/>
+    <ee:transform><ee:variables><ee:set-variable variableName="sellerPlan" resource="dw/seller-plan-read.dwl"/></ee:variables></ee:transform>
+    <ee:transform><ee:variables><ee:set-variable variableName="discoverConfig" resource="dw/seller-selected-config.dwl"/></ee:variables></ee:transform>
     <!-- The budget counter ("" when none yet). -->
     <os:retrieve key="discover-usage" objectStore="ARIA_Clay_Budget" target="budgetText">
       <!-- Missing: empty text. -->
@@ -889,7 +896,7 @@
   <sub-flow name="aria-qualify-candidate">
       <set-variable variableName="stageRecord" value="#[null]" />
       <choice>
-        <when expression="#[vars.discoverConfig.provider == 'exa' and not isEmpty(trim(p('apollo.apiKey') default ''))]">
+        <when expression="#[(vars.discoverConfig.provider == 'exa' or !isEmpty(vars.icp.intent.stages default [])) and vars.discoverConfig.apolloKeySet]">
           <try>
             <ee:transform><ee:variables><ee:set-variable variableName="toolCall" resource="dw/discover-stage-lookup.dwl" /></ee:variables></ee:transform>
             <flow-ref name="aria-tool-apollo-research" target="stageRecord" />
@@ -899,7 +906,50 @@
       </choice>
       <ee:transform><ee:variables><ee:set-variable variableName="candidate" resource="dw/discover-stage-facts.dwl" /></ee:variables></ee:transform>
       <ee:transform><ee:variables><ee:set-variable variableName="qualification" resource="dw/discover-qualification.dwl" /></ee:variables></ee:transform>
+      <!-- Check additional requirements and interpret weighted evidence once per candidate. -->
+      <choice><when expression="#[vars.discoverConfig.provider != 'mock' and vars.discoverConfig.aiKeySet and vars.qualification.status != 'outside']">
+        <flow-ref name="aria-assess-buyer-evidence"/>
+        <ee:transform><ee:variables><ee:set-variable variableName="qualification" resource="dw/discover-qualification.dwl"/></ee:variables></ee:transform>
+      </when></choice>
       <ee:transform><ee:message><ee:set-payload resource="dw/discover-stage-profile.dwl" /></ee:message></ee:transform>
+  </sub-flow>
+  <!-- Fixed destinations. Research text and model replies never select an HTTP host. -->
+  <sub-flow name="aria-seller-model">
+    <http:request config-ref="ARIA_Anthropic" method="POST" path="/v1/messages" responseTimeout="18000">
+      <http:headers>#[{'x-api-key':p('anthropic.apiKey'),'anthropic-version':'2023-06-01'}]</http:headers>
+    </http:request>
+  </sub-flow>
+  <sub-flow name="aria-assess-buyer-evidence">
+    <set-variable variableName="evidencePages" value="#[[]]"/>
+    <set-variable variableName="requirementEvidence" value="#[[]]"/>
+    <set-variable variableName="sellerJudgments" value="#[[]]"/>
+    <set-variable variableName="followUp" value="#[null]"/>
+    <set-variable variableName="unresolved" value="#[vars.icp.intent.other default []]"/>
+    <!-- A second search focuses only on requirements the first one could not establish. -->
+    <foreach collection="#[if (isEmpty(vars.unresolved) or !vars.discoverConfig.searchKeySet) [1] else [1,2]]" counterVariableName="evidenceAttempt">
+      <choice><when expression="#[vars.evidenceAttempt == 1 or !isEmpty(vars.unresolved)]">
+        <try>
+          <choice><when expression="#[!isEmpty(vars.unresolved) and vars.discoverConfig.searchKeySet]">
+            <http:request config-ref="ARIA_Exa_API" method="POST" path="/search" responseTimeout="9000">
+              <http:body>#[output application/json --- {query:([vars.candidate.domain,vars.candidate.name,vars.unresolved joinBy ', ',if (vars.evidenceAttempt==1) vars.sellerPlan.verification else (vars.followUp default 'First-party evidence independently confirming this requirement for the company at the named domain')] filter ($ != null)) joinBy '. ',numResults:2,contents:{text:{maxCharacters:4000}}}]</http:body>
+              <http:headers>#[{'x-api-key':p('search.apiKey')}]</http:headers>
+            </http:request>
+            <ee:transform><ee:variables><ee:set-variable variableName="newEvidence" resource="dw/seller-evidence-pages.dwl"/></ee:variables></ee:transform>
+            <ee:transform><ee:variables><ee:set-variable variableName="evidencePages" resource="dw/seller-merge-pages.dwl"/></ee:variables></ee:transform>
+          </when></choice>
+          <ee:transform><ee:message><ee:set-payload resource="dw/seller-assess-request.dwl"/></ee:message></ee:transform>
+          <flow-ref name="aria-seller-model"/>
+          <ee:transform><ee:variables>
+            <ee:set-variable variableName="followUp" resource="dw/seller-follow-up.dwl"/>
+            <ee:set-variable variableName="newFindings" resource="dw/seller-evidence-read.dwl"/>
+            <ee:set-variable variableName="sellerJudgments" resource="dw/seller-judgments-read.dwl"/>
+          </ee:variables></ee:transform>
+          <ee:transform><ee:variables><ee:set-variable variableName="requirementEvidence" resource="dw/seller-merge-findings.dwl"/></ee:variables></ee:transform>
+          <set-variable variableName="unresolved" value="#[(vars.icp.intent.other default []) -- (vars.requirementEvidence map $.requirement)]"/>
+          <error-handler><on-error-continue type="ANY" logException="false"><logger level="WARN" message="Buyer evidence check incomplete; preserving previously verified facts."/></on-error-continue></error-handler>
+        </try>
+      </when></choice>
+    </foreach>
   </sub-flow>
   <sub-flow name="aria-search-buyer-description">
     <!-- Build a targeted query from the seller's actual requirements. -->

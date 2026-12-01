@@ -133,10 +133,10 @@ function Detail({ domain, requestedProfile, assessmentRun }: { domain: string; r
   useEffect(() => {
     if (!row || !meta) return;
     setBriefKey(saveBriefContext({ domain, profile: meta.profile, score: row.score, tier: row.tier,
-      points: fitPoints(row.breakdown),
+      points: fitPoints(row.breakdown), run:assessmentRun, decision:row.correction ? row.correction.action + " · " + row.correction.reason : row.action && (row.action + " · " + row.action_reason),
       values: row.breakdown.filter(c => c.max > 0).map(c => `${c.label}: ${formatValue(c.criterion, c.value)}`).join("; "),
       buyer: meta.buyer, timing: meta.timing, sample: meta.sample }));
-  }, [domain, row, meta]);
+  }, [domain, row, meta, assessmentRun]);
   const chatParams = new URLSearchParams({ account: domain, profile: meta?.profile || requestedProfile,
     q: `Give me a short account brief for ${domain}: explain the saved fit score, relevant buying signals, and who to contact first.` });
   if (briefKey) chatParams.set("assessment", briefKey);
@@ -155,6 +155,22 @@ function Detail({ domain, requestedProfile, assessmentRun }: { domain: string; r
     return () => window.removeEventListener("hashchange", openLinkedSection);
   }, [row]);
 
+  const [correctionReason, setCorrectionReason] = useState("");
+  const [correctionAction, setCorrectionAction] = useState<"Contact"|"Research"|"Watch"|"Skip">("Research");
+  const [correctionError, setCorrectionError] = useState("");
+  function correctDecision() {
+    if (!row || !assessmentRun || !correctionReason.trim()) return;
+    try {
+      const key = "aria:discovery:" + assessmentRun;
+      const run = JSON.parse(sessionStorage.getItem(key) || "null");
+      const item = run?.result?.results?.find((r:ScoreResult) => r.domain === domain);
+      if (!item || run.profile !== requestedProfile || run.sample !== isSampleMode()) throw Error();
+      item.correction = {action:correctionAction,reason:correctionReason.trim()};
+      sessionStorage.setItem(key,JSON.stringify(run));
+      setRow({...row,correction:item.correction});
+      setCorrectionReason(""); setCorrectionError("");
+    } catch { setCorrectionError("The correction could not be saved in this tab."); }
+  }
   const verdict = row ? verdictFor(row, sig) : null;
   // For weak-fit accounts, explain the largest gap using the actual scoring criteria.
   const fitGap = row?.breakdown.reduce<(typeof row.breakdown)[number] | undefined>((largest, criterion) =>
@@ -165,7 +181,7 @@ function Detail({ domain, requestedProfile, assessmentRun }: { domain: string; r
       : `${fitGap.label} earned ${fitGap.points} of ${fitGap.max} possible points.`
     : null;
   const hasDraft = Boolean(row && !row.error && (!row.qualification || row.qualification.status === "match"));
-  const next = verdict?.tone === "positive" && hasDraft ? { id: "outreach", label: "Draft outreach" }
+  const next = (row?.action ? (row.correction?.action || row.action) === "Contact" : verdict?.tone === "positive") && hasDraft ? { id: "outreach", label: "Draft outreach" }
     : verdict?.fit === "weak" || verdict?.fit === "unknown" ? { id: "fit-evidence", label: "Review customer fit" }
     : { id: "timing-evidence", label: "Review buying signals" };
   const displayName = meta?.sample ? row?.company?.replace(/ \(sample\)$/i, "") : row?.company;
@@ -186,7 +202,7 @@ function Detail({ domain, requestedProfile, assessmentRun }: { domain: string; r
             {row && <div className="brief-score"><span>Fit score</span><strong>{row.score ?? "—"}<small> / 100</small></strong>{row.tier && <span>Tier {row.tier}</span>}{meta?.icp_name && <small>{meta.icp_name}</small>}</div>}
           </div>
           {verdict && <div className="brief-decision">
-            <div><span className="brief-caption">Recommendation</span><h2>{row?.qualification && row.qualification.status !== "match" ? row.qualification.reason : sigAt && !sig ? "Checking buying signals…" : verdict.label}</h2>{fitReason && <p className="brief-reason">{fitReason}</p>}</div>
+            <div><span className="brief-caption">Recommendation</span><h2>{row?.qualification && row.qualification.status !== "match" ? row.qualification.reason : sigAt && !sig ? "Checking buying signals…" : row?.correction?.action || row?.action || verdict.label}</h2>{row?.action && <p>{row.correction?.reason || row.action_reason}</p>}{fitReason && <p className="brief-reason">{fitReason}</p>}</div>
             <div className="brief-actions">
               <a className="brief-button lime" href={`#${next.id}`} onClick={() => { const target = document.getElementById(next.id); if (target instanceof HTMLDetailsElement) target.open = true; }}>{next.label}<ArrowRight size={15} /></a>
               <Link href={askHref} className="brief-ask"><MessageSquare size={15} /> Ask ARIA</Link>
@@ -195,6 +211,13 @@ function Detail({ domain, requestedProfile, assessmentRun }: { domain: string; r
         </div>
       </header>
       <div className="brief-wrap brief-body brief-evidence">
+        {row?.action && assessmentRun && <details><summary>Correct this recommendation</summary>
+          <p>ARIA recommended {row.action}. {row.action_reason}</p>
+          <label>My action <select value={correctionAction} onChange={e=>setCorrectionAction(e.target.value as typeof correctionAction)}>{(["Contact","Research","Watch","Skip"] as const).map(a=><option key={a}>{a}</option>)}</select></label>
+          <label>Why <input value={correctionReason} maxLength={200} onChange={e=>setCorrectionReason(e.target.value)}/></label>
+          <button disabled={!correctionReason.trim()} onClick={correctDecision}>Save correction</button>{correctionError && <p role="alert">{correctionError}</p>}
+        </details>}
+        {row?.qualification?.evidence?.map(e=><p key={e.source_url+e.requirement}><strong>{e.requirement}</strong> · “{e.quote}” <a href={e.source_url} rel="noreferrer" target="_blank">Source</a></p>)}
         {row && fitPoints(row.breakdown) && <p><strong>Fit points</strong> · {fitPoints(row.breakdown)}</p>}
         {assessmentRun && meta?.timing && <p><strong>Why now</strong> · {meta.timing}</p>}
         {assessmentRun && <p><Link href={`/accounts/${encodeURIComponent(domain)}?profile=${encodeURIComponent(requestedProfile)}&previousRun=${encodeURIComponent(assessmentRun)}&refresh=1`}>Run a new assessment</Link></p>}
@@ -225,7 +248,8 @@ function Detail({ domain, requestedProfile, assessmentRun }: { domain: string; r
                   {criterion.max > 0 && <span className="fit-meter"><ScoreFill percent={row.missing_data.includes(criterion.criterion) ? 0 : pct} /></span>}
                   <small>{criterion.max > 0 ? `${criterion.points} / ${criterion.max}` : NOT_WEIGHTED_LABEL}</small><ChevronDown size={14} />
                 </summary>
-                <p>{meta?.sample ? "Sample value" : assessmentRun ? "Discovery value" : "Clay"} · {formatValue(criterion.criterion, criterion.value)}. {str(criterion.reason)}</p>
+                <p>{meta?.sample ? "Sample value" : criterion.source || (assessmentRun ? "Discovery value" : "Clay")} · {formatValue(criterion.criterion, criterion.value)}. {str(criterion.reason)}</p>
+                {criterion.quote && <blockquote>“{criterion.quote}”</blockquote>}
               </details>
             );
           })}
@@ -319,7 +343,7 @@ function SignalItem({ s }: { s: Signal }) {
         {s.as_of && <time dateTime={s.as_of}>{s.as_of}</time>}
       </div>
       {s.method === "ai_verified" && s.quote ? <blockquote>“{s.quote}” <small>Verified quote</small></blockquote> : <p>{s.evidence}</p>}
-      <p><strong>Why it matters</strong> · {relevanceText(s)}</p>
+      {(s.relevance || s.status !== "detected") && <p><strong>Why it matters</strong> · {relevanceText(s)}</p>}
       <div className="signal-sources">
         {s.source_url && <a className="brief-source" href={s.source_url} target="_blank" rel="noreferrer">{hostOf(s.source_url)} <ExternalLink size={12} /></a>}
         <details><summary>Scoring rule</summary><p>{s.rule}</p></details>

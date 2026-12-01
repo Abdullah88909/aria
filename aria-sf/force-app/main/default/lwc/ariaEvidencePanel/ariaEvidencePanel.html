@@ -2,6 +2,53 @@
     <lightning-card title="ARIA Decision" icon-name="standard:opportunity">
         <div class="slds-p-around_medium">
 
+            <template if:true={canPrepare}>
+                <lightning-combobox label="Saved outreach draft" options={taskOptions} value={selectedTask} onchange={selectTask}></lightning-combobox>
+                <lightning-combobox label="Account contact" options={contactOptions} value={selectedContact} onchange={selectContact}></lightning-combobox>
+                <lightning-button label="Prepare for review" disabled={prepareDisabled} onclick={prepareDraft}></lightning-button>
+                <p role="status">{prepareMessage}</p>
+            </template>
+                <!-- AC-051: Approve & Send section — shown when action is Contact and a draft exists. -->
+                <template if:true={showOutreachSection}>
+                    <div class="slds-box slds-m-top_medium">
+                        <h3 class="slds-text-heading_small slds-m-bottom_small">Email Draft</h3>
+                        <!-- Draft summary so the rep can review before approving or sending. -->
+                        <p>
+                            <strong>To:</strong> {outreach.Recipient__c}
+                        </p>
+                        <p>
+                            <strong>Subject:</strong> {outreach.Subject__c}
+                        </p>
+                        <p class="slds-text-body_small slds-text-color_weak slds-m-top_x-small">
+                            {outreach.Draft_Text__c}
+                        </p>
+                        <div class="slds-m-top_x-small">
+                            <span class="slds-badge">{outreach.Status__c}</span>
+                        </div>
+                        <div class="slds-m-top_small">
+                            <!-- Approve: visible only when status is Draft. -->
+                            <template if:true={canApprove}>
+                                <lightning-button
+                                    label="Approve"
+                                    variant="brand"
+                                    disabled={outreachBusy}
+                                    onclick={handleApprove}>
+                                </lightning-button>
+                            </template>
+                            <!-- Send: visible only when status is Approved; opens confirmation modal. -->
+                            <template if:true={canDispatch}>
+                                <lightning-button
+                                    label="Send"
+                                    variant="brand"
+                                    class="slds-m-left_small"
+                                    disabled={outreachBusy}
+                                    onclick={handleSendClick}>
+                                </lightning-button>
+                            </template>
+                        </div>
+                    </div>
+                </template>
+
             <!-- AC-038: empty state -->
             <template if:false={hasRecommendation}>
                 <p class="slds-text-color_weak">No ARIA analysis yet for this account.</p>
@@ -176,47 +223,6 @@
                                 disabled={submitting}
                                 onclick={handleCancelCorrection}>
                             </lightning-button>
-                        </div>
-                    </div>
-                </template>
-
-                <!-- AC-051: Approve & Send section — shown when action is Contact and a draft exists. -->
-                <template if:true={showOutreachSection}>
-                    <div class="slds-box slds-m-top_medium">
-                        <h3 class="slds-text-heading_small slds-m-bottom_small">Email Draft</h3>
-                        <!-- Draft summary so the rep can review before approving or sending. -->
-                        <p>
-                            <strong>To:</strong> {outreach.Recipient__c}
-                        </p>
-                        <p>
-                            <strong>Subject:</strong> {outreach.Subject__c}
-                        </p>
-                        <p class="slds-text-body_small slds-text-color_weak slds-m-top_x-small">
-                            {outreachBodyTruncated}
-                        </p>
-                        <div class="slds-m-top_x-small">
-                            <span class="slds-badge">{outreach.Status__c}</span>
-                        </div>
-                        <div class="slds-m-top_small">
-                            <!-- Approve: visible only when status is Draft. -->
-                            <template if:true={canApprove}>
-                                <lightning-button
-                                    label="Approve"
-                                    variant="brand"
-                                    disabled={outreachBusy}
-                                    onclick={handleApprove}>
-                                </lightning-button>
-                            </template>
-                            <!-- Send: visible only when status is Approved; opens confirmation modal. -->
-                            <template if:true={canDispatch}>
-                                <lightning-button
-                                    label="Send"
-                                    variant="brand"
-                                    class="slds-m-left_small"
-                                    disabled={outreachBusy}
-                                    onclick={handleSendClick}>
-                                </lightning-button>
-                            </template>
                         </div>
                     </div>
                 </template>

@@ -4,6 +4,9 @@ import { ShowToastEvent } from 'lightning/platformShowToastEvent';
 import USER_ID from '@salesforce/user/Id';
 import getLatestRecommendation from '@salesforce/apex/ARIAEvidencePanelController.getLatestRecommendation';
 import submitCorrection from '@salesforce/apex/ARIAEvidencePanelController.submitCorrection';
+import outreachContacts from '@salesforce/apex/ARIAEvidencePanelController.outreachContacts';
+import recentDraftTasks from '@salesforce/apex/ARIAEvidencePanelController.recentDraftTasks';
+import prepareLoggedDraft from '@salesforce/apex/ARIAEvidencePanelController.prepareLoggedDraft';
 import getLatestOutreach from '@salesforce/apex/ARIAEvidencePanelController.getLatestOutreach';
 import approveOutreach from '@salesforce/apex/ARIAEvidencePanelController.approveOutreach';
 import dispatchOutreach from '@salesforce/apex/ARIAEvidencePanelController.dispatchOutreach';
@@ -185,11 +188,27 @@ export default class AriaEvidencePanel extends LightningElement {
     }
 
     // AC-051: show section only when action is Contact and a draft exists.
-    get showOutreachSection() {
-        return this.recommendation
-            && this.recommendation.Action__c === 'Contact'
-            && this.outreach !== null;
+    @wire(outreachContacts,{accountId:'$recordId'}) crmContacts;
+    @wire(recentDraftTasks,{accountId:'$recordId'}) draftTasks;
+    selectedContact;
+    selectedTask;
+    prepareMessage;
+    get contactOptions() { return (this.crmContacts?.data || []).map(c=>({label:[c.Name,c.Title].filter(Boolean).join(' · '),value:c.Id})); }
+    get taskOptions() { return (this.draftTasks?.data || []).map(t=>({label:t.Subject,value:t.Id})); }
+    get canPrepare() { return this.taskOptions.length > 0; }
+    get prepareDisabled() { return this.outreachBusy || !this.selectedContact || !this.selectedTask; }
+    selectContact(e) { this.selectedContact=e.detail.value; }
+    selectTask(e) { this.selectedTask=e.detail.value; }
+    async prepareDraft() {
+        this.outreachBusy=true;
+        try {
+            await prepareLoggedDraft({accountId:this.recordId,contactId:this.selectedContact,taskId:this.selectedTask});
+            await refreshApex(this._outreachResult);
+            this.prepareMessage='Review the recipient and full message before approving.';
+        } catch (e) {this.prepareMessage=e.body?.message || 'The draft could not be prepared.';}
+        finally {this.outreachBusy=false;}
     }
+    get showOutreachSection() { return !!this.outreach; }
 
     // AC-051: Approve button active only when draft is in Draft state.
     get canApprove() {
@@ -379,7 +398,7 @@ export default class AriaEvidencePanel extends LightningElement {
     handleApprove() {
         this.outreachBusy = true;
         var self = this;
-        approveOutreach({ outreachId: this.outreach.Id })
+        approveOutreach({ outreachId: this.outreach.Id, reviewedHash:this.outreach.Draft_Hash__c, reviewedEpoch:this.outreach.Epoch__c, reviewedRecipient:this.outreach.Recipient__c })
             .then(function() {
                 return refreshApex(self._outreachResult);
             })
@@ -409,15 +428,18 @@ export default class AriaEvidencePanel extends LightningElement {
         this.outreachBusy = true;
         var self = this;
         dispatchOutreach({ outreachId: this.outreach.Id })
-            .then(function() {
+            .then(async function(reply) {
+                const outcome = JSON.parse(reply);
                 self.confirmModalOpen = false;
-                return refreshApex(self._outreachResult);
+                if (outcome.status === 'delivered') {
+                    self._toast('success', 'Gmail accepted the email.');
+                } else {
+                    self._toast('warning', 'Delivery confirmation is pending. ARIA will check the sender’s Sent folder.');
+                }
+                await refreshApex(self._outreachResult);
             })
-            .then(function() {
-                self._toast('success', 'Email sent.');
-            })
-            .catch(function() {
-                self._toast('error', 'Could not send email. Please try again.');
+            .catch(function(error) {
+                self._toast('error', error?.body?.message || 'Check the outreach record before trying again.');
             })
             .finally(function() {
                 self.outreachBusy = false;

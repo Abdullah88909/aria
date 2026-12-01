@@ -40,6 +40,8 @@ export interface BriefContext {
   values?: string;
   buyer?: string;
   timing?: string;
+  decision?: string;
+  run?: string;
   sample: boolean;
 }
 
@@ -56,7 +58,13 @@ export function loadBriefContext(key: string | null, domain: string, profile: st
   if (!key) return null;
   try {
     const saved = JSON.parse(sessionStorage.getItem("aria:brief:" + key) || "null");
-    return saved?.domain === domain && saved.profile === profile && saved.sample === sample ? saved : null;
+    if (saved?.domain !== domain || saved.profile !== profile || saved.sample !== sample) return null;
+    if (saved.run) {
+      const run = JSON.parse(sessionStorage.getItem("aria:discovery:" + saved.run) || "null");
+      const item = run?.profile === profile && run.sample === sample && run.result?.results?.find((r:DiscoverItem) => r.domain === domain);
+      if (item?.correction) saved.decision = item.correction.action + " · " + item.correction.reason;
+    }
+    return saved;
   } catch { return null; }
 }
 
@@ -66,6 +74,7 @@ export function briefReference(domain: string, profile: string, saved: BriefCont
   const lines = [`Account: ${domain}.`];
   if (profile) lines.push(`Selected ICP profile ID: ${profile}.`);
   if (saved?.score != null) lines.push(`Saved fit score: ${saved.score}/100${saved.tier ? ", tier " + saved.tier : ""}.`);
+  if (saved?.decision) lines.push("Saved action: " + saved.decision.slice(0,200));
   if (saved?.points) lines.push(`Recorded fit points: ${saved.points.slice(0, 275)}.`);
   if (saved?.values) lines.push(`Values used in that assessment: ${saved.values.slice(0, 220)}.`);
   if (saved?.buyer) lines.push(`Buyer description: ${saved.buyer.slice(0, 220)}.`);

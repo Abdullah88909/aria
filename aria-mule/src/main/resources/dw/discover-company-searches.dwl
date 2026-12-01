@@ -15,7 +15,7 @@ var requirements = (intent.industries default []) ++ places ++ (intent.other def
 ]
 ---
 groups map ((group, i) -> {
-  query: if (isEmpty(group)) vars.companySearchText else
-    ((["Private companies whose latest venture round is " ++ (group joinBy " or ")] ++ (requirements filter ($ != null))) joinBy ". "),
+  query: if (isEmpty(group)) ([vars.companySearchText,vars.sellerPlan.focus] filter ($ != null)) joinBy ". " else
+    ((["Private companies whose latest venture round is " ++ (group joinBy " or ")] ++ ([vars.sellerPlan.focus] filter ($ != null)) ++ (requirements filter ($ != null))) joinBy ". "),
   limit: floor(budget / sizeOf(groups)) + (if (i < mod(budget, sizeOf(groups))) 1 else 0)
 })
