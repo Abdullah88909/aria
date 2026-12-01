@@ -127,6 +127,14 @@ vars.account.profile]]></ee:set-payload>
         </ee:transform>
         <choice>
           <when expression="#[not isEmpty(vars.icp.intent.stages default [])]">
+            <!-- Direct account checks enter qualification without running company discovery. -->
+            <ee:transform>
+              <ee:variables>
+                <!-- Load the same provider availability flags used by the search flow. -->
+                <ee:set-variable variableName="discoverConfig" resource="dw/discover-config.dwl" />
+              </ee:variables>
+            </ee:transform>
+            <!-- Verify the matched company against the saved funding requirement. -->
             <set-variable variableName="candidate" value="#[vars.account.profile]" />
             <flow-ref name="aria-qualify-candidate" />
           </when>

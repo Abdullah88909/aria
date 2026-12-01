@@ -904,8 +904,8 @@
       <choice>
         <when expression="#[(vars.discoverConfig.provider == 'exa' or !isEmpty(vars.icp.intent.stages default [])) and vars.discoverConfig.apolloKeySet]">
           <try>
-            <ee:transform><ee:variables><ee:set-variable variableName="toolCall" resource="dw/discover-stage-lookup.dwl" /></ee:variables></ee:transform>
-            <flow-ref name="aria-tool-apollo-research" target="stageRecord" />
+            <!-- Keep the outer tool call intact while Apollo checks this company. -->
+            <flow-ref name="aria-lookup-candidate-organization" target="stageRecord" />
             <error-handler><on-error-continue type="ANY"><ee:transform><ee:variables><ee:set-variable variableName="stageRecord" resource="dw/discover-stage-unavailable.dwl" /></ee:variables></ee:transform><logger level="WARN" message="Apollo company lookup unavailable for this candidate." /></on-error-continue></error-handler>
           </try>
         </when>
@@ -918,6 +918,12 @@
         <ee:transform><ee:variables><ee:set-variable variableName="qualification" resource="dw/discover-qualification.dwl"/></ee:variables></ee:transform>
       </when></choice>
       <ee:transform><ee:message><ee:set-payload resource="dw/discover-stage-profile.dwl" /></ee:message></ee:transform>
+  </sub-flow>
+  <sub-flow name="aria-lookup-candidate-organization">
+    <!-- Build an organization lookup from the candidate domain. -->
+    <ee:transform><ee:variables><ee:set-variable variableName="toolCall" resource="dw/discover-stage-lookup.dwl" /></ee:variables></ee:transform>
+    <!-- Return only the lookup result to the calling flow. -->
+    <flow-ref name="aria-tool-apollo-research" />
   </sub-flow>
   <!-- Fixed destinations. Research text and model replies never select an HTTP host. -->
   <sub-flow name="aria-seller-model">
