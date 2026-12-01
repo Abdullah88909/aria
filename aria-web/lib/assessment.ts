@@ -11,9 +11,14 @@ export function timingSummary(row: DiscoverItem): string {
   if (row.signals_status === "skipped_limit") return "Timing research was outside this search’s allowance.";
   if (row.signals_status === "error" || row.signals_status === "not_configured") return "Timing research unavailable.";
   const observations = row.observations || [];
-  const best = observations.find(s => s.priority) || observations.find(s => s.status === "detected" && s.relevance);
-  if (best) return best.relevance || best.evidence;
-  if (observations.some(s => s.status === "detected")) return "Activity found. Its relevance to your offer is unconfirmed.";
+  const detected = observations.filter(s => s.status === "detected");
+  const interpreted = detected.find(s => s.priority && s.relevance?.trim()) || detected.find(s => s.relevance?.trim());
+  if (interpreted?.relevance) return interpreted.relevance.trim();
+  // When interpretation is unavailable, show a recorded fact without implying buying intent.
+  const usable = detected.filter(s => s.quote?.trim() || s.evidence?.trim());
+  const observed = usable.find(s => s.priority) || usable.find(s => s.source_url && s.as_of) || usable[0];
+  if (observed) return observed.quote?.trim() || observed.evidence.trim();
+  if (detected.length) return "The signal record has no supporting detail.";
   if (observations.length && observations.every(s => s.status === "not_available")) return "Timing evidence unavailable.";
   return row.signals_status === "ran" ? "No relevant buying signal found in this search." : "";
 }

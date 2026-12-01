@@ -133,7 +133,7 @@ function Detail({ domain, requestedProfile, assessmentRun }: { domain: string; r
   useEffect(() => {
     if (!row || !meta) return;
     setBriefKey(saveBriefContext({ domain, profile: meta.profile, score: row.score, tier: row.tier,
-      points: fitPoints(row.breakdown), run:assessmentRun, decision:row.correction ? row.correction.action + " · " + row.correction.reason : row.action && (row.action + " · " + row.action_reason),
+      points: fitPoints(row.breakdown), run:assessmentRun, decision:row.correction ? row.correction.action + " · " + row.correction.reason : [row.action, row.action_reason].filter(Boolean).join(" · "),
       values: row.breakdown.filter(c => c.max > 0).map(c => `${c.label}: ${formatValue(c.criterion, c.value)}`).join("; "),
       buyer: meta.buyer, timing: meta.timing, sample: meta.sample }));
   }, [domain, row, meta, assessmentRun]);
@@ -219,7 +219,7 @@ function Detail({ domain, requestedProfile, assessmentRun }: { domain: string; r
         </details>}
         {row?.qualification?.evidence?.map(e=><p key={e.source_url+e.requirement}><strong>{e.requirement}</strong> · “{e.quote}” <a href={e.source_url} rel="noreferrer" target="_blank">Source</a></p>)}
         {row && fitPoints(row.breakdown) && <p><strong>Fit points</strong> · {fitPoints(row.breakdown)}</p>}
-        {assessmentRun && meta?.timing && <p><strong>Why now</strong> · {meta.timing}</p>}
+        {assessmentRun && meta?.timing && <p><strong>Timing evidence</strong> · {meta.timing}</p>}
         {assessmentRun && <p><Link href={`/accounts/${encodeURIComponent(domain)}?profile=${encodeURIComponent(requestedProfile)}&previousRun=${encodeURIComponent(assessmentRun)}&refresh=1`}>Run a new assessment</Link></p>}
         {previous && row && <p>Previous discovery score {previous.score ?? "unavailable"} (tier {previous.tier ?? "unknown"}). Updated research score {row.score ?? "unavailable"} (tier {row.tier ?? "unknown"}).
           {row.breakdown.filter(c => previous.breakdown.find(old => old.criterion === c.criterion)?.points !== c.points).map(c => <span key={c.criterion}> {c.label} now earns {c.points}/{c.max}.</span>)}</p>}

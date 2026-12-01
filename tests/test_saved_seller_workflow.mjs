@@ -25,7 +25,8 @@ async function event(m){
   if(url.pathname==="/api/companies/discover")searches++; if(url.pathname==="/api/signals")signals++;
   if(url.pathname==="/api/ask") questions.push(JSON.parse(request.postData).question);
   const data=url.pathname==="/api/icp/profiles" ? {profiles:[{name:"fixture",icp_name:"Fixture",buyer_summary:"Operations teams"}]} :
-    url.pathname==="/api/companies/discover" ? {available:true,profile:"fixture",icp_name:"Fixture",results:[{...score(),top_signals:[],why_fits:null,signals_status:"ran",observations:[{signal:"hiring_surge",status:"detected",strength:1,evidence:"Posted a plant operations role.",as_of:"2026-11-01",source_url:"https://buyer.example/job",priority:"Hiring in operations",relevance:"A new operations lead may own the plant rollout."}]}],meta:{provider:"clay",research:[{domain:"unverified.example",reason:"HQ missing"}]}} :
+    url.pathname==="/api/companies/discover" ? {available:true,profile:"fixture",icp_name:"Fixture",results:[{...score(),top_signals:[],why_fits:null,signals_status:"ran",observations:[{signal:"hiring_surge",status:"detected",strength:1,evidence:"Posted a plant operations role.",as_of:"2026-11-01",source_url:"https://buyer.example/job",priority:"Hiring in operations",relevance:"A new operations lead may own the plant rollout."}]}, {...score(),domain:"second.example",company:"Second buyer",top_signals:[],signals_status:"ran",
+      observations:[{signal:"news_mentions",status:"detected",evidence:"A second processing site opened.",source_url:"https://second.example/news"}]}],meta:{provider:"clay",counts:{returned_by_provider:3,reviewed:3,research:1,outside:0},search_plan:{provider:"clay",origin:"fallback",reason:"The AI planner timed out."},research:[{domain:"unverified.example",reason:"HQ missing"}]}} :
     url.pathname==="/api/ask"?{answer:"Mock reply",tools_used:[],sources:[]} : url.pathname==="/api/signals" ? {results:[{domain,company:"Example Buyer",signals:[],summary:{total_strength:0,detected_count:0,top_signals:[]},match_warning:warning("signals")}]} : url.pathname==="/api/icp/score" ? {results:[score()],icp_name:"Fixture",icp_profile:"fixture"} : {};
   return send("Fetch.fulfillRequest",{requestId,responseCode:200,responseHeaders:[{name:"Content-Type",value:"application/json"}],body:Buffer.from(JSON.stringify(data)).toString("base64")});
 }
@@ -48,6 +49,7 @@ try{
   await send("Runtime.evaluate",{expression:"document.querySelector('button.search-submit').click()"});
   await poll("document.body.innerText.includes('Company size 85/100') && document.body.innerText.includes('Candidate source: clay') && document.body.innerText.includes('Companies needing verification (1)')");
   console.log("PASS shortlist displays actual points, candidate source and verification group");
+  await poll("document.body.innerText.includes('A second processing site opened.') && document.body.innerText.includes('2 of 10 requested spots filled') && document.body.innerText.includes('Search using saved filters') && document.body.innerText.includes('The AI planner timed out.')");
   const row = await poll("document.querySelector('a[href*=\"/accounts/buyer.example\"]')?.href");
   await send("Page.navigate",{url:row});
   await poll("document.querySelector('article.briefing')?.textContent.includes('A new operations lead may own the plant rollout.')");

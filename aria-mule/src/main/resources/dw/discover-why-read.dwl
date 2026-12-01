@@ -115,11 +115,13 @@ var text = (vars.reply.text default "") as String
 // The JSON object found in it, or null.
 var found = extractObject(text)
 // The items list, if the object has one.
-var items = (if ((found.obj is Object) and (found.obj.items is Array)) found.obj.items else []) filter ((i) -> (i is Object) and (i.domain is String) and (i.why is String))
+var items = (if ((found.obj is Object) and (found.obj.items is Array)) found.obj.items else []) filter ((i) -> (i is Object) and (i.domain is String))
 // Items for our domains only, first line per domain.
 var good = (items filter ((i) -> ours contains lower(trim(i.domain as String)))) distinctBy ((i) -> lower(trim(i.domain as String)))
 // Domain -> line (trimmed, max 200 characters).
-var lines = {(good map ((i) -> {(lower(trim(i.domain as String))): do { var w = trim(i.why as String) --- if (sizeOf(w) > 200) w[0 to 199] else w }}))}
+// A missing fit summary does not invalidate a separate signal or action explanation.
+var withSummary = good filter ((i) -> i.why is String and !isEmpty(trim(i.why)))
+var lines = {(withSummary map ((i) -> {(lower(trim(i.domain as String))): do { var w = trim(i.why as String) --- if (sizeOf(w) > 200) w[0 to 199] else w }}))}
 ---
 {
   // The lines.

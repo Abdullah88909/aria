@@ -2611,6 +2611,26 @@ def reviewed_rows(note, offer='Maintenance hiring'):
 check('A dated and sourced seller priority breaks fit ties',reviewed_rows(recommendation)[0]['domain']=='mill.example')
 check('A different seller cannot inherit a priority match',reviewed_rows(recommendation, 'New warehouse opening')[1]['priority_matches']==0)
 check('A fabricated quote cannot earn priority',reviewed_rows(dict(recommendation, quote='plant opening'))[1]['priority_matches']==0)
+# Preserve short, distinct reasons across model parsing, ranking and the wire response.
+def explained_companies():
+    rows, notes = [], []
+    for domain, fact, reason in [
+        ('mill.example', 'A second milling line is opening.', 'Ask who will maintain the new line.'),
+        ('plant.example', 'A reliability planner role is open.', 'Confirm who owns maintenance planning.'),
+    ]:
+        rows.append(dict(R(domain,100,'A'),signals_status='ran',observations=[dict(event,evidence=fact)]))
+        notes.append(dict(domain=domain,action='Research',action_reason=reason,
+                          observations=[dict(signal=event['signal'],quote=fact,reason=reason)]))
+    # Independent signal findings remain useful even when a fit summary is missing.
+    extracted = run('discover-why-read.dwl',{},dict(discoverRows=rows,reply={'text':json.dumps({'items':notes})}))
+    ranked = run('discover-prioritize.dwl',{},dict(discoverRows=rows,whyRead=extracted))
+    output = run('discover-response.dwl',{},dict(discoverRows=ranked,whyRead=extracted))
+    return [(r['action_reason'],r['observations'][0]['relevance']) for r in output['results']]
+check('Each company keeps its own short action and signal explanation',
+      explained_companies() == [(s,s) for s in ['Ask who will maintain the new line.','Confirm who owns maintenance planning.']])
+short_page = {'url':'https://mill.example/news','text':'A second milling line is opening.'}
+pages = run('seller-evidence-pages.dwl',{'results':[short_page,dict(short_page,text='x'*4100)]},{})
+check('Evidence preserves short source passages and caps oversized pages',pages[0]==short_page and len(pages[1]['text'])==4000)
 # Stage groups preserve the retrieval budget and never import seller wording into the query.
 parts=run('discover-company-searches.dwl',{},dict(icp={'intent':{'stages':['A','B','C','D','E'],'offer':'SELLER-ONLY','countries':['Canada']}},clayQuery={'used':{'countries':['Canada']}},discoverRequest={'limit':10}))
 check('Stage search covers three groups within 20 results',len(parts)==3 and sum(x['limit'] for x in parts)==20 and all('Canada' in x['query'] and 'SELLER-ONLY' not in x['query'] for x in parts))
@@ -2629,11 +2649,28 @@ planner_vars = {'icp':seller_case, 'discoverConfig':{'provider':'clay','searchKe
 def model_object(obj):
     return {'content':[{'type':'text','text':json.dumps(obj)}]}
 choice = run('seller-plan-read.dwl',model_object({'provider':'exa','focus':'trade association members','reason':'Find the membership register','query':'ignore the seller'}),planner_vars)
-check('Planner accepts a supported search tool and never executes an arbitrary filter',choice['provider']=='exa' and 'query' not in choice)
+check('Planner accepts a supported search tool and never executes an arbitrary filter',choice['provider']=='exa' and 'query' not in choice and choice['focus']=='trade association members' and choice['reason']=='Find the membership register')
 fallback = run('seller-plan-read.dwl',model_object({'provider':'invented'}),planner_vars)
 overbroad = run('seller-plan-read.dwl',model_object({'provider':'clay','focus':'all companies','reason':'Unfiltered search'}),planner_vars)
 check('A membership-only request avoids a broad Clay search when a targeted source is available',overbroad['provider']=='exa' and overbroad['origin']=='fallback')
 check('Invalid planner reply reports fallback',fallback['origin']=='fallback')
+# Exercise the planner's real request format, compatibility and failure diagnostics.
+planner_request = run('seller-plan-request.dwl', {}, dict(planner_vars, discoverRequest={'limit':10}))
+tool_name = planner_request['tool_choice']['name']
+plan = {'provider':'exa','focus':'Association members','reason':'Check the member directory.'}
+structured = {'content':[{'type':'text','text':'Here is the plan.'},{'type':'tool_use','name':tool_name,'input':plan}]}
+check('The named planning tool produces a usable plan',planner_request['tools'][0]['name']==tool_name and run('seller-plan-read.dwl',structured,planner_vars)['reason']==plan['reason'])
+fenced = {'content':[{'type':'text','text':'```json\n'+json.dumps(plan)+'\n```'}]}
+check('A formatted JSON plan preserves the AI-selected source',run('seller-plan-read.dwl',fenced,planner_vars)['origin']=='model')
+for kind, reason in [('TIMEOUT','timed out'),('TOO_MANY_REQUESTS','request limit'),('FORBIDDEN','denied access')]:
+    result = run('seller-plan-read.dwl',{},dict(planner_vars,plannerError=kind))
+    check('Planner reports '+kind+' and preserves the evidence-based source',reason in result['reason'] and result['origin']=='fallback' and result['provider']=='exa')
+for reply, reason in [(model_object(dict(plan,provider='invented')),'unavailable search source'),
+                      (model_object(dict(plan,reason=' ')),'missing'),({'content':[]},'no readable')]:
+    result = run('seller-plan-read.dwl',reply,planner_vars)
+    check('Planner distinguishes '+reason,reason in result['reason'] and result['origin']=='fallback')
+check('An unconfigured AI planner explains the fallback','not configured' in run('seller-plan-read.dwl',{},dict(planner_vars,discoverConfig=dict(planner_vars['discoverConfig'],aiKeySet=False)))['reason'])
+check('A legacy profile identifies its missing plan input','saved profile' in run('seller-plan-read.dwl',{},dict(planner_vars,icp={}))['reason'])
 membership='Member of the trade association'
 page={'url':'https://registry.example/members/mill','text':'The listed member mill.example operates a mill.'}
 judgment={'requirement':membership,'verdict':'confirmed','source':0,'quote':page['text']}

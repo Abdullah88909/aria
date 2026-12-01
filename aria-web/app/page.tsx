@@ -34,6 +34,7 @@ export default function FindCompaniesPage() {
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [assessmentRun, setAssessmentRun] = useState("");
   const [searchedProfile, setSearchedProfile] = useState("");
+  const [shortlistLimit, setShortlistLimit] = useState<number | null>(null);
   const [result, setResult] = useState<DiscoverResponse | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
 
@@ -65,6 +66,7 @@ export default function FindCompaniesPage() {
       setResult(stored.result);
       if (stored.options) {
         setLimit(stored.options.limit);
+        setShortlistLimit(stored.options.limit);
         setRegions(stored.options.regions);
         setTiers(stored.options.tiers);
         setMinEmployees(stored.options.minEmployees);
@@ -77,6 +79,7 @@ export default function FindCompaniesPage() {
 
   async function find() {
     setSearchedProfile(profile);
+    setShortlistLimit(limit);
     setError(null);
     setResult(null);
     setStartedAt(Date.now());
@@ -130,11 +133,11 @@ export default function FindCompaniesPage() {
               {selected?.needs_buyer_review && <p>This profile needs a one-time check against your original description. <Link className="underline" href={'/setup?review=' + encodeURIComponent(profile)}>Review the original buyer description</Link> to qualify companies against it.</p>}
               {selected?.buyer_summary && <p>{selected.buyer_summary} <Link className="underline" href={'/setup?review=' + encodeURIComponent(profile)}>Edit buyer criteria</Link></p>}
               <fieldset className="search-field">
-                <legend>Number of results</legend>
+                <legend>Shortlist size</legend>
                 <div className="limit-switch">
                   {LIMITS.map(n => (
                     <button key={n} type="button" aria-pressed={limit === n} onClick={() => setLimit(n)} className="limit-choice">
-                      Top {n}
+                      Up to {n}
                     </button>
                   ))}
                 </div>
@@ -189,8 +192,16 @@ export default function FindCompaniesPage() {
 
       {result && !result.available ? <ComingSoon message={result.message} status={result.upstream_status ?? null} /> : null}
 
+      {result?.available && result.meta?.search_plan && <p className="text-sm">
+        <strong>{result.meta.search_plan.origin === "model" ? "AI search plan" : "Search using saved filters"}</strong>
+        {" · "}{result.meta.search_plan.reason}
+      </p>}
       {result?.available && result.meta?.counts && <p role="status">
+        {shortlistLimit !== null && result.results.length < shortlistLimit && <strong className="block">
+          {result.results.length} of {shortlistLimit} requested spots filled from this search.
+        </strong>}
         {result.meta.counts.returned_by_provider ?? 0} candidates retrieved · {result.meta.counts.reviewed ?? 0} evaluated · {result.results.length} shortlisted · {result.meta.counts.outside ?? 0} outside the target · {result.meta.counts.research ?? 0} need research{(result.meta.counts.dropped_by_model ?? 0) > 0 && ` · ${result.meta.counts.dropped_by_model} screened out before verification`}
+        {(result.meta.counts.filtered_by_tier ?? 0) > 0 && ` · ${result.meta.counts.filtered_by_tier} hidden by your tier filter`}
       </p>}
       {!!result?.meta?.rejected?.length && <details><summary>Skip · outside your requirements ({result.meta.rejected.length})</summary><ul>{result.meta.rejected.map(x => <li key={x.domain}>{x.domain} — {x.reason}</li>)}</ul></details>}
       {!!result?.meta?.research?.length && <details open={result.results.length === 0}><summary>Companies needing verification ({result.meta.research.length})</summary><ul>{result.meta.research.map(x => <li key={x.domain}>{x.domain} — {x.reason}</li>)}</ul></details>}
@@ -209,8 +220,7 @@ export default function FindCompaniesPage() {
                 </Link>
               ) : null}
             </div>
-            {result.meta?.search_plan && <p className="text-sm">Search plan · {result.meta.search_plan.reason}</p>}
-            <p className="text-sm">Ranked by profile fit, then evidence for your preferred buying signals, activity strength, and domain A–Z.</p>
+            <p className="text-sm">The score measures fit with your buyer profile. When scores tie, companies with evidence for your preferred signals rank first, followed by stronger activity. Remaining ties go alphabetically by domain.</p>
             <Card className="overflow-hidden">
               <ul className="divide-y divide-zinc-800/70">
                 {result.results.map((c, i) => (
@@ -229,9 +239,9 @@ export default function FindCompaniesPage() {
                         </span>
                         <span className="block truncate font-mono text-[11px] text-zinc-500">{c.domain}</span>
                         {c.qualification?.stage && <span className="block text-xs">{c.qualification.stage} · {c.qualification.source} · {c.qualification.date?.slice(0,10)}</span>}
-                        {(c.correction || c.action) && <span className="block text-sm"><strong>{c.correction?.action || c.action}</strong> · {c.correction?.reason || c.action_reason}</span>}
+                        {(c.correction || c.action) && <span className="block text-sm"><strong>{c.correction?.action || c.action}</strong>{(c.correction?.reason || c.action_reason) && <> · {c.correction?.reason || c.action_reason}</>}</span>}
                         {fitPoints(c.breakdown) && <span className="mt-0.5 block text-xs text-zinc-500">{fitPoints(c.breakdown)}</span>}
-                        {timingSummary(c) && <span className="mt-1 block text-sm"><strong>Why now</strong> · {timingSummary(c)}</span>}
+                        {timingSummary(c) && <span className="mt-1 block text-sm"><strong>Timing evidence</strong> · {timingSummary(c)}</span>}
                         {(tiedByDomain(c, result.results[i - 1]) || tiedByDomain(c, result.results[i + 1])) && <small>Equal fit and timing · ordered by domain</small>}
                         {!c.observations && c.why_fits && <span className="mt-0.5 block truncate text-xs text-zinc-400">{c.why_fits}</span>}
                         </span>
