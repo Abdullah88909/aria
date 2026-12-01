@@ -27,6 +27,18 @@ private class ARIAEvidencePanelControllerTest {
             Passage__c          = 'Harbor & Pine Outfitters announced 8 new locations.'
         );
         insert item;
+        Account a=[SELECT Id FROM Account LIMIT 1];
+        a.Website='https://www.example.test/';
+        update a;
+        Contact c=new Contact(LastName='Synthetic',AccountId=a.Id,Email='inbox@example.test');
+        insert c;
+        insert new Contact(LastName='Opted out',AccountId=a.Id,Email='blocked@example.test',HasOptedOutOfEmail=true);
+        Task t=new Task(WhatId=a.Id,Subject='ARIA: account draft',Status='Completed',Priority='Normal',
+            Description='Account notes\n\nAPPROVED EMAIL\nSubject: Buyer test\n\nSynthetic message.');
+        insert t;
+        ARIA_Outreach__c outreach=new ARIA_Outreach__c(Domain__c='example.test',Correlation_Id__c='reviewtest',Status__c='Draft',Epoch__c=1);
+        insert outreach;
+
     }
 
     // AC-034/035/036: getLatestRecommendation returns rec with children
@@ -166,5 +178,58 @@ private class ARIAEvidencePanelControllerTest {
             SELECT Id FROM ARIA_Correction__c WHERE Recommendation__c = :rec.Id
         ];
         System.assertEquals(0, cors.size(), 'No correction persisted after failure');
+    }
+    // Capture only the request body for assertions. The test never contacts Gmail or Mule.
+    private class MockOutreach implements HttpCalloutMock {
+        public HttpResponse respond(HttpRequest req) {
+            HttpResponse res=new HttpResponse();
+            res.setStatusCode(200);
+            res.setBody('{"url":"https://example.test/consent","connected":true}');
+            if (req.getEndpoint().endsWith('/outreach/save')) {
+                Map<String,Object> data=(Map<String,Object>)JSON.deserializeUntyped(req.getBody());
+                System.assertEquals('Buyer test',data.get('subject'));
+                System.assertEquals('inbox@example.test',data.get('recipient'));
+                System.assertEquals('example.test',data.get('domain'));
+                res.setStatusCode(201);
+            } else if (req.getEndpoint().endsWith('/outreach/dispatch')) {
+                res.setStatusCode(202);
+                res.setBody('{"status":"unknown"}');
+            } else if (req.getEndpoint().endsWith('/outreach/approve')) {
+                Map<String,Object> data=(Map<String,Object>)JSON.deserializeUntyped(req.getBody());
+                System.assertEquals('reviewed',data.get('hash'));
+                System.assertEquals('inbox@example.test',data.get('recipient'));
+                System.assertEquals(UserInfo.getUserId(),data.get('approvedBy'));
+            }
+            return res;
+        }
+    }
+    @IsTest static void reviewSavedTaskAndSelectedContact() {
+        Account a=[SELECT Id FROM Account WHERE Website!=null LIMIT 1];
+        Contact c=[SELECT Id FROM Contact WHERE Email='inbox@example.test' LIMIT 1];
+        Task t=[SELECT Id FROM Task WHERE WhatId=:a.Id LIMIT 1];
+        ARIA_Outreach__c outreach=[SELECT Id FROM ARIA_Outreach__c LIMIT 1];
+        Test.startTest();
+        Test.setMock(HttpCalloutMock.class,new MockOutreach());
+        System.assertEquals(c.Id,ARIAEvidencePanelController.outreachContacts(a.Id)[0].Id);
+        System.assertEquals(1,ARIAEvidencePanelController.outreachContacts(a.Id).size());
+        System.assertEquals(t.Id,ARIAEvidencePanelController.recentDraftTasks(a.Id)[0].Id);
+        System.assertEquals(outreach.Id,ARIAEvidencePanelController.getLatestOutreach(a.Id).Id);
+        System.assertNotEquals(null,ARIAEvidencePanelController.prepareLoggedDraft(a.Id,c.Id,t.Id));
+        System.assertNotEquals(null,ARIAEvidencePanelController.approveOutreach(outreach.Id,'reviewed',1,'inbox@example.test'));
+        System.assertEquals('{"status":"unknown"}',ARIAEvidencePanelController.dispatchOutreach(outreach.Id));
+        Test.stopTest();
+    }
+    @IsTest static void repQueueAndMailboxActions() {
+        Test.startTest();
+        Test.setMock(HttpCalloutMock.class,new MockOutreach());
+        Id rep=UserInfo.getUserId();
+        System.assertEquals('https://example.test/consent',ARIAEvidencePanelController.getGmailAuthUrl(rep));
+        System.assertNotEquals(null,ARIAEvidencePanelController.getGmailConnectionStatus(rep));
+        System.assertNotEquals(null,ARIAEvidencePanelController.disconnectGmail(rep));
+        Test.stopTest();
+        Id rec=ARIAEvidencePanelController.getRepQueue(rep)[0].Id;
+        for (String action : new List<String>{'Research','Watch','Skip','Contact'}) {
+            System.assertEquals(action,ARIAEvidencePanelController.overrideAction(rec,action,'Reviewed by synthetic rep.'));
+        }
     }
 }

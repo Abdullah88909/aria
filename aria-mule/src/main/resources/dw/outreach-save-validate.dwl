@@ -9,10 +9,12 @@ output application/json
 // when `default` binds tighter than `contains` in this runtime version.
 do {
   var r = (payload.recipient as String) default ""
+  var subject = payload.subject default ""
+  var safeHeaders = (subject is String) and not (subject contains "\r") and not (subject contains "\n") and (r matches /^[^\s@<>,;']+@[^\s@<>,;']+\.[^\s@<>,;']+$/)
   var uid = trim((payload.sfUserId as String) default "")
   ---
   {
-    ok: (payload.subject != null and sizeOf(trim(payload.subject default "")) > 0)
+    ok: safeHeaders and (payload.subject != null and sizeOf(trim(payload.subject default "")) > 0)
       and (payload.body != null and sizeOf(trim(payload.body default "")) > 0)
       and (payload.domain != null and sizeOf(trim(payload.domain default "")) > 0)
       and (payload.recipient != null and (r contains "@"))
@@ -36,6 +38,7 @@ do {
                "Field correlationId is required."
              else if (sizeOf(uid) == 0)
                "Field sfUserId is required."
+             else if (not safeHeaders) "Use a single recipient and a single-line subject."
              else null
   }
 }

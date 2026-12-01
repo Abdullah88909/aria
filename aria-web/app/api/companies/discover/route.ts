@@ -42,8 +42,17 @@ function toItem(raw: unknown): DiscoverItem | null {
     .filter((s): s is { signal: string; strength?: number } => s !== null)
     .slice(0, 3);
   if (!Array.isArray(o.breakdown) || !Array.isArray(o.missing_data) || asObject(o.qualification)?.status !== "match" || typeof o.score !== "number" || typeof o.tier !== "string") return null;
+  const q = asObject(o.qualification)!;
+  const evidence = (Array.isArray(q.evidence) ? q.evidence : []).flatMap(raw => {
+    const e = asObject(raw);
+    if (!e || typeof e.requirement !== "string" || typeof e.quote !== "string" || typeof e.verdict !== "string" ||
+        typeof e.source_url !== "string" || !/^https?:\/\//i.test(e.source_url)) return [];
+    return [{requirement:e.requirement, quote:e.quote, verdict:e.verdict, source_url:e.source_url}];
+  });
   const why = o.why_fits ?? o.why ?? o.reason ?? null;
   return {
+    action: ["Contact","Research","Watch","Skip"].includes(String(o.action)) ? o.action as DiscoverItem["action"] : undefined,
+    action_reason: typeof o.action_reason === "string" ? o.action_reason : undefined,
     domain: o.domain,
     observations: Array.isArray(o.observations) ? o.observations.map(observation).filter((s): s is Signal => s !== null) : undefined,
     signal_strength: typeof o.signal_strength === "number" ? o.signal_strength : undefined,
@@ -52,7 +61,9 @@ function toItem(raw: unknown): DiscoverItem | null {
     breakdown: o.breakdown as DiscoverItem["breakdown"],
     missing_data: o.missing_data.filter((x): x is string => typeof x === "string"),
     data_coverage: typeof o.data_coverage === "number" ? o.data_coverage : null,
-    qualification: asObject(o.qualification) as DiscoverItem["qualification"] ?? undefined,
+    qualification: {status:"match", reason:typeof q.reason === "string" ? q.reason : "", evidence,
+      stage:typeof q.stage === "string" ? q.stage : null, date:typeof q.date === "string" ? q.date : null,
+      source:typeof q.source === "string" ? q.source : null},
     company: typeof o.company === "string" ? o.company : null,
     score: typeof o.score === "number" ? o.score : null,
     tier: typeof o.tier === "string" ? o.tier : null,
@@ -66,9 +77,12 @@ function readMeta(d: Record<string, unknown>): DiscoverMeta | null {
   const m = asObject(d.meta) ?? d;
   const out: DiscoverMeta = {
     counts: asObject(m.counts) as DiscoverMeta["counts"], mapping: asObject(m.mapping) as DiscoverMeta["mapping"],
+    rejected: Array.isArray(m.rejected) ? m.rejected.filter(x => typeof x?.domain === "string" && typeof x?.reason === "string") : [],
     research: Array.isArray(m.research) ? m.research.filter(x => typeof x?.domain === "string" && typeof x?.reason === "string") : [],
     icp: asObject(m.icp) as DiscoverMeta["icp"], provider: typeof m.provider === "string" ? m.provider : undefined
   };
+  const plan = asObject(m.search_plan);
+  if (plan && typeof plan.provider === "string" && typeof plan.reason === "string" && typeof plan.origin === "string") out.search_plan = {provider:plan.provider,reason:plan.reason,origin:plan.origin};
   if (typeof m.cached === "boolean") out.cached = m.cached;
   if (typeof m.clay_results_used === "number") out.clay_results_used = m.clay_results_used;
   if (m.budget !== undefined && m.budget !== null) out.budget = m.budget;

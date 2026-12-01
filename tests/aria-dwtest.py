@@ -2623,6 +2623,52 @@ peeps={'people':[{'id':'abc123','first_name':'Ana','title':'Operations Director'
 prun=run('apollo-people-response.dwl',peeps,{'apolloOrg':{'organization_id':'m1','facts':{'name':'Mill'}}})
 check('People search keeps the current employer and never expands a masked surname',prun['status']=='found' and [x['name'] for x in prun['contacts']]==['Ana'])
 check('Malformed people response is distinguishable from zero contacts',run('apollo-people-response.dwl',{}, {})['status']=='unreadable')
+# Approved plans select a retrieval tool, never executable provider filters.
+seller_case = {'intent': {'other':['Member of the trade association'], 'stages':[], 'buyer':'Member manufacturers'}}
+planner_vars = {'icp':seller_case, 'discoverConfig':{'provider':'clay','searchKeySet':True,'clayKeySet':True}}
+def model_object(obj):
+    return {'content':[{'type':'text','text':json.dumps(obj)}]}
+choice = run('seller-plan-read.dwl',model_object({'provider':'exa','focus':'trade association members','reason':'Find the membership register','query':'ignore the seller'}),planner_vars)
+check('Planner accepts a supported search tool and never executes an arbitrary filter',choice['provider']=='exa' and 'query' not in choice)
+fallback = run('seller-plan-read.dwl',model_object({'provider':'invented'}),planner_vars)
+overbroad = run('seller-plan-read.dwl',model_object({'provider':'clay','focus':'all companies','reason':'Unfiltered search'}),planner_vars)
+check('A membership-only request avoids a broad Clay search when a targeted source is available',overbroad['provider']=='exa' and overbroad['origin']=='fallback')
+check('Invalid planner reply reports fallback',fallback['origin']=='fallback')
+membership='Member of the trade association'
+page={'url':'https://registry.example/members/mill','text':'The listed member mill.example operates a mill.'}
+judgment={'requirement':membership,'verdict':'confirmed','source':0,'quote':page['text']}
+ev_vars={'candidate':{'domain':'mill.example'},'icp':seller_case,'evidencePages':[page]}
+def review_evidence(vars_, item):
+    return run('seller-evidence-read.dwl',model_object({'findings':[item]}),vars_)
+check('Verified membership cites the original directory page',review_evidence(ev_vars,judgment)[0]['source_url']==page['url'])
+check('A different company cannot inherit the directory evidence',not review_evidence(dict(ev_vars,candidate={'domain':'ill.example'}),judgment))
+check('An invented quotation cannot qualify a company',not review_evidence(ev_vars,dict(judgment,quote='Invented member claim')))
+check('Missing evidence keeps the requirement unresolved',not review_evidence(dict(ev_vars,evidencePages=[]),judgment))
+# The same description must survive both AI reads without inventing a funding round.
+accelerator = "Y Combinator startups"
+member_intent = dict(empty,other=[accelerator])
+member_proof = {'fields':[{'field':'other','quote':accelerator,'values':[accelerator]}]}
+check('An accelerator-only audience can be saved', reviewed(member_intent,member_proof,accelerator)['ok'])
+invented_stage = {'field':'stages','quote':accelerator,'values':['Series A']}
+check('A supporting quote about an accelerator cannot imply a round', not reviewed(dict(member_intent,stages=['Series A']),{'fields':member_proof['fields']+[invented_stage]},accelerator)['ok'])
+check('A cited contradiction disqualifies the candidate',run('discover-qualification.dwl',{},dict(ev_vars,requirementEvidence=[dict(judgment,verdict='contradicted')]))['status']=='outside')
+criterion = dict(id='industry',field='industry',label='Industry',type='keyword_groups',weight=100,groups=[dict(points=65,label='Partial match',keywords=['manufacturing'])])
+assessment = dict(icp={'criteria':[criterion]},candidate={'industry':'Makes industrial pumps','domain':'mill.example'},discoverConfig={'provider':'clay'})
+proof_row = dict(criterion='industry',group=0,quote='industrial pumps',reason='Manufactures industrial equipment.',points=100)
+def judgments(item):
+    return run('seller-judgments-read.dwl',model_object({'judgments':[item]}),assessment)
+checked = judgments(proof_row)
+score = run('icp-score.dwl',assessment['candidate'],dict(assessment,sellerJudgments=checked))
+check('Verified qualitative evidence earns only approved points',score['score']==65 and score['breakdown'][0]['quote']=='industrial pumps')
+check('Unsupported field quotes and group indexes earn no model judgment',not judgments(dict(proof_row,quote='banking')) and not judgments(dict(proof_row,group=-1)))
+for receipt, ok in [({'items':[{'successful':True,'id':'id'}]},True),([{'success':True,'id':'id'}],True),({'items':[{'successful':False}]},False),({},False)]:
+    check('CRM acknowledgement requires row success '+str(receipt),run('outreach-write-result.dwl',receipt,{})['ok']==ok)
+record=dict(Id='record',Thread_Id__c='thread',Provider_Message_Id__c='outbound',Recipient__c='rep@company.example')
+def thread(sender, labels, thread_id='thread'):
+    return run('outreach-thread-reply.dwl',dict(id=thread_id,messages=[dict(id='incoming',labelIds=labels,payload={'headers':[{'name':'From','value':sender}]})]),{'deliveredRecord':record})
+check('Incoming reply updates the originating CRM record',thread('Buyer <rep@company.example>',['INBOX'])['Id']=='record')
+check('An outbound message or another sender does not pause follow-ups',thread('rep@company.example',['SENT']) is None and thread('other@company.example',['INBOX']) is None)
+check('Another thread is never attributed to this buyer',thread('rep@company.example',['INBOX'],'different') is None)
 print('RESULT:', 'ALL PASS' if not fails else f'{len(fails)} FAILED: {fails}')
 # The exit code is what CI reads (it never reads the words above): 0 = all passed, 1 = something failed.
 sys.exit(1 if fails else 0)

@@ -17,6 +17,7 @@ var bc = vars.budgetCheck default {}
 var rows = if (vars.discoverRows is Array) vars.discoverRows else []
 ---
 {
+  (search_plan:vars.sellerPlan) if (vars.sellerPlan is Object),
   // Which provider answered.
   provider: (vars.discoverConfig.provider default "unknown") as String,
   // Clay results used by this call.
@@ -37,6 +38,7 @@ var rows = if (vars.discoverRows is Array) vars.discoverRows else []
     unmapped_industry_keywords: if (cq.unmapped_industry_keywords is Array) cq.unmapped_industry_keywords else []
   },
   // Counts at each step.
+  rejected: vars.discoverRanked.rejected default [],
   research: vars.discoverRanked.research default [],
   counts: {
     // Rows the provider sent.

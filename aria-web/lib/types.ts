@@ -17,6 +17,8 @@ export interface ApiError {
 // One row of the ICP score breakdown (icp-score.dwl).
 export interface BreakdownRow {
   criterion: string;
+  quote?: string;
+  source?: string;
   label: string;
   max: number;
   value: unknown;
@@ -39,7 +41,9 @@ export type MatchWarning = string | {
 };
 
 // POST /api/v1/icp/score -> results[]
-export interface ScoreResult {
+export type SellerAction = "Contact" | "Research" | "Watch" | "Skip";
+export interface SellerDecision { action?: SellerAction; action_reason?: string; correction?: {action:SellerAction;reason:string} }
+export interface ScoreResult extends SellerDecision {
   qualification?: DiscoverItem["qualification"];
   domain: string;
   company: string | null;
@@ -243,7 +247,7 @@ export interface DiscoverRequest {
   limit: number;
   filters: DiscoverFilters;
 }
-export interface DiscoverItem {
+export interface DiscoverItem extends SellerDecision {
   observations?: Signal[];
   signal_strength?: number;
   signals_status?: string;
@@ -251,7 +255,7 @@ export interface DiscoverItem {
   breakdown?: BreakdownRow[];
   missing_data?: string[];
   data_coverage?: number | null;
-  qualification?: { status: string; reason: string; stage?: string | null; date?: string | null; source?: string | null };
+  qualification?: { status: string; reason: string; evidence?: {requirement:string;verdict:string;quote:string;source_url:string}[]; stage?: string | null; date?: string | null; source?: string | null };
   domain: string;
   company: string | null;
   score: number | null;
@@ -271,7 +275,9 @@ export interface DiscoverResponse {
 }
 // Top-level meta from discover (0.7.0): how many Clay results were used, cache, budget.
 export interface DiscoverMeta {
+  search_plan?: {provider:string;reason:string;origin:string};
   provider?: string;
+  rejected?: {domain: string; reason: string}[];
   research?: {domain: string; reason: string}[];
   icp?: {profile?: string; name?: string; version?: string};
   cached?: boolean | null;

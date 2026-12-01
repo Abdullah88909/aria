@@ -1,5 +1,5 @@
 %dw 2.0
-// Score one company profile against the ICP, step by step, with no AI involved (same input always gives the same score).
+// Score one company profile against the ICP, using approved points and optional evidence-checked qualitative judgments.
 // Input: payload = the company profile (from clay-company-response.dwl); vars.icp = the ICP settings (from icp.json).
 // Output: {score 0-100, tier A-D, breakdown, missing_data, icp_version, icp_name}.
 output application/java
@@ -52,7 +52,9 @@ fun scoreOne(c) = do {
   // The fallback value (only revenue uses one: total funding).
   var fallbackRaw = if (c.fallbackField is String) profile[c.fallbackField as String] else null
   // Common start of every breakdown row.
-  var base = {criterion: c.id default "unknown", label: c.label default c.id, max: weight}
+  var judgment = ((vars.sellerJudgments default []) filter ((j) -> j.criterion == c.id))[0]
+  var base = {criterion: c.id default "unknown", label: c.label default c.id, max: weight,
+    (source: if (c.field == "funding_stage" or (vars.stageRecord.verified_domain == profile.domain and vars.stageRecord.facts[c.field] != null)) "Apollo" else vars.discoverConfig.provider) if (vars.discoverConfig.provider != null and present(raw))}
   ---
   // 0.7.6: a criterion with weight 0 cannot give points, so it is shown as "not weighted", never as missing data.
   if (weight <= 0) base ++ {value: raw, points: 0, reason: "Not weighted in this profile (0 points possible).", missing: false}
@@ -86,6 +88,7 @@ fun scoreOne(c) = do {
     else base ++ {value: raw, points: pts(b, weight), reason: (b.label default "no band matched") as String, missing: false}
   }
   // Keyword groups: the first group (in file order) with a keyword inside the text wins.
+  else if (c."type" == "keyword_groups" and judgment != null) base ++ {value:raw,points:pts(judgment,weight),reason:judgment.reason,quote:judgment.quote,missing:false}
   else if (c."type" == "keyword_groups") do {
     // The value as lower-case text.
     var t = asText(raw)

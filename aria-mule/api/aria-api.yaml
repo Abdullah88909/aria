@@ -3,6 +3,25 @@ info:
   title: ARIA discovery evidence
   version: 1.0.0
 paths:
+  /api/v1/outreach/approve:
+    post:
+      description: Approve the recipient and exact revision reviewed in Salesforce.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, approvedBy, hash, epoch, recipient]
+              properties:
+                id: {type: string}
+                approvedBy: {type: string}
+                hash: {type: string}
+                epoch: {type: integer}
+                recipient: {type: string, format: email}
+      responses:
+        '200': {description: The reviewed revision is approved.}
+        '409': {description: Refresh the recipient and draft before reviewing again.}
   /api/v1/companies/discover:
     post:
       description: Search companies using a saved profile. Evidence fields are additive.
@@ -23,11 +42,29 @@ paths:
               schema:
                 type: object
                 properties:
+                  meta:
+                    type: object
+                    properties:
+                      search_plan:
+                        type: object
+                        properties:
+                          provider: {enum: [clay, exa, mock]}
+                          reason: {type: string}
                   results:
                     type: array
                     items:
                       type: object
                       properties:
+                        action: {enum: [Contact, Research, Watch, Skip]}
+                        action_reason: {type: string}
+                        qualification:
+                          type: object
+                          properties:
+                            evidence:
+                              type: array
+                              items:
+                                type: object
+                                required: [requirement, verdict, quote, source_url]
                         signal_strength: {type: number}
                         signals_status: {type: string}
                         priority_matches: {type: integer, minimum: 0}

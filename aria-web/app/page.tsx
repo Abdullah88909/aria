@@ -100,7 +100,7 @@ export default function FindCompaniesPage() {
     ? "/chat?" + new URLSearchParams({q: (
       'Using saved ICP profile "' + resultProfile + '", explain these shortlist results and who to research first. ' +
       result.results.slice(0, 10).map((c,i) =>
-        [i + 1, c.domain, "fit " + c.score, timingSummary(c).slice(0, 90)].filter(Boolean).join(" · ")
+        [i + 1, c.domain, c.correction?.action || c.action, c.correction?.reason || c.action_reason, "fit " + c.score, timingSummary(c).slice(0, 90)].filter(Boolean).join(" · ")
       ).join("; ")).slice(0,1900)})
     : null;
 
@@ -192,6 +192,7 @@ export default function FindCompaniesPage() {
       {result?.available && result.meta?.counts && <p role="status">
         {result.meta.counts.returned_by_provider ?? 0} candidates retrieved · {result.meta.counts.reviewed ?? 0} evaluated · {result.results.length} shortlisted · {result.meta.counts.outside ?? 0} outside the target · {result.meta.counts.research ?? 0} need research{(result.meta.counts.dropped_by_model ?? 0) > 0 && ` · ${result.meta.counts.dropped_by_model} screened out before verification`}
       </p>}
+      {!!result?.meta?.rejected?.length && <details><summary>Skip · outside your requirements ({result.meta.rejected.length})</summary><ul>{result.meta.rejected.map(x => <li key={x.domain}>{x.domain} — {x.reason}</li>)}</ul></details>}
       {!!result?.meta?.research?.length && <details open={result.results.length === 0}><summary>Companies needing verification ({result.meta.research.length})</summary><ul>{result.meta.research.map(x => <li key={x.domain}>{x.domain} — {x.reason}</li>)}</ul></details>}
       {result?.available ? (
         result.results.length ? (
@@ -208,6 +209,7 @@ export default function FindCompaniesPage() {
                 </Link>
               ) : null}
             </div>
+            {result.meta?.search_plan && <p className="text-sm">Search plan · {result.meta.search_plan.reason}</p>}
             <p className="text-sm">Ranked by profile fit, then evidence for your preferred buying signals, activity strength, and domain A–Z.</p>
             <Card className="overflow-hidden">
               <ul className="divide-y divide-zinc-800/70">
@@ -227,6 +229,7 @@ export default function FindCompaniesPage() {
                         </span>
                         <span className="block truncate font-mono text-[11px] text-zinc-500">{c.domain}</span>
                         {c.qualification?.stage && <span className="block text-xs">{c.qualification.stage} · {c.qualification.source} · {c.qualification.date?.slice(0,10)}</span>}
+                        {(c.correction || c.action) && <span className="block text-sm"><strong>{c.correction?.action || c.action}</strong> · {c.correction?.reason || c.action_reason}</span>}
                         {fitPoints(c.breakdown) && <span className="mt-0.5 block text-xs text-zinc-500">{fitPoints(c.breakdown)}</span>}
                         {timingSummary(c) && <span className="mt-1 block text-sm"><strong>Why now</strong> · {timingSummary(c)}</span>}
                         {(tiedByDomain(c, result.results[i - 1]) || tiedByDomain(c, result.results[i + 1])) && <small>Equal fit and timing · ordered by domain</small>}

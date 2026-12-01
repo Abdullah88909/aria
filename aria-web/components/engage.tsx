@@ -1,6 +1,6 @@
 "use client";
 // Engage (0.8.0): draft a grounded email for one account, show the guardrail's checks and citations,
-// let a person edit it, then "Approve & log to Salesforce". The AI writes; Mule's DataWeave guardrail decides; a human approves.
+// let a person edit it, then "Save draft to Salesforce". The AI writes; Mule's DataWeave guardrail decides; a human approves.
 import { useEffect, useState } from "react";
 import { Check, CircleCheck, CircleX, Cloud, Copy, ExternalLink, RefreshCw, ShieldCheck, Sparkles, UserRound } from "lucide-react";
 import Link from "next/link";
@@ -219,7 +219,7 @@ export function EngagePanel({ domain, profile, chatHref }: { domain: string; pro
                     </Button>
                     {!synced && <Button size="sm" onClick={approveAndSync} disabled={Boolean(syncAt) || !subject.trim() || !body.trim() || Boolean(synced)}>
                       <Cloud className="h-3.5 w-3.5" />
-                      {syncAt ? "Logging…" : "Approve & log to Salesforce"}
+                      {syncAt ? "Logging…" : "Save draft to Salesforce"}
                     </Button>}
                     {crm && !crm.connected ? (
                       <span className="self-center text-[11px] text-zinc-500">{crm.configured ? "Salesforce login is failing." : "Salesforce isn't connected yet."}</span>
@@ -234,7 +234,7 @@ export function EngagePanel({ domain, profile, chatHref }: { domain: string; pro
                       <p>Account {synced.account.action === "create" ? "created" : "updated"} · {synced.account.rating} rating · Follow-up task saved</p>
                       <div className="mt-2 flex flex-wrap gap-3 text-xs">
                         <a href={synced.account.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-indigo-300 hover:text-indigo-200">
-                          Open Account <ExternalLink className="h-3 w-3" />
+                          Choose contact and review in Salesforce <ExternalLink className="h-3 w-3" />
                         </a>
                         {synced.task.url ? (
                           <a href={synced.task.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-indigo-300 hover:text-indigo-200">

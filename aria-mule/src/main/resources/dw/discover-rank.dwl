@@ -19,6 +19,7 @@ var ranked = kept orderBy ((r) -> r.domain as String) orderBy ((r) -> -(sortNum(
   eligible: ranked,
   rows: ranked filter ((r,i) -> i < (vars.discoverRequest.limit default 25)),
   research: (rows filter ((r) -> not (["match","outside"] contains r.qualification.status))) map ((r) -> {domain: r.domain, reason: r.qualification.reason default "Qualification incomplete"}),
+  rejected: (rows filter ((r) -> r.qualification.status == "outside")) map ((r) -> {domain:r.domain,reason:r.qualification.reason}),
   outside: sizeOf(rows filter ((r) -> r.qualification.status == "outside")),
   provider_failures: sizeOf(rows filter ((r) -> r.verification_failed default false)),
   evaluated: sizeOf(rows),

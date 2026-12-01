@@ -15,6 +15,8 @@ fun whyFor(d) = do { var w = try(() -> why[d as String]).result default null ---
   // The ranked companies.
   results: (rows filter ((r) -> (r is Object) and (r.domain is String))) map ((r) -> {
     // Domain.
+    (action:r.action) if (r.action != null),
+    (action_reason:r.action_reason) if (r.action != null),
     qualification: r.qualification,
     breakdown: r.breakdown,
     data_coverage: r.data_coverage,
