@@ -34,4 +34,7 @@ var checks = [
 ] filter ((x) -> x != null)
 var decision = ((checks filter ((x) -> x.status == "outside"))[0]) default (checks[0]) default {status:"match",reason:"Passed configured requirements"}
 ---
-decision ++ { (evidence:proof) if (not isEmpty(proof)), stage:stage, date:if (trustworthy) f.date else null, source:if (trustworthy) "Apollo" else null}
+(decision - "reason") ++ {
+  // Retain the precise missing requirement when optional company enrichment failed.
+  reason: if (isEmpty(stages) and (lookup.unavailable default false) and decision.status == "research" and (decision.reason endsWith "unverified")) decision.reason ++ ". Apollo could not retrieve company details." else decision.reason,
+  (evidence:proof) if (not isEmpty(proof)), stage:stage, date:if (trustworthy) f.date else null, source:if (trustworthy) "Apollo" else null}

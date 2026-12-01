@@ -2572,6 +2572,32 @@ check('Full rejection keeps zero candidates',run('discover-filter-apply.dwl',{},
 check('Unrecognized company-search reply is an error', not run('discover-stage-candidates.dwl',{'unexpected':[]},{})['ok'] and not run('discover-provider-read.dwl',{'unexpected':[]},{})['ok'])
 check('Company search with an empty array is a successful zero',run('discover-stage-candidates.dwl',{'results':[]},{})['rows'] == [])
 check('All funding lookups failing is retryable',run('discover-body.dwl',{},dict(discoverRanked=dict(evaluated=3,provider_failures=3)))['status'] == 503)
+# A provider outage is a funding error only when the approved buyer requires a round.
+def outage_search(intent, candidates):
+    rows = []
+    for candidate in candidates:
+        ctx = dict(icp={'intent':intent}, candidate=candidate, stageRecord={'unavailable':True})
+        ctx['qualification'] = run('discover-qualification.dwl',{},ctx)
+        rows.append(run('discover-row.dwl',{},ctx))
+    ranked = run('discover-rank.dwl',rows,{})
+    response = run('discover-response.dwl',{},dict(discoverRows=ranked['rows']))
+    outcome = run('discover-body.dwl',{},dict(discoverRanked=ranked,discoverResponse=response))
+    return ranked, outcome
+country_only = {'countries':['Canada']}
+known = {'domain':'known.example','country':'Canada'}
+unknown = {'domain':'unknown.example'}
+outside = {'domain':'outside.example','country':'France'}
+optional, ok = outage_search(country_only,[known,unknown,outside])
+check('Optional Apollo outage preserves matches, exclusions and the missing company fact',
+      ok['status']==200 and [r['domain'] for r in optional['rows']]==['known.example'] and
+      optional['outside']==1 and 'HQ country unverified' in optional['research'][0]['reason'] and optional['enrichment_unavailable'])
+research_only, ok = outage_search(country_only,[unknown])
+check('An entire batch missing optional company facts remains available for research', ok['status']==200 and len(research_only['research'])==1)
+requires_stage = dict(country_only,stages=['Series B'])
+blocked, failed = outage_search(requires_stage,[known,unknown])
+check('Only a required round blocked for every candidate reports a funding outage', failed.get('error')=='FUNDING_PROVIDER_UNAVAILABLE' and failed['status']==503)
+mixed, ok = outage_search(requires_stage,[known,outside])
+check('Independent exclusions survive a required funding outage',ok['status']==200 and mixed['outside']==1 and len(mixed['research'])==1)
 check('Provider directory is not the candidate company',run('discover-stage-candidates.dwl',{'results':[{'url':'https://linkedin.com/company/fake','title':'Fake'}]}, {})['rows'][0]['domain'] is None)
 check('AI drafts require buyer intent; legacy stored profiles still validate',not pcheck(ICP)['ok'] and run('icp-validate.dwl',{},dict(icpCandidate=ICP))['ok'])
 

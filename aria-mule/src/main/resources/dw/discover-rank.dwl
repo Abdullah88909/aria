@@ -21,6 +21,8 @@ var ranked = kept orderBy ((r) -> r.domain as String) orderBy ((r) -> -(sortNum(
   research: (rows filter ((r) -> not (["match","outside"] contains r.qualification.status))) map ((r) -> {domain: r.domain, reason: r.qualification.reason default "Qualification incomplete"}),
   rejected: (rows filter ((r) -> r.qualification.status == "outside")) map ((r) -> {domain:r.domain,reason:r.qualification.reason}),
   outside: sizeOf(rows filter ((r) -> r.qualification.status == "outside")),
+  // Retry missing enrichment on a new search, including optional company lookups.
+  enrichment_unavailable: !isEmpty(rows filter ((r) -> r.enrichment_unavailable default false)),
   provider_failures: sizeOf(rows filter ((r) -> r.verification_failed default false)),
   evaluated: sizeOf(rows),
   // How many were dropped by the tier filter.

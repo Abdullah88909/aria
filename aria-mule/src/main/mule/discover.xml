@@ -622,7 +622,7 @@
     <!-- Breadcrumb for error logs. -->
     <set-variable variableName="step" value="discover_cache_write" />
     <!-- Cache the reply for 1 hour. -->
-    <choice><when expression="#[(vars.discoverOutcome.ok default false) and (vars.discoverRanked.provider_failures default 0) == 0]">
+    <choice><when expression="#[(vars.discoverOutcome.ok default false) and not (vars.discoverRanked.enrichment_unavailable default false)]">
     <os:store key="#[vars.discoverCacheKey]" objectStore="ARIA_Discover_Cache">
       <!-- The JSON text. -->
       <os:value>#[vars.discoverOutcome.body]</os:value>
@@ -906,7 +906,7 @@
           <try>
             <ee:transform><ee:variables><ee:set-variable variableName="toolCall" resource="dw/discover-stage-lookup.dwl" /></ee:variables></ee:transform>
             <flow-ref name="aria-tool-apollo-research" target="stageRecord" />
-            <error-handler><on-error-continue type="ANY"><ee:transform><ee:variables><ee:set-variable variableName="stageRecord" resource="dw/discover-stage-unavailable.dwl" /></ee:variables></ee:transform><logger level="WARN" message="Funding verification unavailable for this candidate." /></on-error-continue></error-handler>
+            <error-handler><on-error-continue type="ANY"><ee:transform><ee:variables><ee:set-variable variableName="stageRecord" resource="dw/discover-stage-unavailable.dwl" /></ee:variables></ee:transform><logger level="WARN" message="Apollo company lookup unavailable for this candidate." /></on-error-continue></error-handler>
           </try>
         </when>
       </choice>
