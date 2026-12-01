@@ -10,8 +10,11 @@ var sr = vars.signalResult
 var sum = if ((sr is Object) and (sr.summary is Object)) sr.summary else {}
 ---
 {
-  // The company's domain.
-  verification_failed: vars.stageRecord.unavailable default false,
+  // Exa can use Apollo for company facts even when funding is irrelevant.
+  enrichment_unavailable: vars.stageRecord.unavailable default false,
+  // Only an unresolved mandatory round can cause a funding outage for the whole search.
+  verification_failed: (vars.stageRecord.unavailable default false) and
+    !isEmpty(vars.icp.intent.stages default []) and vars.qualification.status == "research",
   qualification: vars.qualification,
   // Save exactly what was observed during this search.
   (observations: sr.signals) if (sr.signals is Array),
