@@ -574,6 +574,8 @@
         <flow-ref name="aria-discover-why" />
       </when>
     </choice>
+    <!-- Rank every eligible candidate with the validated seller-specific evidence, then apply the display limit. -->
+    <ee:transform><ee:variables><ee:set-variable variableName="discoverRows" resource="dw/discover-prioritize.dwl" /></ee:variables></ee:transform>
     <!-- Breadcrumb for error logs. -->
     <set-variable variableName="step" value="discover_reply_meta" />
     <!-- The meta block. -->
@@ -902,14 +904,21 @@
   <sub-flow name="aria-search-buyer-description">
     <!-- Build a targeted query from the seller's actual requirements. -->
     <ee:transform><ee:variables><ee:set-variable variableName="companySearchText" resource="dw/discover-buyer-search-text.dwl" /></ee:variables></ee:transform>
+    <!-- Split stage searches within the original candidate allowance. -->
+    <ee:transform><ee:variables><ee:set-variable variableName="companySearches" resource="dw/discover-company-searches.dwl"/></ee:variables></ee:transform>
+    <parallel-foreach collection="#[vars.companySearches]" maxConcurrency="3">
+      <set-variable variableName="companySearchPart" value="#[payload]"/>
         <try>
           <http:request method="POST" config-ref="ARIA_Exa_API" path="/search" responseTimeout="15000">
-            <http:body>#[output application/json --- {category: "company", query: vars.companySearchText, numResults: min([100, 2 * vars.discoverRequest.limit])}]</http:body>
+            <http:body>#[output application/json --- {category: "company", query: vars.companySearchPart.query, numResults: vars.companySearchPart.limit}]</http:body>
             <http:headers>#[{'x-api-key': p('search.apiKey')}]</http:headers>
           </http:request>
-          <ee:transform><ee:variables><ee:set-variable variableName="providerResult" resource="dw/discover-stage-candidates.dwl"/></ee:variables></ee:transform>
-          <error-handler><on-error-continue type="ANY"><ee:transform><ee:variables><ee:set-variable variableName="providerResult" resource="dw/discover-stage-error.dwl" /></ee:variables></ee:transform></on-error-continue></error-handler>
+          <ee:transform><ee:message><ee:set-payload resource="dw/discover-stage-candidates.dwl"/></ee:message></ee:transform>
+          <error-handler><on-error-continue type="ANY"><ee:transform><ee:message><ee:set-payload resource="dw/discover-stage-error.dwl" /></ee:message></ee:transform></on-error-continue></error-handler>
         </try>
+    </parallel-foreach>
+    <!-- A failed batch is an explicit provider failure, never a false empty result. -->
+    <ee:transform><ee:variables><ee:set-variable variableName="providerResult" resource="dw/discover-merge-searches.dwl"/></ee:variables></ee:transform>
   </sub-flow>
   <sub-flow name="aria-clay-create-company-search">
         <!-- Body {query}. -->

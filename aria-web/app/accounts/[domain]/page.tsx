@@ -5,9 +5,10 @@ import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, ChartNoAxesColumnIncreasing, ChevronDown, ExternalLink, Eye, Mail, MessageSquare, Radio, TriangleAlert } from "lucide-react";
 import { api, isSampleMode } from "@/lib/client";
+import { fitPoints, relevanceText, saveBriefContext, timingSummary } from "@/lib/assessment";
 import { loadRun, saveRun } from "@/lib/run-store";
-import type { ApiError, ScoreResponse, ScoreResult, Signal, SignalsResponse, SignalsResult } from "@/lib/types";
-import { fmtCount, fmtMoney, hostOf } from "@/lib/utils";
+import type { ApiError, DiscoverItem, ScoreResponse, ScoreResult, Signal, SignalsResponse, SignalsResult } from "@/lib/types";
+import { fmtCount, fmtMoney, hostOf, matchWarningText } from "@/lib/utils";
 import { Skeleton } from "@/components/ui";
 import { ErrorState, LoadingState } from "@/components/states";
 import { ScoreFill } from "@/components/score-fill";
@@ -17,7 +18,7 @@ import { NOT_WEIGHTED_LABEL } from "@/lib/icp";
 import { CompanyLogo } from "@/components/company-logo";
 import { EngagePanel } from "@/components/engage";
 
-type Meta = { icp_name: string | null; icp_version: string | null; profile: string; data_note: string | null; correlation_id?: string | null; sample: boolean };
+type Meta = { timing?: string; buyer?: string; icp_name: string | null; icp_version: string | null; profile: string; data_note: string | null; correlation_id?: string | null; sample: boolean };
 // Guard against API fields that arrive as objects instead of strings.
 function str(v: unknown): string { return typeof v === "string" ? v : v != null ? JSON.stringify(v) : ""; }
 
@@ -93,8 +94,14 @@ function Detail({ domain, requestedProfile, assessmentRun }: { domain: string; r
         const item = saved?.result?.results?.find((r: ScoreResult) => r.domain === domain);
         if (!item || saved.profile !== requestedProfile || saved.sample !== isSampleMode()) throw Error();
         setRow(item);
-        setMeta({icp_name:saved.result.icp_name, icp_version:saved.result.meta?.icp?.version, profile:requestedProfile, data_note:"Discovery assessment", correlation_id:saved.result.correlation_id, sample:saved.sample});
-        void fetchSignals();
+        setMeta({timing: timingSummary(item), buyer:saved.buyer, icp_name:saved.result.icp_name, icp_version:saved.result.meta?.icp?.version, profile:requestedProfile, data_note:"Discovery assessment", correlation_id:saved.result.correlation_id, sample:saved.sample});
+        // Keep the findings that produced this rank when opening a discovery result.
+        const observed = (item as DiscoverItem).observations;
+        if (Array.isArray(observed)) {
+          setSig({domain, company:item.company, signals:observed, summary:{detected_count:observed.filter(s => s.status === "detected").length,
+            total_strength:item.signal_strength ?? 0, top_signals:item.top_signals?.map((s: {signal:string}) => s.signal) || []}});
+          setSigNote("Evidence captured during this discovery run.");
+        } else void fetchSignals();
       } catch { setScoreErr({error:"ASSESSMENT_UNAVAILABLE",message:"This discovery assessment is unavailable in this tab. Return to the shortlist or start new research."}); }
       return;
     }
@@ -121,7 +128,19 @@ function Detail({ domain, requestedProfile, assessmentRun }: { domain: string; r
   const detectedCount = visibleSignals.filter(item => item.status === "detected").length;
   const totalStrength = visibleSignals.reduce((total, item) => total + item.strength, 0);
 
-  const askHref = `/chat?q=${encodeURIComponent(`Give me a short account brief for ${domain}: ICP fit, buying signals, and who I should contact first.`)}`;
+  const [briefKey, setBriefKey] = useState<string | null>(null);
+  // Carry the assessment the seller is actually viewing, including an earlier discovery run.
+  useEffect(() => {
+    if (!row || !meta) return;
+    setBriefKey(saveBriefContext({ domain, profile: meta.profile, score: row.score, tier: row.tier,
+      points: fitPoints(row.breakdown),
+      values: row.breakdown.filter(c => c.max > 0).map(c => `${c.label}: ${formatValue(c.criterion, c.value)}`).join("; "),
+      buyer: meta.buyer, timing: meta.timing, sample: meta.sample }));
+  }, [domain, row, meta]);
+  const chatParams = new URLSearchParams({ account: domain, profile: meta?.profile || requestedProfile,
+    q: `Give me a short account brief for ${domain}: explain the saved fit score, relevant buying signals, and who to contact first.` });
+  if (briefKey) chatParams.set("assessment", briefKey);
+  const askHref = "/chat?" + chatParams;
 
   // Restore links to individual sections after the account finishes loading.
   useEffect(() => {
@@ -156,7 +175,7 @@ function Detail({ domain, requestedProfile, assessmentRun }: { domain: string; r
       <header className="brief-cover">
         <div className="brief-wrap account-mast">
           <div className="brief-topline">
-            <Link href="/accounts" className="brief-back"><ArrowLeft size={15} /> Account research</Link>
+            <Link href={assessmentRun ? "/?run=" + encodeURIComponent(assessmentRun) : "/accounts"} className="brief-back"><ArrowLeft size={15} /> {assessmentRun ? "Back to shortlist" : "Account research"}</Link>
             {row && <WatchButton domain={domain} profile={meta?.profile || null} />}
           </div>
           <div className="brief-identity">
@@ -164,7 +183,7 @@ function Detail({ domain, requestedProfile, assessmentRun }: { domain: string; r
               <div className="brief-domain"><CompanyLogo domain={domain} name={row?.company} size={26} /><a href={`https://${domain}`} target="_blank" rel="noreferrer">{domain} <ExternalLink size={11} /></a>{meta?.sample && <span>Sample</span>}{row?.cached && <span>Cached</span>}</div>
               <h1>{displayName || domain}</h1>
             </div>
-            {row && <div className="brief-score"><span>Fit score</span><strong>{row.score ?? "—"}<small> / 100</small></strong>{row.tier && <span>Tier {row.tier}</span>}</div>}
+            {row && <div className="brief-score"><span>Fit score</span><strong>{row.score ?? "—"}<small> / 100</small></strong>{row.tier && <span>Tier {row.tier}</span>}{meta?.icp_name && <small>{meta.icp_name}</small>}</div>}
           </div>
           {verdict && <div className="brief-decision">
             <div><span className="brief-caption">Recommendation</span><h2>{row?.qualification && row.qualification.status !== "match" ? row.qualification.reason : sigAt && !sig ? "Checking buying signals…" : verdict.label}</h2>{fitReason && <p className="brief-reason">{fitReason}</p>}</div>
@@ -176,12 +195,14 @@ function Detail({ domain, requestedProfile, assessmentRun }: { domain: string; r
         </div>
       </header>
       <div className="brief-wrap brief-body brief-evidence">
+        {row && fitPoints(row.breakdown) && <p><strong>Fit points</strong> · {fitPoints(row.breakdown)}</p>}
+        {assessmentRun && meta?.timing && <p><strong>Why now</strong> · {meta.timing}</p>}
         {assessmentRun && <p><Link href={`/accounts/${encodeURIComponent(domain)}?profile=${encodeURIComponent(requestedProfile)}&previousRun=${encodeURIComponent(assessmentRun)}&refresh=1`}>Run a new assessment</Link></p>}
         {previous && row && <p>Previous discovery score {previous.score ?? "unavailable"} (tier {previous.tier ?? "unknown"}). Updated research score {row.score ?? "unavailable"} (tier {row.tier ?? "unknown"}).
           {row.breakdown.filter(c => previous.breakdown.find(old => old.criterion === c.criterion)?.points !== c.points).map(c => <span key={c.criterion}> {c.label} now earns {c.points}/{c.max}.</span>)}</p>}
         {scoreAt && <LoadingState steps={["Looking up the company…", "Scoring customer fit…"]} startedAt={scoreAt} stepMs={9000} />}
         {scoreErr && <ErrorState error={scoreErr} onRetry={assessmentRun ? undefined : () => fetchScore(requestedProfile)} />}
-        {row?.match_warning && <Callout title="Clay matched a different company">{row.match_warning}</Callout>}
+        {row?.match_warning && <Callout title="Company match needs review">{matchWarningText(row.match_warning)}</Callout>}
         {row?.error && !row.match_warning && <Callout title={row.error.code === "CLAY_NOT_FOUND" ? "Clay has no company for this domain" : `Couldn’t score this account (${str(row.error.code)})`}>{str(row.error.reason) || "The company data could not be verified."}</Callout>}
         {/* The overview shows the conclusion. Each disclosure keeps its evidence and provenance together. */}
         <BriefSection id="fit-evidence" icon={ChartNoAxesColumnIncreasing} title="Customer fit" summary={row?.breakdown.length ? `${row.breakdown.length} scoring criteria` : "Score breakdown"}>
@@ -204,7 +225,7 @@ function Detail({ domain, requestedProfile, assessmentRun }: { domain: string; r
                   {criterion.max > 0 && <span className="fit-meter"><ScoreFill percent={row.missing_data.includes(criterion.criterion) ? 0 : pct} /></span>}
                   <small>{criterion.max > 0 ? `${criterion.points} / ${criterion.max}` : NOT_WEIGHTED_LABEL}</small><ChevronDown size={14} />
                 </summary>
-                <p>{meta?.sample ? "Sample value" : "Clay"} · {formatValue(criterion.criterion, criterion.value)}. {str(criterion.reason)}</p>
+                <p>{meta?.sample ? "Sample value" : assessmentRun ? "Discovery value" : "Clay"} · {formatValue(criterion.criterion, criterion.value)}. {str(criterion.reason)}</p>
               </details>
             );
           })}
@@ -223,7 +244,12 @@ function Detail({ domain, requestedProfile, assessmentRun }: { domain: string; r
 
             {!visibleSignals.length && !sig.error && <p className="brief-context">No signal evidence is available for this account.</p>}
             {sig.clay_error && <p className="brief-context">Company lookup failed ({str(sig.clay_error.code)}). Signals use web search only.</p>}
-            {sig.match_warning && <Callout title="Company match needs review">{sig.match_warning}</Callout>}
+            {sig.match_warning && <Callout title="Clay lookup needs review">
+              {row?.score != null ? <>
+                Clay flagged the company name during signal research. Your saved fit score is {row.score}/100.
+                <details><summary>Clay lookup details</summary>{matchWarningText(sig.match_warning)}</details>
+              </> : matchWarningText(sig.match_warning)}
+            </Callout>}
             {activeSignal && <>
               <div className="signal-picker" role="group" aria-label="Choose a buying signal">
                 {visibleSignals.map(signal => <button key={signal.signal} type="button" aria-pressed={activeSignal.signal === signal.signal} aria-controls="signal-evidence" onClick={() => setSelectedSignal(signal.signal)}>{signalLabel(signal.signal)}</button>)}
@@ -238,7 +264,7 @@ function Detail({ domain, requestedProfile, assessmentRun }: { domain: string; r
           </>}
         </BriefSection>
 
-        {hasDraft && <BriefSection id="outreach" icon={Mail} title="Outreach" summary="Draft an email"><EngagePanel domain={domain} profile={meta?.profile || null} /></BriefSection>}
+        {hasDraft && <BriefSection id="outreach" icon={Mail} title="Outreach" summary="Draft an email"><EngagePanel chatHref={askHref} domain={domain} profile={meta?.profile || null} /></BriefSection>}
       </div>
     </article>
   );
@@ -281,7 +307,7 @@ function WatchButton({ domain, profile }: { domain: string; profile: string | nu
 // Detected first (strongest first), then not detected, then unknown.
 const RANK: Record<string, number> = { detected: 0, not_detected: 1, not_available: 2 };
 function signalOrder(a: Signal, b: Signal) {
-  return RANK[a.status] - RANK[b.status] || b.strength - a.strength;
+  return Number(!!b.priority) - Number(!!a.priority) || RANK[a.status] - RANK[b.status] || b.strength - a.strength;
 }
 
 function SignalItem({ s }: { s: Signal }) {
@@ -293,6 +319,7 @@ function SignalItem({ s }: { s: Signal }) {
         {s.as_of && <time dateTime={s.as_of}>{s.as_of}</time>}
       </div>
       {s.method === "ai_verified" && s.quote ? <blockquote>“{s.quote}” <small>Verified quote</small></blockquote> : <p>{s.evidence}</p>}
+      <p><strong>Why it matters</strong> · {relevanceText(s)}</p>
       <div className="signal-sources">
         {s.source_url && <a className="brief-source" href={s.source_url} target="_blank" rel="noreferrer">{hostOf(s.source_url)} <ExternalLink size={12} /></a>}
         <details><summary>Scoring rule</summary><p>{s.rule}</p></details>
@@ -328,7 +355,7 @@ function Callout({ title, children }: { title: string; children: React.ReactNode
       <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
       <div>
         <p className="font-medium text-amber-100">{title}</p>
-        <p className="mt-0.5 text-zinc-300">{children}</p>
+        <div className="mt-0.5 text-zinc-300">{children}</div>
       </div>
     </div>
   );

@@ -3,6 +3,7 @@
 // let a person edit it, then "Approve & log to Salesforce". The AI writes; Mule's DataWeave guardrail decides; a human approves.
 import { useEffect, useState } from "react";
 import { Check, CircleCheck, CircleX, Cloud, Copy, ExternalLink, RefreshCw, ShieldCheck, Sparkles, UserRound } from "lucide-react";
+import Link from "next/link";
 import { api } from "@/lib/client";
 import type { ApiError, CrmStatus, CrmSyncResponse, EvidenceItem, OutreachResponse } from "@/lib/types";
 import { cn, hostOf } from "@/lib/utils";
@@ -40,7 +41,7 @@ const ROLES = ["Founder / CEO", "VP of Sales", "Head of Marketing", "Head of Ope
 
 const KIND_LABEL: Record<EvidenceItem["kind"], string> = { signal: "signal", fact: "company fact", pain_point: "ICP pain point" };
 
-export function EngagePanel({ domain, profile }: { domain: string; profile?: string | null }) {
+export function EngagePanel({ domain, profile, chatHref }: { domain: string; profile?: string | null; chatHref: string }) {
   const [persona, setPersona] = useState("");
   const [customRole, setCustomRole] = useState(false);
   const [seller, setSeller] = useState("");
@@ -114,6 +115,8 @@ export function EngagePanel({ domain, profile }: { domain: string; profile?: str
 
   // An email needs to say what you offer: at least a short sentence.
   const sellerOk = seller.trim().length >= 20;
+  const peopleQuery = new URLSearchParams(chatHref.split("?")[1]);
+  peopleQuery.set("q", "Find a person who currently works as " + persona + " at " + domain + ". Check Apollo for this role and show the source.");
   const evidenceById = new Map((res?.evidence ?? []).map((e) => [e.id, e]));
 
   return (
@@ -121,6 +124,7 @@ export function EngagePanel({ domain, profile }: { domain: string; profile?: str
       <div className="space-y-5">
         {res && <div className="draft-toolbar"><h3>{synced ? "Saved draft" : res.ok ? "Review email" : "Review draft settings"}</h3><button type="button" disabled={Boolean(syncAt)} className="draft-settings" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(!settingsOpen)}>{settingsOpen ? "Close settings" : "Draft settings"}</button></div>}
         {!startedAt && (!res || settingsOpen) && <div className="draft-form">
+        <p className="brief-context">Drafts use a fresh account check. Review the cited evidence before sending.</p>
         <div className="compose-field">
           <Label htmlFor="seller">What you sell</Label>
           <Textarea id="seller" rows={2} placeholder="Describe what you offer and who it helps." value={seller} maxLength={800} onChange={event => setSeller(event.target.value)} aria-describedby={!sellerOk ? "seller-hint" : undefined} />
@@ -138,6 +142,7 @@ export function EngagePanel({ domain, profile }: { domain: string; profile?: str
               {ROLES.map(role => <option key={role}>{role}</option>)}
               <option value="custom">Other role…</option>
             </select>
+            {persona.trim().length >= 2 && <Link className="underline" href={"/chat?" + peopleQuery}>Find this person in Apollo</Link>}
             {customRole && <Input aria-label="Custom recipient role" placeholder="Enter a role" value={persona} maxLength={80} onChange={event => setPersona(event.target.value)} />}
           </div>
           <fieldset className="compose-field">
@@ -244,7 +249,7 @@ export function EngagePanel({ domain, profile }: { domain: string; profile?: str
 
                 {/* Why each claim is allowed: the evidence behind it. */}
                 <details className="draft-citations lg:col-span-2">
-                  <summary>Evidence and suggested contacts</summary>
+                  <summary>Draft evidence and suggested roles</summary>
                   <div>
                     <p className="text-xs font-medium text-zinc-300">Citations</p>
                     <ul className="mt-2 space-y-2.5">

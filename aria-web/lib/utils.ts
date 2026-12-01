@@ -1,6 +1,14 @@
 // Small helpers used by both the browser code and the server routes.
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
+import type { MatchWarning } from "./types";
+
+// Display the provider's explanation for both current and previously saved warnings.
+export function matchWarningText(warning?: MatchWarning | null): string | undefined {
+  if (!warning) return undefined;
+  const message = typeof warning === "string" ? warning : warning.message;
+  return typeof message === "string" && message.trim() ? message : "The company match needs review.";
+}
 
 // Join Tailwind class names, letting later classes win over earlier ones ("px-2" then "px-4" -> "px-4").
 export function cn(...inputs: ClassValue[]) {

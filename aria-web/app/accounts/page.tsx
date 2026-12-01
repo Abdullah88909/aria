@@ -7,7 +7,7 @@ import { ArrowDownRight, ArrowUpRight, ChevronRight, Info, MessageSquare, Play, 
 import { api } from "@/lib/client";
 import { loadRun, saveRun, type AccountsRun } from "@/lib/run-store";
 import type { ApiError, ScoreResponse, ScoreResult, SignalsResponse } from "@/lib/types";
-import { cn, isDomain, tidyDomain } from "@/lib/utils";
+import { cn, isDomain, matchWarningText, tidyDomain } from "@/lib/utils";
 import { Badge, Button, Card, CardContent, Skeleton, buttonClass } from "@/components/ui";
 import { PageHeader } from "@/components/page-header";
 import { DomainInput } from "@/components/domain-input";
@@ -234,7 +234,7 @@ function Accounts() {
                           </td>
                           <td className="px-3 py-2.5">
                             {row.error ? (
-                              <span className="inline-flex items-center gap-1.5 text-xs text-amber-400/80" title={row.match_warning ?? row.error.reason ?? undefined}>
+                              <span className="inline-flex items-center gap-1.5 text-xs text-amber-400/80" title={matchWarningText(row.match_warning) ?? row.error.reason ?? undefined}>
                                 <TriangleAlert className="h-3 w-3" />
                                 {row.error.code === "CLAY_NOT_FOUND" ? "Not found" : "Mismatch"}
                               </span>

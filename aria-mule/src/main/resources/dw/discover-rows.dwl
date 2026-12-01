@@ -8,10 +8,11 @@ fun numOrNull(v) = if (v is Number) v else (try(() -> v as Number).result defaul
 // Text or null.
 fun textOrNull(v) = if (v is String) v else if (v == null) null else (try(() -> v as String).result default null)
 ---
-((vars.discoverRanked.rows default []) filter ((r) -> (r is Object) and (r.domain is String))) map ((r) -> {
+((vars.discoverRanked.eligible default vars.discoverRanked.rows default []) filter ((r) -> (r is Object) and (r.domain is String))) map ((r) -> {
   // Domain (always text here).
   qualification: r.qualification,
   breakdown: r.breakdown,
+  (observations: r.observations) if (r.observations is Array),
   data_coverage: r.data_coverage,
   domain: r.domain as String,
   // Company name or null.

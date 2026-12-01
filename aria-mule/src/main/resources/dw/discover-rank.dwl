@@ -16,6 +16,7 @@ var ranked = kept orderBy ((r) -> r.domain as String) orderBy ((r) -> -(sortNum(
 ---
 {
   // Highest score first, then strongest signals, then domain A-Z (so the order is stable).
+  eligible: ranked,
   rows: ranked filter ((r,i) -> i < (vars.discoverRequest.limit default 25)),
   research: (rows filter ((r) -> not (["match","outside"] contains r.qualification.status))) map ((r) -> {domain: r.domain, reason: r.qualification.reason default "Qualification incomplete"}),
   outside: sizeOf(rows filter ((r) -> r.qualification.status == "outside")),

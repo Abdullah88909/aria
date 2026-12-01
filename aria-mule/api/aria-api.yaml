@@ -1,0 +1,48 @@
+openapi: 3.1.0
+info:
+  title: ARIA discovery evidence
+  version: 1.0.0
+paths:
+  /api/v1/companies/discover:
+    post:
+      description: Search companies using a saved profile. Evidence fields are additive.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                profileId: {type: string}
+                limit: {type: integer, minimum: 1, maximum: 25}
+      responses:
+        '200':
+          description: Qualified accounts in ranked order
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        signal_strength: {type: number}
+                        signals_status: {type: string}
+                        priority_matches: {type: integer, minimum: 0}
+                        observations:
+                          type: array
+                          items:
+                            type: object
+                            required: [signal, status, evidence]
+                            properties:
+                              signal: {type: string}
+                              status: {enum: [detected, not_detected, not_available]}
+                              evidence: {type: string}
+                              priority: {type: [string, 'null']}
+                              relevance: {type: [string, 'null']}
+                              source_url: {type: [string, 'null']}
+                              as_of: {type: [string, 'null']}
+        default:
+          description: Request, configuration, quota or provider error

@@ -23,11 +23,11 @@ var mapsOn   = vars.mapsEnabled   default false
     // Company rules only when company_research is switched on.
     ++ (if (clayOn) " For a general company overview, FIRST call company_research with the company's web domain (for example stripe.com). If the user gives only a company name, infer its main web domain yourself. Call company_research once per company. Then use web_search only for extra or recent information that company_research did not cover. In your answer, cite both: the Clay company profile and the web results you used."
       // ICP rules: fit questions go to icp_score, which already contains the profile.
-      ++ " For questions about whether a company is a good fit, its ICP fit, or how strong a prospect it is, call icp_score with the domain INSTEAD of company_research (icp_score already includes the company profile, so do not call company_research for the same domain). Explain the score using its breakdown, name any missing_data, and say that Clay data can be out of date. If the user names a saved ICP profile, pass it as profile."
+      ++ " When the question includes a saved fit score for the same account and profile, report that historical assessment and its supplied points. Only obtain a new score if the user asks for reassessment, and label it separately. Otherwise, for a fit question without a supplied score, call icp_score with the domain INSTEAD of company_research (icp_score already includes the company profile, so do not call company_research for the same domain). Explain the score using its breakdown, name any missing_data, and say that Clay data can be out of date. Pass the selected ICP profile ID as profile."
       // Buying-signal rules.
-      ++ " For questions about buying signals, intent, timing or why now for a company, call buying_signals with the domain (it already includes the company lookup). Explain each signal's status, strength, evidence and date, cite its source_url, and say that not_available means unknown, not negative."
+      ++ " For questions about buying signals, intent, timing or why now for a company, call buying_signals with the domain (it already includes the company lookup). Lead with dated evidence relevant to the stated buyer or offer, cite its source_url, distinguish a suggested role from an identified person, and say that not_available means unknown, not negative."
       // Discovery rules (0.7.0).
-      ++ " To FIND new companies that fit a saved ICP profile, call discover_companies with the profile name (default for the built-in ICP). Only talk about companies it returns; never add companies of your own." else "")
+      ++ " To FIND new companies that fit a saved ICP profile, call discover_companies with the selected saved profile ID. Only talk about companies it returns; never add companies of your own." else "")
     // Closing instruction.
     ++ " Base your answer on the tool results and keep it concise.",
   // The tools the model may ask for: web_search, plus company_research when Clay is set up. Mule checks every request anyway.
@@ -71,7 +71,7 @@ var mapsOn   = vars.mapsEnabled   default false
     // Third tool, only when the clay.apiKey property is set.
     name: "icp_score",
     // What the tool does and when to use it.
-    description: "Score how well one company fits ARIA's ideal customer profile (likely MuleSoft buyer) from Clay data. Returns score 0-100, tier A-D, a breakdown per criterion (size, industry, revenue, region, tech stack), missing data, and the key company profile fields. Use this for fit / ICP / prospect-quality questions; it already includes the profile, so do not also call company_research for the same domain.",
+    description: "Calculate a fresh score against the seller-selected ICP using Clay data. Returns score 0-100, tier A-D, a breakdown per criterion (size, industry, revenue, region, tech stack), missing data, and the key company profile fields. Use this when a new fit score is needed; it already includes the profile, so do not also call company_research for the same domain.",
     // The shape of the input: one object with a domain string.
     input_schema: {
       // The input is a JSON object.
@@ -81,7 +81,7 @@ var mapsOn   = vars.mapsEnabled   default false
         // domain: the company's web address without https:// or paths.
         domain: {"type": "string", description: "The company's web domain, like stripe.com (no https://, no path)."},
         // profile: optional saved ICP profile name.
-        profile: {"type": "string", description: "Optional saved ICP profile name (lower-case letters, digits, hyphens). Leave out to use the default ICP."}
+        profile: {"type": "string", description: "Use the selected saved ICP profile ID (lower-case letters, digits, hyphens)."}
       },
       // domain is mandatory.
       required: ["domain"]
@@ -115,7 +115,7 @@ var mapsOn   = vars.mapsEnabled   default false
       // Two fields.
       properties: {
         // profile: the saved ICP profile name.
-        profile: {"type": "string", description: "Saved ICP profile name (lower-case letters, digits, hyphens), or default for the built-in ICP."},
+        profile: {"type": "string", description: "Selected saved ICP profile ID (lower-case letters, digits, hyphens)."},
         // limit: how many companies.
         limit: {"type": "integer", description: "How many companies to find, 1 to 5 (default 5)."}
       },
@@ -126,10 +126,11 @@ var mapsOn   = vars.mapsEnabled   default false
   // AC-123: apollo_research tool — only when apollo.apiKey is set.
   ++ (if (apolloOn) [{
     name: "apollo_research",
-    description: "Look up decision-makers, tech stack, and funding for a company by domain. Returns up to 3 contacts (name, title, LinkedIn), the tools they use, and their latest funding round.",
+    description: "Look up a company by domain. For a request about who to contact, include the relevant buyer job title from the seller context to search Apollo people at the confirmed employer. Report returned names exactly as provided; a first name alone is a partial identity. Cite source_url. If unavailable, identify the suggested role and say no person was verified.",
     input_schema: {
       "type": "object",
       properties: {
+        title: {"type": "string", description: "Job title to find at this company, 2 to 80 characters. Omit for organization-only research."},
         domain: {"type": "string", description: "The company's web domain, like stripe.com (no https://, no path)."}
       },
       required: ["domain"]

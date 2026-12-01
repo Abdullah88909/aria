@@ -124,6 +124,7 @@ var lines = {(good map ((i) -> {(lower(trim(i.domain as String))): do { var w = 
 {
   // The lines.
   lines: lines,
+  (observations: {(good map ((i) -> {(lower(trim(i.domain))): i.observations default []}))}) if (not isEmpty(good filter ((i) -> i.observations is Array))),
   // ok when at least one line is usable.
   status: if (isEmpty(lines)) "ai_no_usable_lines" else "ok",
   // Safe reason code when nothing parsed.

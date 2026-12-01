@@ -13,6 +13,8 @@ var sum = if ((sr is Object) and (sr.summary is Object)) sr.summary else {}
   // The company's domain.
   verification_failed: vars.stageRecord.unavailable default false,
   qualification: vars.qualification,
+  // Save exactly what was observed during this search.
+  (observations: sr.signals) if (sr.signals is Array),
   breakdown: vars.icpScore.breakdown default [],
   data_coverage: vars.icpScore.data_coverage,
   domain: c.domain default null,

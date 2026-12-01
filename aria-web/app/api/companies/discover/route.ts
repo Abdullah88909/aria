@@ -4,7 +4,7 @@
 import { ariaRequest, isSampleRequest, json, respond, sampleJson } from "@/lib/server/aria";
 import { asObject, badRequest, readJson } from "@/lib/server/validate";
 import { PROFILE_NAME_RE } from "@/lib/icp";
-import type { DiscoverFilters, DiscoverItem, DiscoverMeta, DiscoverResponse } from "@/lib/types";
+import type { DiscoverFilters, DiscoverItem, DiscoverMeta, DiscoverResponse, Signal } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,6 +20,18 @@ function comingSoon(upstreamStatus: number | null, profile: string): DiscoverRes
 const strings = (v: unknown, max: number) =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.length > 0 && x.length <= 80).slice(0, max) : undefined;
 
+// Keep sourced observations readable even if an older provider omits optional fields.
+function observation(raw: unknown): Signal | null {
+  const s = asObject(raw);
+  if (!s || typeof s.signal !== "string" || typeof s.evidence !== "string") return null;
+  if (s.status !== "detected" && s.status !== "not_detected" && s.status !== "not_available") return null;
+  return {signal: s.signal, status: s.status, evidence: s.evidence, strength: typeof s.strength === "number" ? s.strength : 0,
+    as_of: typeof s.as_of === "string" ? s.as_of : null, source_url: typeof s.source_url === "string" && /^https?:\/\//i.test(s.source_url) ? s.source_url : null,
+    rule: typeof s.rule === "string" ? s.rule : "", priority: typeof s.priority === "string" ? s.priority : null,
+    relevance: typeof s.relevance === "string" ? s.relevance : null, quote: typeof s.quote === "string" ? s.quote : null,
+    method: s.method === "ai_verified" ? "ai_verified" : "rules"};
+}
+
 // Accept a few likely field names, since the real response shape isn't final.
 function toItem(raw: unknown): DiscoverItem | null {
   const o = asObject(raw);
@@ -33,6 +45,10 @@ function toItem(raw: unknown): DiscoverItem | null {
   const why = o.why_fits ?? o.why ?? o.reason ?? null;
   return {
     domain: o.domain,
+    observations: Array.isArray(o.observations) ? o.observations.map(observation).filter((s): s is Signal => s !== null) : undefined,
+    signal_strength: typeof o.signal_strength === "number" ? o.signal_strength : undefined,
+    signals_status: typeof o.signals_status === "string" ? o.signals_status : undefined,
+    priority_matches: typeof o.priority_matches === "number" ? o.priority_matches : undefined,
     breakdown: o.breakdown as DiscoverItem["breakdown"],
     missing_data: o.missing_data.filter((x): x is string => typeof x === "string"),
     data_coverage: typeof o.data_coverage === "number" ? o.data_coverage : null,
