@@ -1,4 +1,5 @@
 %dw 2.0
+import first from dw::core::Strings
 output application/java
 import try from dw::Runtime
 // Accept interpretations only for the supplied account, observation and seller preference.
@@ -11,7 +12,7 @@ fun annotate(s, candidates) = do {
   var dated = observed != null and observed <= (now() as Date) and ((s.source_url default "") matches /^https?:\/\/.+/)
   var priority = if (dated and s.status == "detected" and (note.preference is String) and (preferences contains note.preference)) note.preference else null
   ---
-  s ++ {offer_link: (dated and s.status == "detected" and note.reason != null and note.related == true), priority: priority, relevance: if (note == null or (note.preference != null and priority == null)) null else note.reason[0 to 199]}
+  s ++ {offer_link: (dated and s.status == "detected" and note.reason != null and note.related == true), priority: priority, relevance: if (note == null or (note.preference != null and priority == null)) null else first(trim(note.reason), 200)}
 }
 var reviewed = (vars.discoverRows default []) map ((r) -> do {
   var observations = (r.observations default []) map ((s) -> annotate(s, notes[r.domain] default []))
@@ -24,7 +25,7 @@ var reviewed = (vars.discoverRows default []) map ((r) -> do {
     else if (hasReason and proposed.action == "Contact" and (not isEmpty(supported))) "Contact"
     else if (hasReason and (["Watch","Research"] contains proposed.action)) proposed.action
     else if (r.signals_status != "ran" or not isEmpty(r.missing_data default [])) "Research" else "Watch"
-  var explanation = if (hasReason and proposed.action == action) trim(proposed.reason)[0 to 249]
+  var explanation = if (hasReason and proposed.action == action) first(trim(proposed.reason), 250)
     else if (action == "Research") if (r.qualification.status != "match") r.qualification.reason default "Qualification incomplete" else "Review the missing facts before choosing an outreach time."
     else "The search has not established an outreach trigger for this offer."
   ---

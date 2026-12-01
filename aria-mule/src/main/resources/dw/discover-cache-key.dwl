@@ -6,7 +6,7 @@ output text/plain
 // Bring in the SHA-1 helper.
 import SHA1 from dw::Crypto
 // Everything that changes the answer, as one line of JSON.
-var basis = write({schema: 4, icp: vars.icp, profile: vars.icpProfile, limit: vars.discoverRequest.limit, filters: vars.discoverRequest.filters, provider: vars.discoverConfig.provider, why: vars.discoverWithWhy default false}, "application/json", {indent: false})
+var basis = write({schema: 5, icp: vars.icp, profile: vars.icpProfile, limit: vars.discoverRequest.limit, filters: vars.discoverRequest.filters, provider: vars.discoverConfig.provider, why: vars.discoverWithWhy default false}, "application/json", {indent: false})
 ---
 // The key.
 "discover-" ++ SHA1(basis as Binary {encoding: "UTF-8"})

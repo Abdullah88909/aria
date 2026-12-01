@@ -287,7 +287,13 @@
       <try>
         <ee:transform><ee:message><ee:set-payload resource="dw/seller-plan-request.dwl"/></ee:message></ee:transform>
         <flow-ref name="aria-seller-model" target="plannerReply"/>
-        <error-handler><on-error-continue type="ANY" logException="false"><logger level="WARN" message="Discovery planner unavailable; using approved criteria."/></on-error-continue></error-handler>
+        <error-handler>
+          <on-error-continue type="ANY" logException="false">
+            <!-- Preserve the failure category without exposing the provider response. -->
+            <set-variable variableName="plannerError" value="#[error.errorType.identifier]" />
+            <logger level="WARN" message='#["Discovery planner failed: " ++ vars.plannerError ++ ", correlation_id=" ++ correlationId]' />
+          </on-error-continue>
+        </error-handler>
       </try>
     </when></choice>
     <set-payload value="#[vars.plannerReply]"/>
