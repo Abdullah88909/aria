@@ -610,6 +610,15 @@ check('discover clay query: regions + min_employees from filters override the IC
 icp_kw = copy.deepcopy(ICP); icp_kw['criteria'][1]['groups'][0]['keywords'] = ['fintech', 'banking']
 q2 = run('discover-clay-query.dwl', {}, {'icp': icp_kw, 'discoverRequest': dv({'profileId': 'x1', 'filters': {'min_employees': 0}}), 'aiIndustries': ['Banking']})
 check('discover clay query: aiIndustries used directly; min_employees 0 drops the size clause', q2['used']['industries'] == ['Banking'] and 'estimated_employee_count' not in q2['query'])
+# A scoring keyword alone is never a provider filter.
+legacy_query = run('discover-clay-query.dwl', {}, {'icp': icp_kw, 'discoverRequest': d_ok})
+check('Legacy scoring keywords never become Clay industries', legacy_query['used']['industries'] == [])
+# Clay may correct case, but cannot choose a different industry for the seller.
+def clay_correction(industry, suggestions):
+    message = f'Invalid value "{industry}" for field \'industry\'. Use one of: ' + ', '.join(json.dumps(x) for x in suggestions) + '.'
+    return run('discover-clay-correction.dwl', {'message': message}, {'clayQuery': {'used': {'industries': [industry, 'Retail']}}})
+check('Clay casing repair preserves every other filter value', clay_correction('mining', ['Mining', 'Data Mining']) == ['Mining', 'Retail'])
+check('A different industry is never silently substituted', clay_correction('dental clinics', ['Health Care', 'Dental Practices']) is None)
 ck = lambda lim, prov='clay': run_text('discover-cache-key.dwl', {'icp': ICP, 'icpProfile': 'default', 'discoverRequest': dv({'profileId': 'default', 'limit': lim}), 'discoverConfig': {'provider': prov}})
 def run_text(script, vars_):
     src = open(f'{D}/{script}').read()
@@ -806,6 +815,8 @@ check('0.7.1 fix3: rows guard: non-text signals dropped, facts {}, signal_streng
 check('0.7.1 fix3: rank accepts parallel-foreach messages ({payload}) and plain rows, odd scores sort last', [r['domain'] for r in run('discover-rank.dwl', [{'payload': R('a.com', 50, 'C')}, R('b.com', 'x', None), R('c.com', 90, 'A')], {'discoverRequest': {}})['rows']] == ['c.com', 'a.com', 'b.com'])
 G = lambda **kw: run('discover-gate.dwl', {}, kw)
 okreq = {'ok': True, 'profileId': 'default', 'limit': 3, 'filters': {}}
+# Both discovery entry points share this gate before provider access.
+check('A saved profile without buyer requirements requires review', G(discoverRequest=okreq, icp=icp_kw, icpResolve={'ok':True}, discoverConfig={'provider':'clay','clayKeySet':True})['error'] == 'ICP_REVIEW_REQUIRED')
 check('0.7.1 fix3: gate: 400 bad body, profile error passes through, 501 unknown provider, 503 no Clay key, null when ready', G(discoverRequest={'ok': False, 'message': 'bad'})['status'] == 400 and G(discoverRequest=okreq, icpResolve={'ok': False, 'status': 404, 'error': 'ICP_PROFILE_NOT_FOUND', 'message': 'm'})['error'] == 'ICP_PROFILE_NOT_FOUND' and G(discoverRequest=okreq, icpResolve={'ok': True}, discoverConfig={'provider': 'zoominfo'})['status'] == 501 and G(discoverRequest=okreq, icpResolve={'ok': True}, discoverConfig={'provider': 'clay', 'clayKeySet': False})['error'] == 'CLAY_NOT_CONFIGURED' and G(discoverRequest=okreq, icpResolve={'ok': True}, discoverConfig={'provider': 'mock'}) is None)
 check('0.7.1 fix3: budget outcome 429 only for clay; provider outcome passes errors, null on success', run('discover-budget-outcome.dwl', {}, {'discoverConfig': {'provider': 'clay'}, 'budgetCheck': b1})['error'] == 'CLAY_BUDGET_EXHAUSTED' and run('discover-budget-outcome.dwl', {}, {'discoverConfig': {'provider': 'mock'}, 'budgetCheck': b1}) is None and run('discover-provider-outcome.dwl', {}, {'providerResult': pe['402']})['status'] == 429 and run('discover-provider-outcome.dwl', {}, {'providerResult': p_doc}) is None)
 hr_e = run('discover-http-reply.dwl', {}, {'discoverOutcome': {'ok': False, 'status': 502, 'error': 'PROVIDER_ERROR', 'message': 'm'}})
@@ -2510,6 +2521,10 @@ check('AC-168: non-text content block → ai_driven=false', resp_no_text.get('ai
 # The demo regression spans provider identity, qualification, ranking and the saved assessment.
 stage_icp = json.load(open(REPO + '/tests/fixtures/funding-stage-icp.json'))
 check('Series A–E demo profile validates', run('icp-validate.dwl', {}, {'icpCandidate': stage_icp})['ok'])
+# Editing a saved profile starts from the same words the seller approved.
+described = dict(stage_icp, description='We sell to startups across industries.')
+saved = run('icp-validate.dwl', {}, {'icpCandidate': described})['icp']
+check('Saving retains the buyer description and the complete requirements', saved['description'] == described['description'] and saved['intent'] == described['intent'])
 demo_vars = {'icp': stage_icp, 'candidate': {'domain':'arc.example','found': True}}
 def funding_lookup(domain, events, **fields):
     return run('apollo-response.dwl', {'organization': dict(primary_domain=domain, funding_events=events, **fields)}, {})
@@ -2537,6 +2552,9 @@ check('Candidate 11 wins Top 10; unknown and excluded candidates stay separate',
 clean = run('discover-rows.dwl',{},dict(discoverRanked=ranked))
 snapshot = run('discover-response.dwl',{},dict(discoverRows=clean))['results'][0]
 check('Saved search response preserves the assessment exactly',all(snapshot[k] == verified[k] for k in ('domain','score','tier','qualification','breakdown','missing_data','data_coverage')))
+# The alternate provider uses the buyer requirements even when no funding round was requested.
+buyer_search = run_text('discover-buyer-search-text.dwl', {'icp':{'intent':{'buyer':'Independent practices','industries':['Dental Practices']}},'clayQuery':{'used':{'countries':['Canada']}}})
+check('Unmapped industry search preserves sector and geography', buyer_search.strip() == 'Independent practices. Dental Practices. Canada')
 seed_profile = dict(stage_icp, name='Seed buyers', intent=dict(stage_icp['intent'], stages=['Seed']))
 check('Changing the target stage changes which companies qualify',
       run('discover-qualification.dwl',{},dict(demo_vars,icp=seed_profile,stageRecord=funding_lookup('arc.example',[early])))['status']=='match' and

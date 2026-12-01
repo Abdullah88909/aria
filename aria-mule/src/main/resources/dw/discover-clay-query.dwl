@@ -13,7 +13,7 @@ fun criterion(id) = (crit filter ((c) -> c.id == id))[0] default null
 // The group with the most points in a criterion (the best-fit group), or null.
 fun topGroup(c) = ((c.groups default []) orderBy ((g) -> -((g.points default 0) as Number)))[0] default null
 // Industries from Claude's ICP understanding (set by discover.xml before this runs); empty = no industry filter.
-var industries = if (vars.icp.intent == null and vars.aiIndustries == null) ((topGroup(criterion("industry")).keywords default []) filter ((x,i) -> i < 10)) else if (vars.aiIndustries is Array)
+var industries = if (vars.aiIndustries is Array)
   ((vars.aiIndustries filter ((i) -> (i is String) and not isEmpty(trim(i as String)))) distinctBy ((x) -> x)) filter ((x, i) -> i < 10)
   else []
 // Short country codes and other spellings -> the country name Clay uses.

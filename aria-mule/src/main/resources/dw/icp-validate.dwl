@@ -111,6 +111,7 @@ var errors = if (not (x is Object)) ["the ICP must be a JSON object like icp.jso
   else (if (isText(x.name, 60)) [] else ["name must be text up to 60 characters"])
     ++ (if (isText(x.version, 40)) [] else ["version must be text up to 40 characters"])
     ++ (if ((x.data_note == null) or isText(x.data_note, 300)) [] else ["data_note must be text up to 300 characters"])
+    ++ (if (x.description == null or isText(x.description, 2000)) [] else ["description must be text up to 2000 characters"])
     // Optional pain points: a list of up to 10 short texts.
     ++ (if ((x.pain_points == null) or ((x.pain_points is Array) and (sizeOf(x.pain_points) <= 10) and isEmpty(x.pain_points filter ((pp) -> not isText(pp, 200))))) [] else ["pain_points must be a list of up to 10 texts, each up to 200 characters"])
     ++ (if ((x.criteria is Array) and (not isEmpty(x.criteria)) and (sizeOf(x.criteria) <= maxCriteria)) [] else ["criteria must be a list of 1 to " ++ (maxCriteria as String) ++ " criteria"])
@@ -132,6 +133,8 @@ var errors = if (not (x is Object)) ["the ICP must be a JSON object like icp.jso
     name: trim(x.name as String),
     // Version text.
     version: trim(x.version as String),
+    // Keep the original buyer description for later edits.
+    (description: trim(x.description)) if (x.description is String),
     // Optional note shown with results.
     data_note: x.data_note default "Company data comes from Clay and can be out of date. Missing data scores 0 and is listed in missing_data, never guessed.",
     // Optional pain points (kept only when given).

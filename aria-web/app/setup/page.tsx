@@ -7,7 +7,7 @@ import { Suspense, useEffect, useRef, useState, type Dispatch, type SetStateActi
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ArrowRight, Check, ChevronDown, FileJson, Info, LoaderCircle, Lock, RefreshCw, Sparkles, Trash2, WandSparkles } from "lucide-react";
-import { api } from "@/lib/client";
+import { api, isSampleMode } from "@/lib/client";
 import {
   CRITERIA, DESC_MAX, DESC_MIN, EMPLOYEE_OPTIONS, FUNDING_OPTIONS, LEVELS, type Level, NOT_WEIGHTED_LABEL, REGIONS, REGION_KEYS, REVENUE_OPTIONS, RESERVED_PROFILE_NAMES, TEMPLATE_NOTES, TEMPLATE_SUMMARY, WEIGHTS_NOTE,
   describeTarget, icpToProposal, normalizeWeights, proposalToIcp, slugify, templateProposal, validProfileName, weightTotal,
@@ -81,7 +81,7 @@ function Setup() {
     if (review && validProfileName(review)) { void loadProfile(review, true); return; }
     const d = params.get("describe");
     if (d) setDescription(d);
-    if (params.get("template") === "1") show(templateProposal(), null);
+    if (params.get("template") === "1" && isSampleMode()) show(templateProposal(), null);
     else if (d && params.get("propose") === "1") void propose(d, "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
@@ -113,11 +113,12 @@ function Setup() {
     if (!r.ok) return setListError(r.error);
     const isDefault = RESERVED_PROFILE_NAMES.includes(name);
     const p = isDefault ? { ...icpToProposal(r.data.icp, "template", TEMPLATE_NOTES), summary: TEMPLATE_SUMMARY } : icpToProposal(r.data.icp, "profile");
-    if (review && !p.reviewedIcp?.intent) {
+    if ((review || !isSampleMode()) && !p.reviewedIcp?.intent) {
       setProposal(null);
-      setDescription("");
+      setDescription(r.data.icp.description ?? "");
+      setSaved(null);
     } else show(p, null);
-    if (p.reviewedIcp?.intent) setDescription(p.reviewedIcp.intent.offer + ". We sell to " + p.reviewedIcp.intent.buyer);
+    if (p.reviewedIcp?.intent) setDescription(p.reviewedIcp.description ?? (p.reviewedIcp.intent.offer + ". We sell to " + p.reviewedIcp.intent.buyer));
     setNameTouched(!isDefault);
     setProfileName(isDefault ? slugify(p.name) : name);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -212,10 +213,14 @@ function Setup() {
                   <Card id="profile-review"><CardHeader><CardTitle>{proposal.name}</CardTitle></CardHeader><CardContent className="space-y-4">
                     <p><strong>Your offer</strong> · {proposal.reviewedIcp.intent.offer}</p>
                     <p><strong>Buyer</strong> · {proposal.reviewedIcp.intent.buyer}</p>
-                    <p>Funding rounds: {proposal.reviewedIcp.intent.stages.join(", ") || "Unspecified"} · Industries: {proposal.reviewedIcp.intent.industries.join(", ") || "Unspecified"} · Countries: {proposal.reviewedIcp.intent.countries.join(", ") || "Unspecified"}</p>
-                    <p>Employees: {proposal.reviewedIcp.intent.minEmployees ?? "Any minimum"} to {proposal.reviewedIcp.intent.maxEmployees ?? "any maximum"}</p>
-                    {!!proposal.reviewedIcp.intent.other.length && <p>Requires additional research: {proposal.reviewedIcp.intent.other.join("; ")}</p>}
-                    <p>Optional buying signals: {proposal.reviewedIcp.intent.signals.join(", ") || "Unspecified"}</p>
+                    {/* Show only the requirements this seller actually supplied. */}
+                    {!!proposal.reviewedIcp.intent.stages.length && <p>Funding rounds · {proposal.reviewedIcp.intent.stages.join(", ")}</p>}
+                    {!!proposal.reviewedIcp.intent.industries.length && <p>Industries · {proposal.reviewedIcp.intent.industries.join(", ")}</p>}
+                    {!!proposal.reviewedIcp.intent.countries.length && <p>Countries · {proposal.reviewedIcp.intent.countries.join(", ")}</p>}
+                    {proposal.reviewedIcp.intent.minEmployees != null && <p>Minimum employees · {proposal.reviewedIcp.intent.minEmployees}</p>}
+                    {proposal.reviewedIcp.intent.maxEmployees != null && <p>Maximum employees · {proposal.reviewedIcp.intent.maxEmployees}</p>}
+                    {!!proposal.reviewedIcp.intent.other.length && <p>Requires additional research · {proposal.reviewedIcp.intent.other.join("; ")}</p>}
+                    {!!proposal.reviewedIcp.intent.signals.length && <p>Optional buying signals · {proposal.reviewedIcp.intent.signals.join(", ")}</p>}
                     <Label htmlFor="buyer-edit">Revise the buyer description</Label>
                     <Textarea id="buyer-edit" value={tweak} onChange={e => setTweak(e.target.value)} placeholder={proposal.reviewedIcp.intent.buyer} />
                     <Button disabled={!!proposing || !tweak.trim() || tweak.trim() === proposal.reviewedIcp.intent.buyer} onClick={() => propose(description || JSON.stringify(proposal.reviewedIcp?.intent), tweak)}>Update profile preview</Button>

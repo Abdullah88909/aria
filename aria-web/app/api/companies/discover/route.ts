@@ -62,7 +62,7 @@ function readMeta(d: Record<string, unknown>): DiscoverMeta | null {
 export async function POST(req: Request) {
   const body = asObject(await readJson(req));
   if (!body) return badRequest({ error: "INVALID_REQUEST", message: "Send a JSON object." });
-  const profileId = typeof body.profileId === "string" && body.profileId ? body.profileId : "default";
+  const profileId = typeof body.profileId === "string" ? body.profileId : "";
   if (!PROFILE_NAME_RE.test(profileId)) return badRequest({ error: "INVALID_PROFILE_NAME", message: "Pick a saved ICP profile." });
   const limit = Number(body.limit ?? 10);
   if (!Number.isInteger(limit) || limit < 1 || limit > 25) return badRequest({error:"INVALID_LIMIT", message:"Choose 1 to 25 companies."});

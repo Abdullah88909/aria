@@ -488,6 +488,13 @@ if ((body is Object) and (body.icp is Object)) body.icp else body]]></ee:set-var
             <!-- Explain. -->
             <set-payload value="#[output application/json --- {error: 'INVALID_ICP', message: 'The ICP is not valid.', reasons: vars.icpCheck.errors, correlation_id: correlationId}]" />
           </when>
+          <!-- Older editors can discard buyer requirements when they rebuild a draft. -->
+          <when expression="#[vars.icpCheck.icp.intent == null]">
+            <!-- Reject the incomplete save before it can replace the stored profile. -->
+            <set-variable variableName="httpStatus" value="#[400]" />
+            <!-- Tell the seller how to recover in the current editor. -->
+            <set-payload value="#[output application/json --- {error: 'ICP_REVIEW_REQUIRED', message: 'This editor submitted scoring criteria without a buyer description. Open the current ARIA editor and regenerate the profile before saving.', correlation_id: correlationId}]" />
+          </when>
           <!-- New name but already 20 saved: 409. -->
           <when expression="#[(not vars.profileExists) and (sizeOf(vars.profileKeys default []) &gt;= 20)]">
             <!-- Answer 409 Conflict. -->

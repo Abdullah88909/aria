@@ -143,7 +143,7 @@ export default function FindCompaniesPage() {
                   </fieldset>
                 </div>
               </details>
-              <Button className="search-submit" onClick={find} disabled={!!startedAt || !profile}>
+              <Button className="search-submit" onClick={find} disabled={!!startedAt || !profile || selected?.needs_buyer_review}>
                 {startedAt ? "Finding companies…" : "Find matching companies"}<ArrowRight size={17} aria-hidden />
               </Button>
             </div>

@@ -1,13 +1,13 @@
 // POST /api/icp/propose {description, level?, tweak?, previous?} -> an ICP proposal.
 // Backend 0.7.0+: calls the real aria-mule POST /api/v1/icp/propose {businessDescription, level?}.
-// Older backend (Mule answers 404 or 501): asks /api/v1/ask for JSON, then ARIA's template rules.
+// Only explicit sample mode can generate a template.
 // Any OTHER error is shown as-is (no silent fallback).
 import { DESC_MAX as MAX_DESC, DESC_MIN as MIN_DESC, icpToProposal, type Level, type ProposeResponse } from "@/lib/icp";
-import { buildAiQuestion, parseAiProposal, sanitizeProposal, templateFromDescription } from "@/lib/propose";
+import { sanitizeProposal, templateFromDescription } from "@/lib/propose";
 import { ariaRequest, isSampleRequest, json, respond, sampleJson } from "@/lib/server/aria";
 import { sleep } from "@/lib/server/sample";
 import { asObject, badRequest, readJson } from "@/lib/server/validate";
-import type { AskResponse, Icp } from "@/lib/types";
+import type { Icp } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -43,10 +43,15 @@ export async function POST(req: Request) {
   if (r.ok) {
     const d = (asObject(r.data) ?? {}) as Record<string, unknown>;
     const draft = asObject(d.draft) as unknown as Icp | null;
-    if (!draft || !Array.isArray(draft.criteria)) {
-      return json({ error: "BAD_UPSTREAM_REPLY", message: "The ARIA backend answered without a draft profile.", correlation_id: r.correlationId, status: 502 }, 502);
+    const intent = draft?.intent;
+    // Reject missing buyer fields before a malformed draft reaches the review screen.
+    if (!draft || !Array.isArray(draft.criteria) || !intent || typeof intent.buyer !== "string" || !intent.buyer.trim()
+      || typeof intent.offer !== "string" || ![intent.stages, intent.industries, intent.countries, intent.other, intent.signals]
+        .every(values => Array.isArray(values) && values.every(value => typeof value === "string"))) {
+      return json({ error: "BAD_UPSTREAM_REPLY", message: "The ARIA backend returned a draft without confirmed buyer requirements. Generate the profile again after checking the backend version.", correlation_id: r.correlationId, status: 502 }, 502);
     }
-    const p = icpToProposal(draft, "ai");
+    // Keep the seller’s words available when the saved profile is opened for review.
+    const p = icpToProposal({ ...draft, description: businessDescription }, "ai");
     const reply: ProposeResponse = {
       proposal: { ...p, summary: p.summary || description.slice(0, 300), level: (LEVELS.includes(d.level as Level) ? d.level : level) as Level | undefined },
       ai: {
@@ -61,17 +66,5 @@ export async function POST(req: Request) {
     };
     return json(reply);
   }
-  // Anything other than "endpoint doesn't exist" is a real error: show it.
-  if (r.status !== 404 && r.status !== 501) return respond(r);
-
-  // 2) Older backend: ask the agent for JSON, then template rules.
-  const old = await ariaRequest("/api/v1/ask", "POST", { question: buildAiQuestion(description, previous, tweak) });
-  if (!old.ok) return json(fallback(`This backend has no ICP-propose endpoint and the AI request failed (${old.error.error}), so ARIA used its built-in template rules.`));
-  const data = (old.data ?? {}) as Partial<AskResponse>;
-  const parsed = parseAiProposal(String(data.answer ?? ""));
-  if (!parsed) return json(fallback("This backend has no ICP-propose endpoint and the AI's answer couldn't be read as a profile, so ARIA used its built-in template rules."));
-  return json({
-    proposal: { ...parsed, summary: parsed.summary || description.slice(0, 300) },
-    ai: { used: true, via: "ask", model: data.model ?? null, correlation_id: data.correlation_id ?? null, tools_used: data.tools_used ?? [] },
-  } satisfies ProposeResponse);
+  return respond(r);
 }

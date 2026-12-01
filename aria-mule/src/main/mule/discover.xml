@@ -728,14 +728,7 @@
     <choice>
       <!-- Mock: fictional, labelled companies from a file; no Clay results used. -->
       <when expression="#[vars.discoverConfig.provider == 'exa']">
-        <try>
-          <http:request method="POST" config-ref="ARIA_Exa_API" path="/search" responseTimeout="15000">
-            <http:body>#[output application/json --- {category: "company", query: vars.icp.intent.buyer ++ " Latest funding rounds: " ++ (vars.icp.intent.stages joinBy ", "), numResults: min([100, 2 * vars.discoverRequest.limit])}]</http:body>
-            <http:headers>#[{'x-api-key': p('search.apiKey')}]</http:headers>
-          </http:request>
-          <ee:transform><ee:variables><ee:set-variable variableName="providerResult" resource="dw/discover-stage-candidates.dwl"/></ee:variables></ee:transform>
-          <error-handler><on-error-continue type="ANY"><ee:transform><ee:variables><ee:set-variable variableName="providerResult" resource="dw/discover-stage-error.dwl" /></ee:variables></ee:transform></on-error-continue></error-handler>
-        </try>
+        <flow-ref name="aria-search-buyer-description" />
       </when>
       <when expression="#[vars.discoverConfig.provider == 'mock']">
         <!-- The mock file (resources/mock/clay-discover-mock.json). -->
@@ -759,46 +752,21 @@
       <when expression="#[vars.discoverConfig.provider == 'clay']">
         <!-- Breadcrumb for error logs. -->
         <set-variable variableName="step" value="discover_provider_create" />
-        <!-- Body {query}. -->
-        <ee:transform>
-          <!-- Replace the payload. -->
-          <ee:message>
-            <!-- See dw/discover-clay-create-body.dwl. -->
-            <ee:set-payload resource="dw/discover-clay-create-body.dwl" />
-          </ee:message>
-        </ee:transform>
-        <!-- Diagnostic: log key length and prefix to confirm the right value is loaded (never logs the key itself). -->
-        <logger level="INFO" message='#[output text/plain --- "ARIA clay key check: len=" ++ sizeOf((p("clay.apiKey") default "") as String) as String ++ " prefix_ok=" ++ (((p("clay.apiKey") default "") as String) startsWith "clay_scoped_") as String ++ ", correlation_id=" ++ correlationId]' />
-        <!-- Call 1: create the search (up to 15 seconds). -->
-        <try>
-          <!-- Clay Public API (ARIA_Clay_API in tools.xml); the key comes only from the protected clay.apiKey property. -->
-          <http:request method="POST" config-ref="ARIA_Clay_API" path="/public/v0/search/query-mode" responseTimeout="15000">
-            <!-- Clay's key header. -->
-            <http:headers>#[{'clay-api-key': p('clay.apiKey')}]</http:headers>
-            <!-- Read every status ourselves. -->
-            <http:response-validator>
-              <!-- 100-599 count as received. -->
-              <http:success-status-code-validator values="100..599" />
-            </http:response-validator>
-          </http:request>
-          <!-- Remember the status. -->
-          <set-variable variableName="clayStatus" value="#[attributes.statusCode]" />
-          <!-- Could not reach Clay, or too slow. -->
-          <error-handler>
-            <!-- Connection problem or timeout: no Mule error, just a code. -->
-            <on-error-continue type="HTTP:CONNECTIVITY, HTTP:TIMEOUT">
-              <!-- timeout or unreachable. -->
-              <ee:transform>
-                <!-- One variable. -->
-                <ee:variables>
-                  <!-- vars.clayError (see dw/clay-error-kind.dwl). -->
-                  <ee:set-variable variableName="clayError" resource="dw/clay-error-kind.dwl" />
-                </ee:variables>
-              </ee:transform>
-            </on-error-continue>
-          </error-handler>
-        </try>
-        <!-- Fallback: if Clay rejected the AI query (400), retry once with a size-only query. -->
+        <!-- Create the search using the confirmed buyer filters. -->
+        <flow-ref name="aria-clay-create-company-search" />
+        <!-- A validation rejection can include the exact spelling Clay accepts. -->
+        <choice>
+          <when expression="#[vars.clayStatus == 400 and vars.clayError == null]">
+            <ee:transform><ee:variables><ee:set-variable variableName="correctedIndustries" resource="dw/discover-clay-correction.dwl" /></ee:variables></ee:transform>
+            <!-- Retry creation once only for a case-equivalent provider suggestion. -->
+            <choice><when expression="#[vars.correctedIndustries != null]">
+              <set-variable variableName="aiIndustries" value="#[vars.correctedIndustries]" />
+              <ee:transform><ee:variables><ee:set-variable variableName="clayQuery" resource="dw/discover-clay-query.dwl" /></ee:variables></ee:transform>
+              <flow-ref name="aria-clay-create-company-search" />
+            </when></choice>
+          </when>
+        </choice>
+        <!-- Read the search ID only after successful creation. -->
         <choice>
           <!-- Call 1 OK. -->
           <when expression="#[vars.clayError == null and vars.clayStatus == 200]">
@@ -892,6 +860,12 @@
                 <ee:set-variable variableName="providerResult" resource="dw/discover-provider-error.dwl" />
               </ee:variables>
             </ee:transform>
+            <!-- An unsupported industry can still be researched using the buyer's description. -->
+            <choice><when expression="#[vars.providerResult.error == 'PROVIDER_QUERY_REJECTED' and (vars.providerResult.message contains &quot;for field 'industry'&quot;) and vars.discoverConfig.searchKeySet and vars.discoverConfig.apolloKeySet]">
+              <!-- Use the existing bounded search and domain-verified enrichment path. -->
+              <ee:transform><ee:variables><ee:set-variable variableName="discoverConfig" resource="dw/discover-stage-config.dwl" /></ee:variables></ee:transform>
+              <flow-ref name="aria-search-buyer-description" />
+            </when></choice>
           </otherwise>
         </choice>
       </when>
@@ -913,7 +887,7 @@
   <sub-flow name="aria-qualify-candidate">
       <set-variable variableName="stageRecord" value="#[null]" />
       <choice>
-        <when expression="#[(not isEmpty(vars.icp.intent.stages default [])) and vars.discoverConfig.provider != 'mock' and not isEmpty(trim(p('apollo.apiKey') default ''))]">
+        <when expression="#[vars.discoverConfig.provider == 'exa' and not isEmpty(trim(p('apollo.apiKey') default ''))]">
           <try>
             <ee:transform><ee:variables><ee:set-variable variableName="toolCall" resource="dw/discover-stage-lookup.dwl" /></ee:variables></ee:transform>
             <flow-ref name="aria-tool-apollo-research" target="stageRecord" />
@@ -924,5 +898,56 @@
       <ee:transform><ee:variables><ee:set-variable variableName="candidate" resource="dw/discover-stage-facts.dwl" /></ee:variables></ee:transform>
       <ee:transform><ee:variables><ee:set-variable variableName="qualification" resource="dw/discover-qualification.dwl" /></ee:variables></ee:transform>
       <ee:transform><ee:message><ee:set-payload resource="dw/discover-stage-profile.dwl" /></ee:message></ee:transform>
+  </sub-flow>
+  <sub-flow name="aria-search-buyer-description">
+    <!-- Build a targeted query from the seller's actual requirements. -->
+    <ee:transform><ee:variables><ee:set-variable variableName="companySearchText" resource="dw/discover-buyer-search-text.dwl" /></ee:variables></ee:transform>
+        <try>
+          <http:request method="POST" config-ref="ARIA_Exa_API" path="/search" responseTimeout="15000">
+            <http:body>#[output application/json --- {category: "company", query: vars.companySearchText, numResults: min([100, 2 * vars.discoverRequest.limit])}]</http:body>
+            <http:headers>#[{'x-api-key': p('search.apiKey')}]</http:headers>
+          </http:request>
+          <ee:transform><ee:variables><ee:set-variable variableName="providerResult" resource="dw/discover-stage-candidates.dwl"/></ee:variables></ee:transform>
+          <error-handler><on-error-continue type="ANY"><ee:transform><ee:variables><ee:set-variable variableName="providerResult" resource="dw/discover-stage-error.dwl" /></ee:variables></ee:transform></on-error-continue></error-handler>
+        </try>
+  </sub-flow>
+  <sub-flow name="aria-clay-create-company-search">
+        <!-- Body {query}. -->
+        <ee:transform>
+          <!-- Replace the payload. -->
+          <ee:message>
+            <!-- See dw/discover-clay-create-body.dwl. -->
+            <ee:set-payload resource="dw/discover-clay-create-body.dwl" />
+          </ee:message>
+        </ee:transform>
+        <!-- Call 1: create the search (up to 15 seconds). -->
+        <try>
+          <!-- Clay Public API (ARIA_Clay_API in tools.xml); the key comes only from the protected clay.apiKey property. -->
+          <http:request method="POST" config-ref="ARIA_Clay_API" path="/public/v0/search/query-mode" responseTimeout="15000">
+            <!-- Clay's key header. -->
+            <http:headers>#[{'clay-api-key': p('clay.apiKey')}]</http:headers>
+            <!-- Read every status ourselves. -->
+            <http:response-validator>
+              <!-- 100-599 count as received. -->
+              <http:success-status-code-validator values="100..599" />
+            </http:response-validator>
+          </http:request>
+          <!-- Remember the status. -->
+          <set-variable variableName="clayStatus" value="#[attributes.statusCode]" />
+          <!-- Could not reach Clay, or too slow. -->
+          <error-handler>
+            <!-- Connection problem or timeout: no Mule error, just a code. -->
+            <on-error-continue type="HTTP:CONNECTIVITY, HTTP:TIMEOUT">
+              <!-- timeout or unreachable. -->
+              <ee:transform>
+                <!-- One variable. -->
+                <ee:variables>
+                  <!-- vars.clayError (see dw/clay-error-kind.dwl). -->
+                  <ee:set-variable variableName="clayError" resource="dw/clay-error-kind.dwl" />
+                </ee:variables>
+              </ee:transform>
+            </on-error-continue>
+          </error-handler>
+        </try>
   </sub-flow>
 </mule>
