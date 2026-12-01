@@ -106,6 +106,22 @@ var tierErrors = if (tiers == null) []
 fun texts(xs, cap) = xs is Array and sizeOf(xs) <= cap and isEmpty(xs filter ((v) -> not isText(v,200)))
 var intent = if (x is Object) x.intent else null
 var validIntent = intent == null or ((intent is Object) and isText(intent.buyer,300) and isText(intent.offer,300) and texts(intent.signals,10) and texts(intent.stages,12) and texts(intent.countries,30) and texts(intent.industries,20) and texts(intent.other,10) and (intent.minEmployees == null or isInt(intent.minEmployees,0,100000000)) and (intent.maxEmployees == null or isInt(intent.maxEmployees,0,100000000)) and (intent.minEmployees == null or intent.maxEmployees == null or intent.minEmployees <= intent.maxEmployees))
+// Compare the independent reading with the searchable fields; every finding needs a literal seller quote.
+var coverage = if (x is Object) x.coverage else null
+var ruleFields = ["stages","countries","industries","minEmployees","maxEmployees","other"]
+var findings = if (coverage is Object and coverage.fields is Array) coverage.fields else []
+fun quoted(v) = isText(v,2000) and ((x.description default "") contains v)
+fun validFinding(r) = r is Object and (ruleFields contains r.field) and quoted(r.quote) and
+  r.values is Array and (not isEmpty(r.values)) and sizeOf(r.values) <= 30 and
+  (if (["minEmployees","maxEmployees"] contains r.field) sizeOf(r.values) == 1 and isInt(r.values[0],0,100000000)
+   else isEmpty(r.values filter ((v) -> not isText(v,200))))
+fun normalized(xs) = (((xs map ((v) -> lower(trim(v as String)))) distinctBy $) orderBy $)
+fun required(k) = flatten((findings filter ((r) -> r.field == k)) map ((r) -> r.values))
+fun configured(k) = if (intent[k] is Array) intent[k] else if (intent[k] == null) [] else [intent[k]]
+var reviewErrors = if (coverage == null or (not validIntent) or intent == null) [] else if ((not (coverage is Object)) or (not (coverage.fields is Array)) or sizeOf(findings) > 60 or not isEmpty(findings filter ((r) -> not validFinding(r)))) ["Buyer review needs valid fields and exact quotes from the description."]
+  else if (isEmpty(findings) and not quoted(coverage.unrestricted)) ["No mandatory buyer requirement was identified. Specify who qualifies, or explicitly choose all companies."]
+  else if ((not isEmpty(findings)) and coverage.unrestricted != null) ["An unrestricted audience cannot also have mandatory criteria."]
+  else (ruleFields filter ((k) -> normalized(required(k)) != normalized(configured(k)))) map ((k) -> "Correct intent." ++ k ++ " to match the independently checked buyer requirements: " ++ write(required(k),"application/json",{indent:false}))
 var errors = if (not (x is Object)) ["the ICP must be a JSON object like icp.json"]
   else if (jsonSize > maxJsonChars) ["the ICP is too big (" ++ (jsonSize as String) ++ " characters; max " ++ (maxJsonChars as String) ++ ")"]
   else (if (isText(x.name, 60)) [] else ["name must be text up to 60 characters"])
@@ -119,6 +135,7 @@ var errors = if (not (x is Object)) ["the ICP must be a JSON object like icp.jso
     ++ (if (sizeOf(ids distinctBy ((d) -> d)) == sizeOf(ids)) [] else ["each criterion id may appear only once"])
     ++ (if (weightSum == 100) [] else ["criterion weights must add up to 100 (they add up to " ++ (weightSum as String) ++ ")"])
     ++ (if (validIntent) [] else ["Invalid buyer requirements. Review the buyer, offer, required criteria and optional signals."])
+    ++ reviewErrors
     ++ tierErrors
 ---
 {
@@ -128,6 +145,7 @@ var errors = if (not (x is Object)) ["the ICP must be a JSON object like icp.jso
   errors: errors filter ((e, i) -> i < 20),
   // A clean copy with only the known fields (null if not ok).
   icp: if (not isEmpty(errors)) null else {
+    (coverage: coverage) if (coverage != null),
     (intent: intent) if (intent != null),
     // Display name.
     name: trim(x.name as String),

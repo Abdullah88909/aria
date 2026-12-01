@@ -18,7 +18,10 @@ var hi = if (sizeOf(sizeNumbers)>1) sizeNumbers[1][0] as Number else if (((c.siz
 var minSize = max([rules.minEmployees default 0, vars.discoverRequest.filters.min_employees default 0])
 var maxSize = rules.maxEmployees
 fun check(value, choices, label) = if (isEmpty(choices)) null else if (isEmpty(key(value))) {status:"research",reason:label ++ " unverified"} else if ((choices map ((x) -> key(x))) contains key(value)) null else {status:"outside",reason:label ++ " outside target"}
+// An empty ruleset only qualifies companies if the seller explicitly chose an unrestricted audience.
+var constrained = (not isEmpty(stages ++ (rules.countries default []) ++ (rules.industries default []) ++ (rules.other default []))) or rules.minEmployees != null or rules.maxEmployees != null
 var checks = [
+  if ((not constrained) and isEmpty(vars.icp.coverage.unrestricted default "")) {status:"research",reason:"Buyer requirements have not been verified"} else null,
   if (isEmpty(stages)) null else if (key(c."type") == "public company") {status:"outside",reason:"Public company"} else if (key(c."type") == "acquired company") {status:"outside",reason:"Company was acquired"} else if (lookup.unavailable default false) {status:"research",reason:"Funding provider unavailable; retry verification"} else if (stage == null) {status:"research",reason:"Latest funding stage unverified"} else if ((stages map roundKey($)) contains roundKey(stage)) null else {status:"outside",reason:"Latest round outside target"},
   check(c.country, rules.countries default [], "HQ country"),
   if (not isEmpty(vars.discoverRequest.filters.regions default [])) check(c.country, vars.clayQuery.used.countries default [], "Selected region") else null,

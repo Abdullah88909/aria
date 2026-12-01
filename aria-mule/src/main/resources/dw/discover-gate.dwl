@@ -14,7 +14,7 @@ if (not (req.ok default false)) {ok: false, status: 400, error: "INVALID_REQUEST
 // The profile could not be loaded (404 not found, 400 bad name, ...).
 else if (not (icpR.ok default false)) {ok: false, status: (icpR.status default 400) as Number, error: (icpR.error default "ICP_PROFILE_ERROR") as String, message: (icpR.message default "The ICP profile could not be loaded.") as String}
 // Stop old clients and agent tools before spending credits on a profile with lost buyer requirements.
-else if (cfg.provider == "clay" and vars.icp is Object and isEmpty(trim(vars.icp.intent.buyer default ""))) {ok:false,status:400,error:"ICP_REVIEW_REQUIRED",message:"Review and save the buyer description in Customer profiles before searching. This saved profile has no confirmed buyer requirements."}
+else if (cfg.provider == "clay" and vars.icp is Object and (vars.icp.coverage == null or isEmpty(trim(vars.icp.intent.buyer default "")))) {ok:false,status:400,error:"ICP_REVIEW_REQUIRED",message:"Review and save the buyer description in Customer profiles before searching. Regenerate this profile once to check its requirements against your description."}
 // Unknown provider: 501.
 else if (not ((cfg.provider == "clay") or (cfg.provider == "mock"))) {ok: false, status: 501, error: "PROVIDER_NOT_AVAILABLE", message: "No company-search provider is configured (discover.provider must be clay or mock)."}
 // Clay without a key: 503.

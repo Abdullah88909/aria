@@ -52,6 +52,23 @@
         <set-variable variableName="proposeDone" value="#[false]" />
         <!-- The reply we will send; filled in below. -->
         <set-variable variableName="proposeResult" value="#[null]" />
+        <!-- Extract buyer requirements independently from the original description once per proposal. -->
+        <ee:transform><ee:message><ee:set-payload resource="dw/icp-requirements-request.dwl" /></ee:message></ee:transform>
+        <http:request method="POST" config-ref="ARIA_Anthropic" path="/v1/messages" responseTimeout="${ai.propose.timeoutMs}">
+          <http:headers>#[{'x-api-key': p('anthropic.apiKey'), 'anthropic-version': '2023-06-01'}]</http:headers>
+          <http:response-validator><http:success-status-code-validator values="100..599" /></http:response-validator>
+        </http:request>
+        <ee:transform><ee:variables><ee:set-variable variableName="reply" resource="dw/read-model-reply.dwl" /></ee:variables></ee:transform>
+        <ee:transform><ee:variables>
+          <ee:set-variable variableName="usage" resource="dw/add-usage.dwl" />
+          <ee:set-variable variableName="requirementsRead" resource="dw/icp-propose-read.dwl" />
+        </ee:variables></ee:transform>
+        <!-- Do not call the drafting model when the independent review failed. -->
+        <choice><when expression="#[attributes.statusCode != 200 or not (vars.requirementsRead.candidate.fields is Array)]">
+          <set-variable variableName="httpStatus" value="#[502]" />
+          <set-variable variableName="proposeResult" value="#[output application/json --- {error:'BUYER_REVIEW_UNAVAILABLE',message:'ARIA could not check the buyer requirements. Retry profile drafting.', correlation_id:correlationId}]" />
+          <set-variable variableName="proposeDone" value="#[true]" />
+        </when></choice>
         <!-- At most 2 tries: the first draft, then one fix. -->
         <foreach collection="#[(1 to 2) as Array]" counterVariableName="proposeAttempt">
           <!-- Skip the second pass once done. -->
@@ -131,7 +148,7 @@
                     </ee:variables>
                   </ee:transform>
                   <!-- The validator now reads the (maybe rescaled) draft. -->
-                  <set-variable variableName="icpCandidate" value="#[vars.proposeNorm.candidate]" />
+                  <set-variable variableName="icpCandidate" value="#[if (vars.proposeNorm.candidate is Object) (vars.proposeNorm.candidate - 'coverage' - 'description') ++ {description:vars.proposeRequest.description, coverage:vars.requirementsRead.candidate - 'version'} else null]" />
                   <!-- Same validator as saved profiles (see dw/icp-validate.dwl). -->
                   <ee:transform>
                     <!-- Save as one variable. -->

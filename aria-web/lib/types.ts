@@ -180,6 +180,7 @@ export interface BuyerIntent {
   minEmployees?: number | null; maxEmployees?: number | null;
 }
 export interface Icp {
+  coverage?: { fields: { field: string; quote: string; values: (string | number)[] }[]; unrestricted?: string | null };
   intent?: BuyerIntent;
   name: string;
   version: string;

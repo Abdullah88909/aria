@@ -101,7 +101,7 @@ export default function FindCompaniesPage() {
                 <Label htmlFor="discovery-profile">Customer profile</Label>
                 <ProfileSelect id="discovery-profile" appearance="charcoal" value={profile} onChange={setProfile} list={list} disabled={!!startedAt} />
               </div>
-              {selected?.needs_buyer_review && <p>This profile was saved before ARIA recorded required buyer criteria. <Link className="underline" href={'/setup?review=' + encodeURIComponent(profile)}>Review the original buyer description</Link> to qualify companies against it.</p>}
+              {selected?.needs_buyer_review && <p>This profile needs a one-time check against your original description. <Link className="underline" href={'/setup?review=' + encodeURIComponent(profile)}>Review the original buyer description</Link> to qualify companies against it.</p>}
               {selected?.buyer_summary && <p>{selected.buyer_summary} <Link className="underline" href={'/setup?review=' + encodeURIComponent(profile)}>Edit buyer criteria</Link></p>}
               <fieldset className="search-field">
                 <legend>Number of results</legend>

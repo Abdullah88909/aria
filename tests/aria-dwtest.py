@@ -2571,6 +2571,25 @@ check('All funding lookups failing is retryable',run('discover-body.dwl',{},dict
 check('Provider directory is not the candidate company',run('discover-stage-candidates.dwl',{'results':[{'url':'https://linkedin.com/company/fake','title':'Fake'}]}, {})['rows'][0]['domain'] is None)
 check('AI drafts require buyer intent; legacy stored profiles still validate',not pcheck(ICP)['ok'] and run('icp-validate.dwl',{},dict(icpCandidate=ICP))['ok'])
 
+# The independent extraction sees the original buyer language, not the draft's interpretation.
+original = 'Our buyers are startups whose latest round is Series A, B, C, D, or E.'
+audit = run('icp-requirements-request.dwl', {}, dict(proposeRequest={'description':original}, proposeConfig=PCFG))
+check('Independent review only sees the original description', audit['messages'] == [{'role':'user','content':original}])
+proof = {'fields':[{'field':'stages','quote':'latest round is Series A, B, C, D, or E','values':stage_icp['intent']['stages']}], 'unrestricted':None}
+def reviewed(intent, evidence=proof, description=original):
+    return run('icp-validate.dwl', {}, {'icpCandidate':dict(stage_icp,intent=intent,coverage=evidence,description=description)})
+buyer = stage_icp['intent']
+check('All requested stages preserved on the successful path', reviewed(buyer)['icp']['coverage'] == proof)
+for wrong in [dict(buyer,stages=[]),dict(buyer,stages=[],other=['Must have completed funding']),dict(buyer,stages=['Series A']),dict(buyer,countries=['Canada'])]:
+    check('Omitted, misplaced, truncated or invented buyer constraint blocks saving', not reviewed(wrong)['ok'])
+empty = dict(buyer,stages=[])
+check('No constraints cannot authorize every company', not reviewed(empty,{'fields':[]})['ok'] and run('discover-qualification.dwl', {}, {'icp':{'intent':empty},'candidate':{}})['status']=='research')
+check('Explicitly unrestricted audience can qualify',reviewed(empty,{'fields':[],'unrestricted':'all companies'},'We sell to all companies.')['ok'])
+check('Legacy descriptive profile without a reviewed mapping is blocked before search', G(discoverRequest=okreq,icp=stage_icp,icpResolve={'ok':True},discoverConfig={'provider':'clay'})['error']=='ICP_REVIEW_REQUIRED')
+evidence = {'fields':[{'field':'countries','quote':'Canada','values':['Canada']},{'field':'minEmployees','quote':'at least 30 employees','values':[30]}]}
+regional = dict(empty,countries=['Canada'],minEmployees=30)
+check('Geography and numeric requirements use the same review', reviewed(regional,evidence,'Canada with at least 30 employees')['ok'] and not reviewed(dict(regional,minEmployees=10),evidence,'Canada with at least 30 employees')['ok'])
+check('Invented source quote fails closed', not reviewed(regional,evidence,'Canadian businesses with thirty employees')['ok'])
 print('RESULT:', 'ALL PASS' if not fails else f'{len(fails)} FAILED: {fails}')
 # The exit code is what CI reads (it never reads the words above): 0 = all passed, 1 = something failed.
 sys.exit(1 if fails else 0)

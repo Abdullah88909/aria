@@ -23,9 +23,9 @@ import { rememberSavedProfile, useProfiles, userProfiles } from "@/components/pr
 const EXAMPLE =
   "We sell scheduling software to dental clinics. Our best customers are 5-50 location groups in the US, and deals are usually $15k-$40k a year.";
 const PROPOSE_STEPS = [
-  "Sending your description to ARIA…",
+  "Reading the buyer requirements in your description…",
   "The AI is choosing targets and weights…",
-  "Checking the proposal against the scorer's rules…",
+  "Checking the draft against your original requirements…",
 ];
 
 export default function SetupPage() {
@@ -113,12 +113,12 @@ function Setup() {
     if (!r.ok) return setListError(r.error);
     const isDefault = RESERVED_PROFILE_NAMES.includes(name);
     const p = isDefault ? { ...icpToProposal(r.data.icp, "template", TEMPLATE_NOTES), summary: TEMPLATE_SUMMARY } : icpToProposal(r.data.icp, "profile");
-    if ((review || !isSampleMode()) && !p.reviewedIcp?.intent) {
+    if ((review || !isSampleMode()) && !p.reviewedIcp?.coverage) {
       setProposal(null);
       setDescription(r.data.icp.description ?? "");
       setSaved(null);
     } else show(p, null);
-    if (p.reviewedIcp?.intent) setDescription(p.reviewedIcp.description ?? (p.reviewedIcp.intent.offer + ". We sell to " + p.reviewedIcp.intent.buyer));
+    if (p.reviewedIcp?.intent && (p.reviewedIcp.coverage || !r.data.icp.description)) setDescription(p.reviewedIcp.description ?? (p.reviewedIcp.intent.offer + ". We sell to " + p.reviewedIcp.intent.buyer));
     setNameTouched(!isDefault);
     setProfileName(isDefault ? slugify(p.name) : name);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -221,6 +221,11 @@ function Setup() {
                     {proposal.reviewedIcp.intent.maxEmployees != null && <p>Maximum employees · {proposal.reviewedIcp.intent.maxEmployees}</p>}
                     {!!proposal.reviewedIcp.intent.other.length && <p>Requires additional research · {proposal.reviewedIcp.intent.other.join("; ")}</p>}
                     {!!proposal.reviewedIcp.intent.signals.length && <p>Optional buying signals · {proposal.reviewedIcp.intent.signals.join(", ")}</p>}
+                    {/* Show what will be scored and why, using this draft's actual criteria. */}
+                    <details><summary>Scoring criteria and buyer pain points</summary>
+                      <ul>{proposal.reviewedIcp.criteria.map(c => <li key={c.id}>{c.label || c.id} · {c.weight} points{c.reason && ` · ${c.reason}`}</li>)}</ul>
+                      {!!proposal.reviewedIcp.pain_points?.length && <><strong>Buyer pain points</strong><ul>{proposal.reviewedIcp.pain_points.map((pain,i) => <li key={i}>{pain}</li>)}</ul></>}
+                    </details>
                     <Label htmlFor="buyer-edit">Revise the buyer description</Label>
                     <Textarea id="buyer-edit" value={tweak} onChange={e => setTweak(e.target.value)} placeholder={proposal.reviewedIcp.intent.buyer} />
                     <Button disabled={!!proposing || !tweak.trim() || tweak.trim() === proposal.reviewedIcp.intent.buyer} onClick={() => propose(description || JSON.stringify(proposal.reviewedIcp?.intent), tweak)}>Update profile preview</Button>

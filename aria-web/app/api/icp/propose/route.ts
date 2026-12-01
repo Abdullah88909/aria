@@ -45,7 +45,7 @@ export async function POST(req: Request) {
     const draft = asObject(d.draft) as unknown as Icp | null;
     const intent = draft?.intent;
     // Reject missing buyer fields before a malformed draft reaches the review screen.
-    if (!draft || !Array.isArray(draft.criteria) || !intent || typeof intent.buyer !== "string" || !intent.buyer.trim()
+    if (!draft || !Array.isArray(draft.criteria) || !Array.isArray(draft.coverage?.fields) || !intent || typeof intent.buyer !== "string" || !intent.buyer.trim()
       || typeof intent.offer !== "string" || ![intent.stages, intent.industries, intent.countries, intent.other, intent.signals]
         .every(values => Array.isArray(values) && values.every(value => typeof value === "string"))) {
       return json({ error: "BAD_UPSTREAM_REPLY", message: "The ARIA backend returned a draft without confirmed buyer requirements. Generate the profile again after checking the backend version.", correlation_id: r.correlationId, status: 502 }, 502);
