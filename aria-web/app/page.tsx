@@ -6,9 +6,10 @@ import { ChoicePicker } from "@/components/choice-picker";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Check, ChevronDown, ChevronRight, Clock, Info, MessageSquare, Plus, SlidersHorizontal } from "lucide-react";
-import { api } from "@/lib/client";
+import { api, isSampleMode } from "@/lib/client";
 import { REGIONS, REGION_KEYS, EMPLOYEE_OPTIONS, type RegionKey } from "@/lib/icp";
 import type { ApiError, DiscoverMeta, DiscoverResponse } from "@/lib/types";
+import { fitPoints, tiedByDomain, timingSummary } from "@/lib/assessment";
 import { fmtCount } from "@/lib/utils";
 import { Badge, Button, Card, Label, Skeleton, buttonClass } from "@/components/ui";
 import { useSampleMode } from "@/components/sample-mode";
@@ -49,6 +50,31 @@ export default function FindCompaniesPage() {
     resultsRegion.current?.scrollIntoView({ block: "start" });
   }, [startedAt]);
 
+  // Returning from an account restores the shortlist without spending provider credits.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("run");
+    if (!id) return;
+    try {
+      const stored = JSON.parse(sessionStorage.getItem("aria:discovery:" + id) || "null");
+      if (!stored || stored.sample !== isSampleMode() || !Array.isArray(stored.result?.results)) {
+        throw new Error("Missing discovery run");
+      }
+      setSearchedProfile(stored.profile);
+      setProfile(stored.profile);
+      setAssessmentRun(id);
+      setResult(stored.result);
+      if (stored.options) {
+        setLimit(stored.options.limit);
+        setRegions(stored.options.regions);
+        setTiers(stored.options.tiers);
+        setMinEmployees(stored.options.minEmployees);
+      }
+      requestAnimationFrame(() => resultsRegion.current?.scrollIntoView({block:"start"}));
+    } catch {
+      setError({error:"ASSESSMENT_UNAVAILABLE",message:"This shortlist is unavailable in this tab. Choose a profile to start a new search."});
+    }
+  }, []);
+
   async function find() {
     setSearchedProfile(profile);
     setError(null);
@@ -62,20 +88,20 @@ export default function FindCompaniesPage() {
     if (!r.ok) return setError(r.error);
     const id = crypto.randomUUID();
     try {
-      sessionStorage.setItem("aria:discovery:" + id, JSON.stringify({profile, sample, result:r.data}));
+      sessionStorage.setItem("aria:discovery:" + id, JSON.stringify({profile, sample, buyer: selected?.buyer_summary, options:{limit,regions,tiers,minEmployees}, result:r.data}));
       setAssessmentRun(id);
     } catch { setAssessmentRun(""); }
     setResult(r.data);
   }
 
   const resultProfile = result?.profile || searchedProfile;
+  const source = result?.meta?.provider;
   const askHref = result?.results.length
-    ? `/chat?q=${encodeURIComponent(
-        `I ran "Find companies" with ICP profile "${resultProfile}". Results: ${result.results
-          .slice(0, 10)
-          .map((c) => `${c.company ?? c.domain} (${c.domain}, score ${c.score ?? "?"}, tier ${c.tier ?? "?"})`)
-          .join("; ")}. Which 3 should I prioritise this week, and why?`,
-      ).slice(0, 1900)}`
+    ? "/chat?" + new URLSearchParams({q: (
+      'Using saved ICP profile "' + resultProfile + '", explain these shortlist results and who to research first. ' +
+      result.results.slice(0, 10).map((c,i) =>
+        [i + 1, c.domain, "fit " + c.score, timingSummary(c).slice(0, 90)].filter(Boolean).join(" · ")
+      ).join("; ")).slice(0,1900)})
     : null;
 
   return (
@@ -164,15 +190,15 @@ export default function FindCompaniesPage() {
       {result && !result.available ? <ComingSoon message={result.message} status={result.upstream_status ?? null} /> : null}
 
       {result?.available && result.meta?.counts && <p role="status">
-        {result.meta.counts.returned_by_provider ?? 0} candidates retrieved · {result.meta.counts.reviewed ?? 0} evaluated · {result.results.length} shortlisted · {(result.meta.counts.outside ?? 0) + (result.meta.counts.dropped_by_model ?? 0)} outside the target · {result.meta.counts.research ?? 0} need research
+        {result.meta.counts.returned_by_provider ?? 0} candidates retrieved · {result.meta.counts.reviewed ?? 0} evaluated · {result.results.length} shortlisted · {result.meta.counts.outside ?? 0} outside the target · {result.meta.counts.research ?? 0} need research{(result.meta.counts.dropped_by_model ?? 0) > 0 && ` · ${result.meta.counts.dropped_by_model} screened out before verification`}
       </p>}
-      {!!result?.meta?.research?.length && <details><summary>Companies needing verification</summary><ul>{result.meta.research.map(x => <li key={x.domain}>{x.domain} — {x.reason}</li>)}</ul></details>}
+      {!!result?.meta?.research?.length && <details open={result.results.length === 0}><summary>Companies needing verification ({result.meta.research.length})</summary><ul>{result.meta.research.map(x => <li key={x.domain}>{x.domain} — {x.reason}</li>)}</ul></details>}
       {result?.available ? (
         result.results.length ? (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs text-zinc-500">
-                {result.results.length} companies · ICP <span className="text-zinc-300">{result.icp_name ?? result.profile}</span>
+                {result.results.length} shortlisted{source && ` · Candidate source: ${source}`} · ICP <span className="text-zinc-300">{result.icp_name ?? result.profile}</span>
 
               </p>
               {askHref ? (
@@ -182,6 +208,7 @@ export default function FindCompaniesPage() {
                 </Link>
               ) : null}
             </div>
+            <p className="text-sm">Ranked by profile fit, then evidence for your preferred buying signals, activity strength, and domain A–Z.</p>
             <Card className="overflow-hidden">
               <ul className="divide-y divide-zinc-800/70">
                 {result.results.map((c, i) => (
@@ -200,7 +227,10 @@ export default function FindCompaniesPage() {
                         </span>
                         <span className="block truncate font-mono text-[11px] text-zinc-500">{c.domain}</span>
                         {c.qualification?.stage && <span className="block text-xs">{c.qualification.stage} · {c.qualification.source} · {c.qualification.date?.slice(0,10)}</span>}
-                        {c.why_fits ? <span className="mt-0.5 block truncate text-xs text-zinc-400">{c.why_fits}</span> : null}
+                        {fitPoints(c.breakdown) && <span className="mt-0.5 block text-xs text-zinc-500">{fitPoints(c.breakdown)}</span>}
+                        {timingSummary(c) && <span className="mt-1 block text-sm"><strong>Why now</strong> · {timingSummary(c)}</span>}
+                        {(tiedByDomain(c, result.results[i - 1]) || tiedByDomain(c, result.results[i + 1])) && <small>Equal fit and timing · ordered by domain</small>}
+                        {!c.observations && c.why_fits && <span className="mt-0.5 block truncate text-xs text-zinc-400">{c.why_fits}</span>}
                         </span>
                       </span>
                       <span className="hidden md:block"><ScoreBar score={c.score} /></span>
@@ -276,6 +306,7 @@ function EmptyResult({ meta, tiers }: { meta?: DiscoverMeta | null; tiers: strin
   if (found === 0) reasons.push("The provider returned no candidates for this search.");
   if ((meta?.counts?.dropped_no_domain ?? 0) > 0) reasons.push("Some provider records had no usable company domain.");
   if (hidden > 0) reasons.push(`${hidden} compan${hidden === 1 ? "y was" : "ies were"} found but scored below tier ${tiers.join("/")}. Clear the tier filter to see ${hidden === 1 ? "it" : "them"}.`);
+  if (meta?.research?.length) reasons.push("Open the verification list to see which requirement still needs evidence for each company.");
   if (unmapped.length > 0 && noIndustry) reasons.push(`ARIA has no Clay industry name for "${unmapped.join('", "')}", so the search ignored industry. Edit the profile's industry keywords in Setup.`);
   return (
     <Card className="border-dashed p-10 text-center text-sm text-zinc-400">

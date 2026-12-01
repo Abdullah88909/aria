@@ -6,9 +6,12 @@ import "./chat.css";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ArrowUp, ArrowUpRight, ChevronDown, ExternalLink, Focus, Radio } from "lucide-react";
-import { api } from "@/lib/client";
+import { PROFILE_NAME_RE } from "@/lib/icp";
+import { api, isSampleMode } from "@/lib/client";
+import { briefReference, loadBriefContext, type BriefContext } from "@/lib/assessment";
+import Link from "next/link";
 import type { ApiError, AskResponse } from "@/lib/types";
-import { formatElapsed, hostOf } from "@/lib/utils";
+import { formatElapsed, hostOf, isDomain } from "@/lib/utils";
 import { ErrorState, useElapsed } from "@/components/states";
 import { Markdown } from "@/components/markdown";
 
@@ -23,13 +26,25 @@ type Msg = { id: number; role: "user"; text: string } | { id: number; role: "ass
 export default function ChatPage() {
   return (
     <Suspense fallback={null}>
-      <Chat />
+      <ChatRoute />
     </Suspense>
   );
 }
 
-function Chat() {
+function ChatRoute() {
   const params = useSearchParams();
+  // A different account link starts its own conversation.
+  return <Chat key={params.toString()} params={params} />;
+}
+
+function Chat({ params }: { params: ReturnType<typeof useSearchParams> }) {
+  const requestedAccount = params.get("account") || "";
+  const account = isDomain(requestedAccount) ? requestedAccount : "";
+  const requestedProfile = params.get("profile") || "";
+  const profile = PROFILE_NAME_RE.test(requestedProfile) ? requestedProfile : "";
+  const assessment = params.get("assessment");
+  const [saved, setSaved] = useState<BriefContext | null>(null);
+  const questionMax = MAX - briefReference(account, profile, saved).length;
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [text, setText] = useState("");
   const [pendingAt, setPendingAt] = useState<number | null>(null);
@@ -44,6 +59,7 @@ function Chat() {
   useEffect(() => {
     if (started.current) return;
     started.current = true;
+    setSaved(loadBriefContext(assessment, account, profile, isSampleMode()));
     const q = params.get("q");
     if (!q) return;
     if (params.get("send") === "1") void send(q.slice(0, MAX));
@@ -68,11 +84,17 @@ function Chat() {
   async function send(q: string) {
     const question = q.trim();
     if (!question || inFlight.current) return;
+    // Restore the exact account even for retries and follow-ups in this tab.
+    const ref = briefReference(account, profile, loadBriefContext(assessment, account, profile, isSampleMode()));
+    if (question.length + ref.length > MAX) {
+      setMsgs(m => [...m, { id: ++seq.current, role: "error", question, error: { error: "INVALID_REQUEST", message: `Shorten this question to ${MAX - ref.length} characters to include its account context.` } }]);
+      return;
+    }
     inFlight.current = true;
     setText("");
     setMsgs((m) => [...m, { id: ++seq.current, role: "user", text: question }]);
     setPendingAt(Date.now());
-    const r = await api<AskResponse>("/api/ask", { method: "POST", body: { question } });
+    const r = await api<AskResponse>("/api/ask", { method: "POST", body: { question: ref + question } });
     inFlight.current = false;
     setPendingAt(null);
     setMsgs((m) => [...m, r.ok ? { id: ++seq.current, role: "assistant", data: r.data, sample: r.sample } : { id: ++seq.current, role: "error", error: r.error, question }]);
@@ -83,8 +105,9 @@ function Chat() {
     <section className="ask-room" data-active={active} aria-label="Ask ARIA">
       {!active && <header className="ask-welcome">
         <Wordmark />
-        <h1>Which account is on your mind?</h1>
+        <h1>{account ? `Ask about ${account}` : "Which account is on your mind?"}</h1>
       </header>}
+      {account && <p className="ask-hint">{account}{profile && ` · Profile: ${profile}`}{saved?.score != null ? ` · Saved fit: ${saved.score}/100` : assessment && !saved ? " · Saved assessment unavailable in this tab" : ""} · <Link href="/chat">Clear account</Link></p>}
       {active && <div className="ask-thread" ref={thread} role="log" aria-label="Conversation" aria-live="polite" tabIndex={0}>
         {msgs.map(m => m.role === "user"
           ? <div className="ask-turn" key={m.id}><p className="ask-user">{m.text}</p></div>
@@ -95,7 +118,7 @@ function Chat() {
       </div>}
       <div className="ask-desk">
         <form className="ask-box" onSubmit={e => { e.preventDefault(); void send(text); }}>
-          <textarea ref={input} rows={1} value={text} maxLength={MAX} aria-label="Your question"
+          <textarea ref={input} rows={1} value={text} maxLength={questionMax} aria-label="Your question"
             placeholder={active ? "Ask another question about a company…" : "Ask about a company…"}
             onChange={e => setText(e.target.value)} onKeyDown={e => {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -105,11 +128,11 @@ function Chat() {
             }} />
           <button type="submit" aria-label="Send question" disabled={!text.trim() || !!pendingAt}><ArrowUp size={21} strokeWidth={2.3} /></button>
         </form>
-        {text.length > MAX * .9 && <small className="ask-limit">{text.length} / {MAX}</small>}
-        {!active && !text && <div className="ask-examples" aria-label="Example questions">
+        {text.length > questionMax * .9 && <small className="ask-limit">{text.length} / {questionMax}</small>}
+        {!active && !text && !account && <div className="ask-examples" aria-label="Example questions">
           {SUGGESTIONS.map(({label, question, Icon}) => <button type="button" key={label} onClick={() => send(question)}><Icon size={15} />{label}<ArrowUpRight size={13} /></button>)}
         </div>}
-        {active && <p className="ask-hint">Include the company in each question.</p>}
+        {active && !account && <p className="ask-hint">Include the company in each question.</p>}
       </div>
     </section>
   );

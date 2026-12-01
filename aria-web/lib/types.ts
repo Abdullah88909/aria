@@ -31,6 +31,13 @@ export interface RowError {
   status?: number | null;
 }
 
+// Clay returns match details. Older responses and sample runs store the warning as text.
+export type MatchWarning = string | {
+  message: string;
+  requested: string;
+  returned: { domain: string | null; name: string | null }[];
+};
+
 // POST /api/v1/icp/score -> results[]
 export interface ScoreResult {
   qualification?: DiscoverItem["qualification"];
@@ -42,7 +49,7 @@ export interface ScoreResult {
   missing_data: string[];
   // 0.7.6+: share of the weighted criteria that had real data (0-100). Optional so older backends still work.
   data_coverage?: number | null;
-  match_warning?: string | null;
+  match_warning?: MatchWarning | null;
   error?: RowError | null;
   cached?: boolean;
   icp_name?: string | null;
@@ -65,6 +72,8 @@ export type SignalStatus = "detected" | "not_detected" | "not_available";
 
 // One of the six buying signals (signals-detect.dwl).
 export interface Signal {
+  priority?: string | null;
+  relevance?: string | null;
   signal: string;
   status: SignalStatus;
   strength: number;
@@ -98,7 +107,7 @@ export interface SignalsResult {
   signals: Signal[];
   summary: SignalsSummary;
   clay_error?: RowError | null;
-  match_warning?: string | null;
+  match_warning?: MatchWarning | null;
   error?: RowError | null;
   ai_reader?: AiReader | null;
 }
@@ -235,6 +244,10 @@ export interface DiscoverRequest {
   filters: DiscoverFilters;
 }
 export interface DiscoverItem {
+  observations?: Signal[];
+  signal_strength?: number;
+  signals_status?: string;
+  priority_matches?: number;
   breakdown?: BreakdownRow[];
   missing_data?: string[];
   data_coverage?: number | null;

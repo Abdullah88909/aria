@@ -5,7 +5,7 @@ import type { Verdict, VerdictTone } from "@/lib/verdict";
 
 export const SIGNAL_LABELS: Record<string, string> = {
   funding: "Funding",
-  hiring_surge: "Hiring surge",
+  hiring_surge: "Hiring activity",
   tech_gaps: "Enterprise SaaS",
   news_mentions: "News",
 };

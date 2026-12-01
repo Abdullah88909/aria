@@ -29,6 +29,10 @@ fun whyFor(d) = do { var w = try(() -> why[d as String]).result default null ---
     // Signal names (always a list).
     top_signals: (if (r.top_signals is Array) r.top_signals else []) filter ((x) -> x is String),
     // The AI's line, or null.
+    (observations: r.observations) if (r.observations is Array),
+    (priority_matches: r.priority_matches default 0) if (r.observations is Array),
+    (signal_strength: r.signal_strength) if (r.observations is Array),
+    (signals_status: r.signals_status) if (r.observations is Array),
     why_fits: whyFor(r.domain)
   }),
   // Extra facts next to results (allowed by the contract).

@@ -44,6 +44,7 @@ var domain = if (org.website_url is String) org.website_url as String else (if (
 ---
 {
   facts: {name: org.name, industry: org.industry, size: org.estimated_num_employees, country: org.country, "type": if (not isEmpty(org.publicly_traded_symbol default "")) "public company" else if (org.acquired_by is Object or org.acquisition.acquirer is Object) "acquired company" else null},
+  (organization_id: org.id) if (org.id is String),
   verified_domain: org.primary_domain default org.website_url default null,
   contacts:   contacts,
   tech_stack: techStack,

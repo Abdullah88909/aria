@@ -16,7 +16,7 @@ if (r.ok default false) {
   // Counts, mapping, budget.
   meta: if (b.meta is Object) b.meta else {},
   // The rule for the agent.
-  data_note: "Companies come only from the provider (Clay). Scores are ICP rules, not AI. Do not add companies that are not in this list.",
+  data_note: "Companies come only from the search provider named in meta.provider. Scores are ICP rules, not AI. Do not add companies that are not in this list.",
   // Company sites as sources.
   sources: res map ((x) -> "https://" ++ (x.domain as String))
 } else {

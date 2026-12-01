@@ -2601,6 +2601,28 @@ signal_only = {'domain':'example.org', 'signals':[]}
 scored = {'score':58,'domain':'example.org'}
 check('Signals alone bypass optional account analysis', needs_account_analysis(None,signal_only) is False)
 check('Only matching account evidence enters optional analysis', needs_account_analysis(scored,signal_only) and not needs_account_analysis(dict(scored,domain='other.example'),signal_only))
+# A seller priority needs both attributable evidence and an approved preference.
+event = dict(signal='hiring_surge', status='detected', strength=1, evidence='Hiring a maintenance technician', source_url='https://mill.example/jobs', as_of='2026-01-12')
+recommendation = dict(signal='hiring_surge', preference='Maintenance hiring', quote='maintenance technician', reason='The posted role matches the maintenance team you target.')
+def reviewed_rows(note, offer='Maintenance hiring'):
+    row = dict(R('mill.example', 85, 'A', 1), observations=[event], signals_status='ran')
+    other = dict(R('bank.example', 85, 'A', 3), observations=[], signals_status='ran')
+    return run('discover-prioritize.dwl', {}, dict(icp={'intent':{'signals':[offer]}}, discoverRows=[other,row], discoverRequest={'limit':2}, whyRead={'observations':{'mill.example':[note]}}))
+check('A dated and sourced seller priority breaks fit ties',reviewed_rows(recommendation)[0]['domain']=='mill.example')
+check('A different seller cannot inherit a priority match',reviewed_rows(recommendation, 'New warehouse opening')[1]['priority_matches']==0)
+check('A fabricated quote cannot earn priority',reviewed_rows(dict(recommendation, quote='plant opening'))[1]['priority_matches']==0)
+# Stage groups preserve the retrieval budget and never import seller wording into the query.
+parts=run('discover-company-searches.dwl',{},dict(icp={'intent':{'stages':['A','B','C','D','E'],'offer':'SELLER-ONLY','countries':['Canada']}},clayQuery={'used':{'countries':['Canada']}},discoverRequest={'limit':10}))
+check('Stage search covers three groups within 20 results',len(parts)==3 and sum(x['limit'] for x in parts)==20 and all('Canada' in x['query'] and 'SELLER-ONLY' not in x['query'] for x in parts))
+batch=lambda rows:{'payload':{'ok':True,'rows':[{'domain':x} for x in rows],'resultsReturned':len(rows)}}
+merged=run('discover-merge-searches.dwl',[batch(['a','b']),batch(['c'])],{})
+check('Stage search mixes early candidates across groups',[r['domain'] for r in merged['rows']]==['a','c','b'])
+check('A failed stage batch never becomes a false empty search',run('discover-merge-searches.dwl',[batch([]),{'payload':{'ok':False,'status':502}}],{})['ok']==False)
+# A person's current organization must match the requested employer.
+peeps={'people':[{'id':'abc123','first_name':'Ana','title':'Operations Director','organization':{'id':'m1','name':'Mill'}},{'first_name':'Sam','title':'VP','organization':{'name':'Elsewhere'}}]}
+prun=run('apollo-people-response.dwl',peeps,{'apolloOrg':{'organization_id':'m1','facts':{'name':'Mill'}}})
+check('People search keeps the current employer and never expands a masked surname',prun['status']=='found' and [x['name'] for x in prun['contacts']]==['Ana'])
+check('Malformed people response is distinguishable from zero contacts',run('apollo-people-response.dwl',{}, {})['status']=='unreadable')
 print('RESULT:', 'ALL PASS' if not fails else f'{len(fails)} FAILED: {fails}')
 # The exit code is what CI reads (it never reads the words above): 0 = all passed, 1 = something failed.
 sys.exit(1 if fails else 0)

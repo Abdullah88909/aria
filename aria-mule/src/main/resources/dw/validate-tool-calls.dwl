@@ -45,7 +45,7 @@ fun inputOk(call) = if (domainTools contains (call.name default "")) ((valueOf(c
 // Any call whose name is not on the allowlist.
 var notAllowed = calls filter ((call) -> not (allowedTools contains (call.name default "")))
 // Any call without a text id, or with bad input for its tool.
-var badInput = calls filter ((call) -> (not (call.id is String)) or isEmpty(call.id default "") or (not inputOk(call)) or (not profileOk(call)))
+var badInput = calls filter ((call) -> (not (call.id is String)) or isEmpty(call.id default "") or (not inputOk(call)) or (not profileOk(call)) or (call.name == "apollo_research" and call."input".title != null and not (call."input".title is String and sizeOf(trim(call."input".title)) >= 2 and sizeOf(call."input".title) <= 80)))
 ---
 // The model said it wants a tool but sent no tool call.
 if (isEmpty(calls)) {ok: false, error: "TOOL_INPUT_INVALID", message: "The model asked to use a tool but sent no tool call."}
@@ -56,4 +56,4 @@ else if (sizeOf(calls) > maxCallsPerTurn) {ok: false, error: "TOOL_INPUT_INVALID
 // A call had a bad id or input.
 else if (not isEmpty(badInput)) {ok: false, error: "TOOL_INPUT_INVALID", message: "web_search needs a non-empty query of at most " ++ (maxQueryLength as String) ++ " characters; company_research, icp_score and buying_signals need a web domain like example.com; an icp_score profile must be 2-40 lower-case letters, digits or hyphens; discover_companies needs a profile name and an optional limit 1-5."}
 // All good: keep only id, name, and the cleaned value (query or domain, stored as "query").
-else {ok: true, calls: calls map ((call) -> {id: call.id as String, name: call.name as String, query: valueOf(call) as String, (profile: lower(trim(call."input".profile as String))) if ((call.name == "icp_score") and (call."input".profile is String)), (limit: call."input".limit) if ((call.name == "discover_companies") and (call."input".limit is Number))})}
+else {ok: true, calls: calls map ((call) -> {id: call.id as String, name: call.name as String, query: valueOf(call) as String, (profile: lower(trim(call."input".profile as String))) if ((call.name == "icp_score") and (call."input".profile is String)), (title: trim(call."input".title)) if (call.name == "apollo_research" and call."input".title is String), (limit: call."input".limit) if ((call.name == "discover_companies") and (call."input".limit is Number))})}
