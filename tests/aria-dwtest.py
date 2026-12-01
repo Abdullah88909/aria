@@ -2594,6 +2594,13 @@ evidence = {'fields':[{'field':'countries','quote':'Canada','values':['Canada']}
 regional = dict(empty,countries=['Canada'],minEmployees=30)
 check('Geography and numeric requirements use the same review', reviewed(regional,evidence,'Canada with at least 30 employees')['ok'] and not reviewed(dict(regional,minEmployees=10),evidence,'Canada with at least 30 employees')['ok'])
 check('Invented source quote fails closed', not reviewed(regional,evidence,'Canadian businesses with thirty employees')['ok'])
+# A signal-only question already has its answer; the optional account decision needs a scored account.
+def needs_account_analysis(fit, signals):
+    return run('ask-analyze-account.dwl', {}, dict(pipelineIcpResult=fit,pipelineSignalsResult=signals))
+signal_only = {'domain':'example.org', 'signals':[]}
+scored = {'score':58,'domain':'example.org'}
+check('Signals alone bypass optional account analysis', needs_account_analysis(None,signal_only) is False)
+check('Only matching account evidence enters optional analysis', needs_account_analysis(scored,signal_only) and not needs_account_analysis(dict(scored,domain='other.example'),signal_only))
 print('RESULT:', 'ALL PASS' if not fails else f'{len(fails)} FAILED: {fails}')
 # The exit code is what CI reads (it never reads the words above): 0 = all passed, 1 = something failed.
 sys.exit(1 if fails else 0)

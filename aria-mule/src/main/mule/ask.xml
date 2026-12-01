@@ -201,7 +201,7 @@ vars.loopStart.usage]]></ee:set-variable>
               <!-- Decide what to do with the reply. -->
               <choice>
                 <!-- A: the model asked for tools, and we still have search rounds left. -->
-                <when expression="#[vars.modelStatus == 200 and not isEmpty(vars.reply.toolCalls default []) and vars.round &lt;= vars.maxToolRounds and not vars.plan.forceFinal]">
+                <when expression="#[vars.modelStatus == 200 and (not isEmpty(vars.reply.toolCalls default [])) and vars.round &lt;= vars.maxToolRounds and not vars.plan.forceFinal]">
                   <!-- Breadcrumb: checking the tool calls. -->
                   <set-variable variableName="step" value="check_tool_calls" />
                   <!-- Check every tool call against the allowlist and input rules (see dw/validate-tool-calls.dwl). -->
@@ -280,9 +280,9 @@ payload]]></ee:set-variable>
                             <!-- Breadcrumb: running buying signals. -->
                             <set-variable variableName="step" value="buying_signals" />
                             <!-- Look the company up and detect its signals. -->
-                            <flow-ref name="aria-tool-buying-signals" />
-                            <!-- AC-096: capture structured signals result for the pipeline analysis step. -->
-                            <set-variable variableName="pipelineSignalsResult" value="#[payload]" />
+                            <flow-ref name="aria-tool-buying-signals" target="pipelineSignalsResult" />
+                            <!-- Preserve the outer agent's round, model reply and tool-call ID. -->
+                            <set-payload value="#[vars.pipelineSignalsResult]" />
                           </when>
                           <!-- discover_companies (0.7.0): the payload becomes a ranked list of provider companies for a saved ICP (discover.xml). -->
                           <when expression="#[vars.toolCall.name == 'discover_companies']">
@@ -412,8 +412,13 @@ vars.recorded.sources]]></ee:set-variable>
         </foreach>
         <!-- AC-096: after the loop, run the structured pipeline steps when ICP + signals results were captured. -->
         <!-- This runs only when the ask succeeded (httpStatus not set = 200) and research tools were called. -->
+        <ee:transform><ee:variables>
+          <ee:set-variable variableName="analyzeAccount" resource="dw/ask-analyze-account.dwl" />
+        </ee:variables></ee:transform>
         <choice>
-          <when expression="#[(vars.httpStatus default 200) == 200 and (vars.pipelineIcpResult != null or vars.pipelineSignalsResult != null)]">
+          <!-- Account recommendations require an ICP assessment for the same company as its signals. -->
+          <when expression="#[vars.analyzeAccount]">
+            <try>
             <!-- Record research step latency (from ask start to now). -->
             <set-variable variableName="pipelineResearchLatencyMs"
               value="#[now() as Number {unit: 'milliseconds'} - vars.askStartMs]" />
@@ -606,6 +611,11 @@ output application/java
                 <ee:set-variable variableName="result" resource="dw/ask-response.dwl" />
               </ee:variables>
             </ee:transform>
+              <!-- Preserve the completed research answer if optional pipeline enrichment fails. -->
+              <error-handler><on-error-continue type="ANY">
+                <logger level="WARN" message='#[output text/plain --- "ARIA optional account analysis unavailable, type=" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+              </on-error-continue></error-handler>
+            </try>
           </when>
         </choice>
         <!-- After the loop, send back the reply it prepared (for-each puts the old payload back, so we use vars.result). -->

@@ -21,7 +21,7 @@ var mapsOn   = vars.mapsEnabled   default false
   // Standing instructions: which tool to use when, and to cite sources.
   system: "You are ARIA, a research assistant. Use the web_search tool when the question needs current or factual information you are unsure about."
     // Company rules only when company_research is switched on.
-    ++ (if (clayOn) " For ANY question about a specific company or web domain, FIRST call company_research with the company's web domain (for example stripe.com). If the user gives only a company name, infer its main web domain yourself. Call company_research once per company. Then use web_search only for extra or recent information that company_research did not cover. In your answer, cite both: the Clay company profile and the web results you used."
+    ++ (if (clayOn) " For a general company overview, FIRST call company_research with the company's web domain (for example stripe.com). If the user gives only a company name, infer its main web domain yourself. Call company_research once per company. Then use web_search only for extra or recent information that company_research did not cover. In your answer, cite both: the Clay company profile and the web results you used."
       // ICP rules: fit questions go to icp_score, which already contains the profile.
       ++ " For questions about whether a company is a good fit, its ICP fit, or how strong a prospect it is, call icp_score with the domain INSTEAD of company_research (icp_score already includes the company profile, so do not call company_research for the same domain). Explain the score using its breakdown, name any missing_data, and say that Clay data can be out of date. If the user names a saved ICP profile, pass it as profile."
       // Buying-signal rules.
@@ -37,7 +37,7 @@ var mapsOn   = vars.mapsEnabled   default false
     // What the tool does; with Clay on, it also says to try company_research first for companies.
     description: "Search the public web. Returns up to 5 results, each with title, url, and snippet."
       // Extra hint only when company_research exists.
-      ++ (if (clayOn) " For a specific company, call company_research first and use web_search only for extra or recent information." else ""),
+      ++ (if (clayOn) " For a company overview call company_research first. For buying signals use buying_signals directly." else ""),
     // The shape of the input the model must send: one object with a query string.
     input_schema: {
       // The input is a JSON object.
@@ -54,7 +54,7 @@ var mapsOn   = vars.mapsEnabled   default false
     // Second tool, only when the clay.apiKey property is set.
     name: "company_research",
     // What the tool does and that it should be used FIRST for company questions.
-    description: "Look up a company in Clay's company database by its web domain. Use this FIRST for any question about a specific company or domain: name, size, type, industry, HQ location, country, revenue band, total funding in USD, description, LinkedIn. If you only know the company name, infer its main domain (for example Stripe -> stripe.com).",
+    description: "Look up a company in Clay's company database by its web domain. Use this FIRST for general company overviews: name, size, type, industry, HQ location, country, revenue band, total funding in USD, description, LinkedIn. If you only know the company name, infer its main domain (for example Stripe -> stripe.com).",
     // The shape of the input: one object with a domain string.
     input_schema: {
       // The input is a JSON object.

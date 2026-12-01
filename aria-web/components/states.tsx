@@ -88,6 +88,12 @@ export function ErrorState({ error, onRetry, title, compact = false }: { error: 
             {error.error}
             {error.status ? ` · HTTP ${error.status}` : ""}
           </p>
+          {(typeof error.step === "string" || error.correlation_id) ? <details className="mt-2 text-xs">
+            <summary>Request details</summary>
+            {typeof error.step === "string" && <p>Step · {error.step}</p>}
+            {typeof error.error_type === "string" && <p>Failure · {error.error_type}</p>}
+            {error.correlation_id && <p>Request ID · {error.correlation_id}</p>}
+          </details> : null}
           {onRetry ? (
             <Button size="sm" variant="outline" className="mt-3" onClick={onRetry}>
               <RefreshCw className="h-3.5 w-3.5" />
