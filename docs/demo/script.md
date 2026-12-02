@@ -94,14 +94,14 @@
 
 **Go back** to the company page (or use the back arrow — the shortlist is restored without a new search).
 
-**Scroll down** to the **Engage** panel.
+**Scroll down** to the **Outreach** panel.
 
 **Enter:**
 - Seller description: "ARIA — end-to-end GTM AI for B2B startups"
 - Persona: "Founder / CEO"
 - Tone: Concise
 
-**Click:** "Write draft"
+**Click:** "Draft email"
 
 **Wait** (~10 seconds).
 
