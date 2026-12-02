@@ -33,11 +33,10 @@ for spec in rows[:1]:
     print('Error entries inspected:', len(entries))
     for entry in entries:
         message = entry.get('message','')
-        if not any(x in message for x in ['outreach-contacts','f2198c86-a255-4028-9c60-2ce24dc0a4eb']):
-            continue
+        print('Exception classes:', sorted(set(re.findall(r'[A-Za-z][A-Za-z0-9_.]*(?:Exception|Error)\b',message)))[:12])
         # Print only fixed labels and code locations, never payloads or error operands.
         for line in message.splitlines():
-            if re.match(r'\s*Message\s*:',line):
+            if re.match(r'\s*(Message\s*:|Caused by:)',line):
                 # Remove URLs, quoted values and token-like runs before emitting the error heading.
                 safe = re.sub(r'https?://\S+', '[url]', line)
                 safe = re.sub(r'"[^"]*"|[\x27][^\x27]*[\x27]', '[value]', safe)
