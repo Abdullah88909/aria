@@ -1401,6 +1401,12 @@ dv_empty = run('outreach-dispatch-validate.dwl', {'recipient': 'inbox1@gmail.com
 check('AC-048: dispatch-validate: empty allowlist blocks everything', dv_empty['ok'] is False)
 dv_ws = run('outreach-dispatch-validate.dwl', {'recipient': '  inbox1@gmail.com  '}, {'outreachTestInboxes': 'inbox1@gmail.com'})
 check('AC-048: dispatch-validate: whitespace in recipient is trimmed', dv_ws['ok'] is True)
+# AC-190: demo test inbox is accepted; a real prospect address is blocked.
+DEMO_INBOX = 'muhammadbadullahdulli1234@gmail.com'
+dv_demo = run('outreach-dispatch-validate.dwl', {'recipient': DEMO_INBOX}, {'outreachTestInboxes': DEMO_INBOX})
+check('AC-190: demo test inbox accepted by dispatch allowlist', dv_demo['ok'] is True)
+dv_demo_blocked = run('outreach-dispatch-validate.dwl', {'recipient': 'founder@realdeal.io'}, {'outreachTestInboxes': DEMO_INBOX})
+check('AC-190: non-test address blocked when only demo inbox is in allowlist', dv_demo_blocked['ok'] is False and dv_demo_blocked['error'] == 'RECIPIENT_NOT_ALLOWED')
 
 # AC-064/065: account-create-save-result — HTTP reply builder
 def acs(sf_result, records, sf_base_url='https://aria-dev.my.salesforce.com'):
@@ -2535,6 +2541,13 @@ check('Standalone funding checks initialize provider settings before qualificati
       and processors.index(settings) < processors.index(qualify))
 stage_icp = json.load(open(REPO + '/tests/fixtures/funding-stage-icp.json'))
 check('Series A–E demo profile validates', run('icp-validate.dwl', {}, {'icpCandidate': stage_icp})['ok'])
+# AC-186: GTM startup demo ICP — full buyer description + signals + stages all validate.
+gtm_icp = json.load(open(REPO + '/tests/fixtures/gtm-startup-icp.json'))
+gtm_valid = run('icp-validate.dwl', {}, {'icpCandidate': gtm_icp})
+check('AC-186: GTM startup demo ICP validates — stages and signals accepted', gtm_valid['ok'] is True)
+check('AC-186: GTM demo ICP preserves all five stages', gtm_valid['icp']['intent']['stages'] == ['Series A','Series B','Series C','Series D','Series E'])
+check('AC-186: GTM demo ICP preserves all four signals', len(gtm_valid['icp']['intent']['signals']) == 4)
+check('AC-186: GTM demo ICP buyer and offer fields non-empty', bool(gtm_valid['icp']['intent']['buyer']) and bool(gtm_valid['icp']['intent']['offer']))
 # Editing a saved profile starts from the same words the seller approved.
 described = dict(stage_icp, description='We sell to startups across industries.')
 saved = run('icp-validate.dwl', {}, {'icpCandidate': described})['icp']
