@@ -137,13 +137,21 @@
                             <!-- Slack webhook URL for monitor alerts. -->
                             <slack.webhookUrl>${env.ARIA_SLACK_WEBHOOK_URL}</slack.webhookUrl>
                         </secureProperties>
+                        <!-- Keep saved profiles available when CloudHub replaces the app replica. -->
+                        <integrations>
+                            <services>
+                                <objectStoreV2>
+                                    <enabled>true</enabled>
+                                </objectStoreV2>
+                            </services>
+                        </integrations>
                         <!-- Deployment options. -->
                         <deploymentSettings>
                             <!-- How a redeploy replaces the running app. -->
                             <updateStrategy>${deploy.updateStrategy}</updateStrategy>
                             <!-- Single replica, so no clustering. -->
                             <clustered>false</clustered>
-                            <!-- 0.9.3: Object Store v2, so saved profiles, the watchlist and alerts survive deploys (without it CloudHub 2.0 keeps "persistent" stores on the replica's disk, which every deploy replaces). -->
+                            <!-- Keep persistent storage enabled for the deployment target. -->
                             <persistentObjectStore>true</persistentObjectStore>
                             <!-- Ingress settings. -->
                             <http>
