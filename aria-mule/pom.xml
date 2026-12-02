@@ -49,7 +49,7 @@
         <!-- Rolling keeps the old version up until the new one starts (needs room for one extra replica). -->
         <deploy.updateStrategy>rolling</deploy.updateStrategy>
         <!-- Wait for the app to start after deploy (false = verify). Override with -Ddeploy.skipVerification=true. -->
-        <deploy.skipVerification>true</deploy.skipVerification>
+        <deploy.skipVerification>false</deploy.skipVerification>
     </properties>
     <!-- How to build the app. -->
     <build>

@@ -62,6 +62,12 @@ check('Apollo malformed error body cannot crash error handling', run('apollo-fai
 check('Apollo structured error fields cannot crash error handling', run('apollo-failure.dwl', {'error':{'message':'bad'},'message':[]}, {'apolloStatus':422})['reason']=='rejected')
 # Execute the actual route predicate: a valid domain without a role must not invoke Apollo.
 import xml.etree.ElementTree as ET
+# UNKNOWN is reported in logs but is not a registered catchable Mule error type.
+tool_xml = ET.parse(REPO+'/aria-mule/src/main/mule/tools.xml').getroot()
+check('Apollo handlers use registered error types so the app can start', all('MULE:UNKNOWN' not in element.get('type','').split(',') for element in tool_xml.iter() if element.tag.endswith(('on-error-continue','on-error-propagate'))))
+# A green deployment must mean startup was verified, not only that upload succeeded.
+pom_xml = ET.parse(REPO+'/aria-mule/pom.xml').getroot()
+check('CloudHub deployment waits for startup verification', pom_xml.find('{http://maven.apache.org/POM/4.0.0}properties/{http://maven.apache.org/POM/4.0.0}deploy.skipVerification').text=='false')
 contact_flow = ET.parse(REPO+'/aria-mule/src/main/mule/outreach.xml').getroot().find("{http://www.mulesoft.org/schema/mule/core}flow[@name='aria-outreach-contacts-http']")
 reject_role = contact_flow.find('{http://www.mulesoft.org/schema/mule/core}choice/{http://www.mulesoft.org/schema/mule/core}when').get('expression')[2:-1]
 predicate_path = tmp+'/contact-predicate.dwl'

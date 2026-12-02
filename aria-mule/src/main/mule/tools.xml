@@ -139,7 +139,7 @@
         <on-error-continue type="MULE:CONNECTIVITY">
           <set-variable variableName="apolloError" value="unreachable" />
         </on-error-continue>
-        <on-error-continue type="HTTP:*,MULE:UNKNOWN">
+        <on-error-continue type="HTTP:*">
           <set-variable variableName="apolloError" value="provider_error" />
         </on-error-continue>
       </error-handler>
@@ -198,8 +198,8 @@
                     <ee:transform><ee:variables><ee:set-variable variableName="peopleResult" resource="dw/apollo-people-response.dwl"/></ee:variables></ee:transform>
                   </otherwise>
                 </choice>
-                <!-- Include statuses the HTTP connector maps to MULE:UNKNOWN. -->
-                <error-handler><on-error-continue type="HTTP:*,MULE:UNKNOWN,MULE:CONNECTIVITY"><set-variable variableName="peopleResult" value="#[{status:'provider_unavailable',contacts:[]}]"/></on-error-continue></error-handler>
+                <!-- HTTP statuses are inspected above; only registered transport error types belong here. -->
+                <error-handler><on-error-continue type="HTTP:*,MULE:CONNECTIVITY"><set-variable variableName="peopleResult" value="#[{status:'provider_unavailable',contacts:[]}]"/></on-error-continue></error-handler>
               </try>
             </when>
             <otherwise><set-variable variableName="peopleResult" value="#[{status:'employer_unverified', contacts:[]}]"/></otherwise>
