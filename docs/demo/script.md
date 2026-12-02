@@ -119,19 +119,30 @@
 **What to say:**
 > ARIA wrote it. Now a human decides. The draft sits in Salesforce until someone approves it — ARIA cannot send without that approval.
 
-**In Salesforce (aria-dev):**
-- Open the `ARIA_Outreach__c` record for this draft
-- Set `Dispatch_Claim__c` (this is the approval gate — the trigger blocks any send without it)
+**6a — Approve (Salesforce LWC)**
 
-**Back in aria-web:**
-- Click **"Approve"** on the draft
+Go to the Account record for this company in [aria-dev Salesforce](https://orgfarm-ff4cb60fcc-dev-ed.develop.my.salesforce.com).
 
-**Wait** (~5 seconds — Mule dispatches via Gmail).
+Find the **ARIA Evidence Panel** component on the page. The outreach section shows the saved draft.
+
+Click **Approve** — `Status__c` changes to `Approved`.
+
+**6b — Dispatch (Salesforce LWC)**
+
+In the same panel, click **Dispatch**.
+
+Mule claims the record (`Dispatch_Claim__c = uuid()`), the `ARIAOutreachGuard` trigger validates it, then Gmail sends.
+
+**Wait** (~5–10 seconds).
 
 **What to say:**
 > One email. One approval. No copy-paste, no mail merge, no guesswork about who to contact.
 
-**What the audience sees:** status changes to Delivered. Email arrives in `muhammadbadullahdulli1234@gmail.com`.
+**What the audience sees:** status in the panel changes to Delivered. Email arrives in `muhammadbadullahdulli1234@gmail.com` within ~30 seconds.
+
+**6c — Verify idempotency (optional, for a technical audience)**
+
+Click **Dispatch** again on the same record. Mule returns `ALREADY_CLAIMED` — no second email is sent. Show the `Provider_Message_Id__c` and `Thread_Id__c` fields populated on the `ARIA_Outreach__c` record.
 
 ---
 
