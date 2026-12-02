@@ -18,8 +18,8 @@ Abdullah approves acceptance criteria and merges every PR. No loop does either.
 | 5 | Inbound and crossover | Merged | `feat/phase-5-inbound` | #22, #24 |
 | 6 | AI judgment and evaluation | Merged | `feat/phase-6-eval` | #27 |
 | 7 | Agentforce, observability, reporting | Merged | `feat/phase-7-observability` | #28 |
-| 7b | Live verification and provider swap (Tavily to Exa) | Planned, after 0b | `feat/phase-7b-live` | — |
-| 8 | Demo and story | Not started | — | — |
+| 7b | Live verification and provider swap (Tavily to Exa) | Merged | `feat/phase-7b-live` | #35 |
+| 8 | Demo and story | Merged | `docs/phase-8-demo` | #61 |
 
 Update this table in the phase's PR. Nothing else needs to change.
 
