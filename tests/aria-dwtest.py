@@ -1401,6 +1401,12 @@ dv_empty = run('outreach-dispatch-validate.dwl', {'recipient': 'inbox1@gmail.com
 check('AC-048: dispatch-validate: empty allowlist blocks everything', dv_empty['ok'] is False)
 dv_ws = run('outreach-dispatch-validate.dwl', {'recipient': '  inbox1@gmail.com  '}, {'outreachTestInboxes': 'inbox1@gmail.com'})
 check('AC-048: dispatch-validate: whitespace in recipient is trimmed', dv_ws['ok'] is True)
+# AC-190: demo test inbox is accepted; a real prospect address is blocked.
+DEMO_INBOX = 'muhammadbadullahdulli1234@gmail.com'
+dv_demo = run('outreach-dispatch-validate.dwl', {'recipient': DEMO_INBOX}, {'outreachTestInboxes': DEMO_INBOX})
+check('AC-190: demo test inbox accepted by dispatch allowlist', dv_demo['ok'] is True)
+dv_demo_blocked = run('outreach-dispatch-validate.dwl', {'recipient': 'founder@realdeal.io'}, {'outreachTestInboxes': DEMO_INBOX})
+check('AC-190: non-test address blocked when only demo inbox is in allowlist', dv_demo_blocked['ok'] is False and dv_demo_blocked['error'] == 'RECIPIENT_NOT_ALLOWED')
 
 # AC-064/065: account-create-save-result — HTTP reply builder
 def acs(sf_result, records, sf_base_url='https://aria-dev.my.salesforce.com'):
