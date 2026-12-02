@@ -99,7 +99,16 @@
           <!-- Verified: timing, evidence, AI draft. -->
           <otherwise>
             <!-- Timing: buying signals (signals.xml; reuses the cached Clay lookup). -->
-            <flow-ref name="aria-tool-buying-signals" />
+            <try>
+              <flow-ref name="aria-tool-buying-signals" />
+              <error-handler>
+                <!-- Any signals failure (search key missing, Exa error, etc.): draft continues with no signals. -->
+                <on-error-continue type="ANY">
+                  <logger level="WARN" message='#[output text/plain --- "ARIA outreach signals unavailable, drafting without timing, correlation_id=" ++ correlationId]' />
+                  <set-payload value="#[output application/java --- {domain: vars.outreachRequest.domain, signals: [], summary: 'No timing signals available.', sources: []}]" />
+                </on-error-continue>
+              </error-handler>
+            </try>
             <!-- Keep it. -->
             <set-variable variableName="briefTiming" value="#[payload]" />
             <!-- Brief, evidence and settings. -->
