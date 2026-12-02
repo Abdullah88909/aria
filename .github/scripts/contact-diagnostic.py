@@ -35,6 +35,13 @@ for spec in rows[:1]:
             continue
         # Print only fixed labels and code locations, never payloads or error operands.
         for line in message.splitlines():
+            if re.match(r'\s*Message\s*:',line):
+                # Remove URLs, quoted values and token-like runs before emitting the error heading.
+                safe = re.sub(r'https?://\S+', '[url]', line)
+                safe = re.sub(r'"[^"]*"|[\x27][^\x27]*[\x27]'', '[value]', safe)
+                safe = re.sub(r'[A-Za-z0-9_+/=.-]{24,}', '[redacted]', safe)
+                safe = re.sub(r'(?i)(key|secret|token|authorization)\s*[:=]\s*\S+', r'\1=[redacted]', safe)
+                print('Error heading:', safe[:350])
             if re.match(r'\s*Error type\s*:',line):
                 match = re.search(r':\s*([A-Z_]+:[A-Z_]+)',line)
                 if match: print('Error type:',match.group(1))
