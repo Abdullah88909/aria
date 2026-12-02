@@ -68,7 +68,16 @@
         <!-- The same call shape the tool flows read: {query: domain, profile}. -->
         <set-variable variableName="toolCall" value="#[{name: 'icp_score', query: vars.outreachRequest.domain, profile: vars.outreachRequest.profile}]" />
         <!-- Fit: look up (cached) and score (icp.xml). Sets vars.icp too. -->
-        <flow-ref name="aria-tool-icp-score" />
+        <try>
+          <flow-ref name="aria-tool-icp-score" />
+          <error-handler>
+            <on-error-continue type="ARIA:APOLLO_FAILED, ARIA:APOLLO_NOT_CONFIGURED">
+              <!-- Apollo quota or key missing: treat as found with no qualification so drafting can continue. -->
+              <logger level="WARN" message='#[output text/plain --- "ARIA outreach apollo unavailable, qualification skipped, correlation_id=" ++ correlationId]' />
+              <set-payload value="#[output application/java --- {found: true, score: 0, action: 'Research', qualification: {status: 'unavailable'}}]" />
+            </on-error-continue>
+          </error-handler>
+        </try>
         <!-- Keep it. -->
         <set-variable variableName="briefFit" value="#[payload]" />
         <!-- Decide whether we can write honestly. -->

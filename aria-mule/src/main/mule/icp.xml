@@ -136,7 +136,15 @@ vars.account.profile]]></ee:set-payload>
             </ee:transform>
             <!-- Verify the matched company against the saved funding requirement. -->
             <set-variable variableName="candidate" value="#[vars.account.profile]" />
-            <flow-ref name="aria-qualify-candidate" />
+            <try>
+              <flow-ref name="aria-qualify-candidate" />
+              <error-handler>
+                <on-error-continue type="ANY">
+                  <!-- Apollo quota or outage: qualification skipped, scoring continues. -->
+                  <logger level="WARN" message='#[output text/plain --- "ARIA qualify skipped in account score, type=" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+                </on-error-continue>
+              </error-handler>
+            </try>
           </when>
         </choice>
         <!-- Score it. -->

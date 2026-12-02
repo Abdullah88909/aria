@@ -2535,7 +2535,7 @@ account_flow = ET.parse(REPO + '/aria-mule/src/main/mule/icp.xml').find('.//{*}f
 funding_branch = next(node for node in account_flow.iterfind('.//{*}when') if 'intent.stages' in node.get('expression', ''))
 processors = list(funding_branch.iter())
 settings = funding_branch.find('.//{*}set-variable[@variableName="discoverConfig"]')
-qualify = funding_branch.find('{*}flow-ref[@name="aria-qualify-candidate"]')
+qualify = funding_branch.find('.//{*}flow-ref[@name="aria-qualify-candidate"]')
 check('Standalone funding checks initialize provider settings before qualification',
       settings is not None and qualify is not None and settings.get('resource') == 'dw/discover-config.dwl'
       and processors.index(settings) < processors.index(qualify))
