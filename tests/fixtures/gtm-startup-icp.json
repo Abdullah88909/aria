@@ -1,0 +1,53 @@
+{
+  "name": "GTM Startups",
+  "version": "demo-phase8-v1",
+  "intent": {
+    "offer": "End-to-end GTM AI — finds companies, signals, right people, and sends outreach",
+    "buyer": "B2B SaaS startups building their GTM motion",
+    "stages": [
+      "Series A",
+      "Series B",
+      "Series C",
+      "Series D",
+      "Series E"
+    ],
+    "countries": [],
+    "industries": [],
+    "minEmployees": null,
+    "maxEmployees": null,
+    "other": [],
+    "signals": [
+      "hiring for Head of Sales",
+      "hiring for VP GTM",
+      "recently raised",
+      "founder still doing sales"
+    ]
+  },
+  "criteria": [
+    {
+      "id": "funding_stage",
+      "type": "value_list",
+      "field": "funding_stage",
+      "weight": 100,
+      "label": "Latest verified funding round",
+      "groups": [
+        {
+          "points": 100,
+          "values": [
+            "series a",
+            "series b",
+            "series c",
+            "series d",
+            "series e"
+          ]
+        }
+      ]
+    }
+  ],
+  "tiers": [
+    { "tier": "A", "min": 80 },
+    { "tier": "B", "min": 60 },
+    { "tier": "C", "min": 40 },
+    { "tier": "D", "min": 0 }
+  ]
+}

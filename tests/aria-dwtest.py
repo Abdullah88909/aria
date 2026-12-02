@@ -2535,6 +2535,13 @@ check('Standalone funding checks initialize provider settings before qualificati
       and processors.index(settings) < processors.index(qualify))
 stage_icp = json.load(open(REPO + '/tests/fixtures/funding-stage-icp.json'))
 check('Series A–E demo profile validates', run('icp-validate.dwl', {}, {'icpCandidate': stage_icp})['ok'])
+# AC-186: GTM startup demo ICP — full buyer description + signals + stages all validate.
+gtm_icp = json.load(open(REPO + '/tests/fixtures/gtm-startup-icp.json'))
+gtm_valid = run('icp-validate.dwl', {}, {'icpCandidate': gtm_icp})
+check('AC-186: GTM startup demo ICP validates — stages and signals accepted', gtm_valid['ok'] is True)
+check('AC-186: GTM demo ICP preserves all five stages', gtm_valid['icp']['intent']['stages'] == ['Series A','Series B','Series C','Series D','Series E'])
+check('AC-186: GTM demo ICP preserves all four signals', len(gtm_valid['icp']['intent']['signals']) == 4)
+check('AC-186: GTM demo ICP buyer and offer fields non-empty', bool(gtm_valid['icp']['intent']['buyer']) and bool(gtm_valid['icp']['intent']['offer']))
 # Editing a saved profile starts from the same words the seller approved.
 described = dict(stage_icp, description='We sell to startups across industries.')
 saved = run('icp-validate.dwl', {}, {'icpCandidate': described})['icp']
