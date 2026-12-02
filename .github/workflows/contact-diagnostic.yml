@@ -1,0 +1,18 @@
+# Temporary branch-only diagnostic; no application mutations or provider calls.
+name: Contact runtime diagnostic
+on:
+  push:
+    branches: [fix/outreach-contact-runtime]
+    paths: [.github/scripts/contact-diagnostic.py, .github/workflows/contact-diagnostic.yml]
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read sanitized runtime diagnostics
+        env:
+          ANYPOINT_CLIENT_ID: ${{ secrets.ANYPOINT_CLIENT_ID }}
+          ANYPOINT_CLIENT_SECRET: ${{ secrets.ANYPOINT_CLIENT_SECRET }}
+        run: python3 .github/scripts/contact-diagnostic.py
