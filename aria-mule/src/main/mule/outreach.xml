@@ -5,6 +5,54 @@
 <!-- Nothing is sent: a person reviews, edits and approves (and can then log it to Salesforce). -->
 <mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
 
+  <!-- A read-only contact lookup. No model, email reveal, CRM write, or send. -->
+  <flow name="aria-outreach-contacts-http">
+    <!-- Reuse the domain and role validation before any provider call. -->
+    <ee:transform><ee:variables><ee:set-variable variableName="outreachRequest" resource="dw/outreach-validate.dwl" /></ee:variables></ee:transform>
+    <!-- Reject incomplete inputs before consuming provider quota. -->
+    <choice>
+      <!-- A role is required for this route even though legacy drafts allow it to be omitted. -->
+      <when expression="#[not vars.outreachRequest.ok or sizeOf(vars.outreachRequest.persona default '') &lt; 2]">
+        <!-- Invalid user input is distinct from a provider failure. -->
+        <set-variable variableName="httpStatus" value="#[400]" />
+        <!-- Safe message only. -->
+        <set-payload value="#[output application/json --- {error:'INVALID_REQUEST', message:vars.outreachRequest.message default 'Choose a recipient role of 2 to 80 characters.', correlation_id:correlationId}]" />
+      </when>
+      <!-- Run the existing verified-employer lookup with the recipient mode enabled. -->
+      <otherwise>
+        <!-- Only this route enables the stricter contact normalizer. -->
+        <set-variable variableName="recipientLookup" value="#[true]" />
+        <!-- Internal call inputs have already passed validation. -->
+        <set-variable variableName="toolCall" value="#[{query:vars.outreachRequest.domain, title:vars.outreachRequest.persona}]" />
+        <!-- Keep configuration and provider errors local to contact lookup. -->
+        <try>
+          <!-- Enrich employer identity, then search people at that employer. -->
+          <flow-ref name="aria-tool-apollo-research" />
+          <!-- Unreadable responses must not masquerade as zero contacts. -->
+          <choice>
+            <!-- Known outages have one actionable error shape. -->
+            <when expression="#[['provider_unavailable','unreadable'] contains (vars.peopleResult.status default 'unreadable')]">
+              <!-- Use the same safe handler as transport errors. -->
+              <raise-error type="ARIA:CONTACTS_UNAVAILABLE" description="Contact lookup is unavailable." />
+            </when>
+          </choice>
+          <!-- Return only the contact fields needed by the picker. -->
+          <set-payload value="#[output application/json --- {status:vars.peopleResult.status, contacts:vars.peopleResult.contacts, has_more:vars.peopleResult.has_more default false}]" />
+          <!-- Do not leak upstream errors or keys into the UI. -->
+          <error-handler>
+            <!-- Configuration, HTTP and network errors can be retried by the seller. -->
+            <on-error-continue type="ARIA:APOLLO_NOT_CONFIGURED,ARIA:APOLLO_FAILED,ARIA:CONTACTS_UNAVAILABLE,HTTP:*,MULE:CONNECTIVITY">
+              <!-- Keep empty results a successful response, not this path. -->
+              <set-variable variableName="httpStatus" value="#[503]" />
+              <!-- A safe message with a stable error code. -->
+              <set-payload value="#[output application/json --- {error:'CONTACTS_UNAVAILABLE', message:'Contact lookup is unavailable. Check Apollo access or credits, then retry.', correlation_id:correlationId}]" />
+            </on-error-continue>
+          </error-handler>
+        </try>
+      </otherwise>
+    </choice>
+  </flow>
+
   <!-- aria-outreach-draft-http: the REST entry point (main.xml routes POST /api/v1/outreach/draft here). -->
   <flow name="aria-outreach-draft-http">
     <!-- Breadcrumb for error logs. -->

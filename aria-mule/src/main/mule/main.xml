@@ -70,6 +70,11 @@
         <!-- Run the discover flow (discover.xml). -->
         <flow-ref name="aria-discover-http" />
       </when>
+      <!-- Read-only named-recipient lookup uses the same authentication as other API routes. -->
+      <when expression="#[attributes.method == 'POST' and attributes.requestPath == '/api/v1/outreach/contacts']">
+        <!-- Keep provider failures separate from empty results. -->
+        <flow-ref name="aria-outreach-contacts-http" />
+      </when>
       <!-- POST /api/v1/outreach/draft (0.8.0 Engage): a grounded cold email for one company, checked by the DataWeave guardrail (outreach.xml). -->
       <when expression="#[attributes.method == 'POST' and attributes.requestPath == '/api/v1/outreach/draft']">
         <!-- Run the outreach flow (outreach.xml). -->
