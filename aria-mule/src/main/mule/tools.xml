@@ -109,6 +109,8 @@
     </choice>
     <set-variable variableName="apolloError" value="#[null]" />
     <set-variable variableName="apolloStatus" value="#[null]" />
+    <!-- Do not reuse a failure message from an earlier tool call. -->
+    <set-variable variableName="apolloFailure" value="#[null]" />
     <!-- AC-161: capture start time for latency. -->
     <set-variable variableName="apolloStartMs" value="#[now() as Number]" />
     <!-- try: catch HTTP transport problems so they are reported as apollo failures. -->
@@ -118,9 +120,18 @@
         <!-- API key goes in x-api-key header; never logged. -->
         <http:headers><![CDATA[#[{"x-api-key": p('apollo.apiKey'), "Content-Type": "application/json"}]]]></http:headers>
         <http:query-params>#[{domain: vars.toolCall.query}]</http:query-params>
-        <http:response-validator><http:success-status-code-validator values="200" /></http:response-validator>
+        <!-- Read non-success responses explicitly: HTTP 422 is otherwise MULE:UNKNOWN. -->
+        <http:response-validator><http:success-status-code-validator values="200..599" /></http:response-validator>
       </http:request>
-      <set-variable variableName="apolloStatus" value="#[200]" />
+      <!-- Preserve the real upstream status instead of assuming success. -->
+      <set-variable variableName="apolloStatus" value="#[attributes.statusCode]" />
+      <!-- Non-200 responses are failures, never empty company profiles. -->
+      <choice><when expression="#[vars.apolloStatus != 200]">
+        <!-- Only fixed messages leave the provider boundary. -->
+        <ee:transform><ee:variables><ee:set-variable variableName="apolloFailure" resource="dw/apollo-failure.dwl" /></ee:variables></ee:transform>
+        <!-- The existing caller contract remains ARIA:APOLLO_FAILED. -->
+        <set-variable variableName="apolloError" value="#[vars.apolloFailure.reason]" />
+      </when></choice>
       <error-handler>
         <on-error-continue type="HTTP:TIMEOUT">
           <set-variable variableName="apolloError" value="timeout" />
@@ -128,7 +139,7 @@
         <on-error-continue type="MULE:CONNECTIVITY">
           <set-variable variableName="apolloError" value="unreachable" />
         </on-error-continue>
-        <on-error-continue type="HTTP:*">
+        <on-error-continue type="HTTP:*,MULE:UNKNOWN">
           <set-variable variableName="apolloError" value="provider_error" />
         </on-error-continue>
       </error-handler>
@@ -163,7 +174,18 @@
                     <http:request config-ref="ARIA_Apollo_API" method="POST" path="/api/v1/mixed_people/api_search" responseTimeout="10000">
                       <!-- JSON body holds the array filters. -->
                       <http:headers>#[{'x-api-key': p('apollo.apiKey'), 'Accept': 'application/json', 'Content-Type': 'application/json'}]</http:headers>
+                      <!-- Treat unmapped HTTP errors as provider failures, not runtime crashes. -->
+                      <http:response-validator><http:success-status-code-validator values="200..599" /></http:response-validator>
                     </http:request>
+                    <!-- Keep the actual status for the safe failure message. -->
+                    <set-variable variableName="apolloStatus" value="#[attributes.statusCode]" />
+                    <!-- An error response cannot become an empty contact list. -->
+                    <choice><when expression="#[vars.apolloStatus != 200]">
+                      <!-- Sanitize before raising the existing provider error. -->
+                      <ee:transform><ee:variables><ee:set-variable variableName="apolloFailure" resource="dw/apollo-failure.dwl" /></ee:variables></ee:transform>
+                      <!-- Stop before parsing people from a failure body. -->
+                      <raise-error type="ARIA:APOLLO_FAILED" description="Apollo people search rejected the request." />
+                    </when></choice>
                     <!-- Validate identity and role before offering any name. -->
                     <ee:transform><ee:variables><ee:set-variable variableName="peopleResult" resource="dw/outreach-contacts-response.dwl" /></ee:variables></ee:transform>
                   </when>
@@ -176,7 +198,8 @@
                     <ee:transform><ee:variables><ee:set-variable variableName="peopleResult" resource="dw/apollo-people-response.dwl"/></ee:variables></ee:transform>
                   </otherwise>
                 </choice>
-                <error-handler><on-error-continue type="HTTP:*"><set-variable variableName="peopleResult" value="#[{status:'provider_unavailable',contacts:[]}]"/></on-error-continue></error-handler>
+                <!-- Include statuses the HTTP connector maps to MULE:UNKNOWN. -->
+                <error-handler><on-error-continue type="HTTP:*,MULE:UNKNOWN,MULE:CONNECTIVITY"><set-variable variableName="peopleResult" value="#[{status:'provider_unavailable',contacts:[]}]"/></on-error-continue></error-handler>
               </try>
             </when>
             <otherwise><set-variable variableName="peopleResult" value="#[{status:'employer_unverified', contacts:[]}]"/></otherwise>
