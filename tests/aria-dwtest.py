@@ -34,6 +34,24 @@ def run(script, payload, vars_, ext='json', attrs=None):
 def check(name, cond):
     print(('PASS ' if cond else 'FAIL ') + name)
     if not cond: fails.append(name)
+# AC-191-194: named recipients stay bound to the requested employer and role.
+recipient_vars = {'apolloOrg': {'organization_id':'org1','facts':{'name':'Example Works'}},
+                  'toolCall':{'title':'Founder / CEO','query':'example.com'}}
+contact_fixture = {'id':'person1','name':'Ana Rivera','first_name':'Ana','title':'Co-Founder & CEO',
+                   'organization':{'id':'org1','name':'Example Works'}}
+recipient_query = run('outreach-people-query.dwl',{},recipient_vars)
+check('Role aliases use strict employer-scoped people search',recipient_query['organization_ids']==['org1'] and
+      recipient_query['person_titles']==['founder','CEO','chief executive officer'] and recipient_query['include_similar_titles']==False)
+recipients = run('outreach-contacts-response.dwl',{'people':[contact_fixture,contact_fixture,
+    dict(contact_fixture,id='other',organization={'id':'other','name':'Other'}),
+    dict(contact_fixture,id='assistant',title='Executive Assistant to CEO'),
+    dict(contact_fixture,id='former',title='Former CEO'),
+    dict(contact_fixture,id='wrong',title='Head of Marketing')]},recipient_vars)
+check('Recipient results reject other employers and roles and deduplicate people',len(recipients['contacts'])==1 and recipients['contacts'][0]['first_name']=='Ana')
+masked = dict(contact_fixture,id='person2',name=None,first_name='Sam',last_name_obfuscated='S***')
+check('Masked surnames are never guessed',run('outreach-contacts-response.dwl',{'people':[masked]},recipient_vars)['contacts'][0]['name']=='Sam')
+check('Empty people results remain distinct from malformed replies',run('outreach-contacts-response.dwl',{'people':[]},recipient_vars)['status']=='no_confirmed_matches' and run('outreach-contacts-response.dwl',{},recipient_vars)['status']=='unreadable')
+check('Extra contacts are disclosed',run('outreach-contacts-response.dwl',{'people':[contact_fixture],'total_entries':30},recipient_vars)['has_more'])
 # Realistic gateway reply #1: thinking block (null signature), text, tool_use; usage with extra/null fields.
 reply1 = {"id": "msg_1", "type": "message", "role": "assistant", "model": "nvidia/nemotron-3.5-lightning-free",
   "content": [{"type": "thinking", "thinking": "I should search.", "signature": None},

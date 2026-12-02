@@ -1,13 +1,14 @@
 "use client";
 // Engage (0.8.0): draft a grounded email for one account, show the guardrail's checks and citations,
 // let a person edit it, then "Save draft to Salesforce". The AI writes; Mule's DataWeave guardrail decides; a human approves.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, CircleCheck, CircleX, Cloud, Copy, ExternalLink, RefreshCw, ShieldCheck, Sparkles, UserRound } from "lucide-react";
-import Link from "next/link";
-import { api } from "@/lib/client";
-import type { ApiError, CrmStatus, CrmSyncResponse, EvidenceItem, OutreachResponse } from "@/lib/types";
+import { api, isSampleMode, SAMPLE_EVENT } from "@/lib/client";
+import type { ApiError, CrmStatus, CrmSyncResponse, EvidenceItem, OutreachResponse, OutreachContact, OutreachContactsResponse } from "@/lib/types";
 import { cn, hostOf } from "@/lib/utils";
 import { Badge, Button, Input, Label, Textarea } from "@/components/ui";
+import { ChoicePicker } from "@/components/choice-picker";
+import { personalizeGreeting } from "@/lib/recipient";
 import { ErrorState, LoadingState } from "@/components/states";
 
 // Remember "what you sell" in this browser only (a convenience, not data).
@@ -41,7 +42,19 @@ const ROLES = ["Founder / CEO", "VP of Sales", "Head of Marketing", "Head of Ope
 
 const KIND_LABEL: Record<EvidenceItem["kind"], string> = { signal: "signal", fact: "company fact", pain_point: "ICP pain point" };
 
-export function EngagePanel({ domain, profile, chatHref }: { domain: string; profile?: string | null; chatHref: string }) {
+// A changed account, profile, or demo mode starts a fresh composer and recipient association.
+export function EngagePanel(props: { domain: string; profile?: string | null; chatHref: string }) {
+  const [sample, setSample] = useState(false);
+  useEffect(() => {
+    const update = () => setSample(isSampleMode());
+    update();
+    window.addEventListener(SAMPLE_EVENT, update);
+    return () => window.removeEventListener(SAMPLE_EVENT, update);
+  }, []);
+  return <RecipientComposer key={JSON.stringify([props.domain, props.profile, sample])} domain={props.domain} profile={props.profile} sample={sample} />;
+}
+
+function RecipientComposer({ domain, profile, sample }: { domain: string; profile?: string | null; sample: boolean }) {
   const [persona, setPersona] = useState("");
   const [customRole, setCustomRole] = useState(false);
   const [seller, setSeller] = useState("");
@@ -60,6 +73,53 @@ export function EngagePanel({ domain, profile, chatHref }: { domain: string; pro
   const [synced, setSynced] = useState<CrmSyncResponse | null>(null);
   const [syncErr, setSyncErr] = useState<ApiError | null>(null);
 
+  const [contacts, setContacts] = useState<OutreachContactsResponse | null>(null);
+  const [recipient, setRecipient] = useState<OutreachContact | null>(null);
+  const [contactError, setContactError] = useState<ApiError | null>(null);
+  const [finding, setFinding] = useState(false);
+  const [lookupAttempt, setLookupAttempt] = useState(0);
+  const lookupCache = useRef(new Map<string, OutreachContactsResponse>());
+  const draftGeneration = useRef(0);
+  const [draftRecipient, setDraftRecipient] = useState<OutreachContact | null>(null);
+
+  // Unmounted or superseded requests cannot restore a previous person's draft.
+  useEffect(() => () => { draftGeneration.current += 1; }, []);
+  function clearDraft() {
+    draftGeneration.current += 1;
+    setRes(null); setErr(null); setSynced(null); setSyncErr(null);
+    setSubject(""); setBody(""); setDraftRecipient(null); setStartedAt(null);
+  }
+  function changeRole(value: string, custom = customRole) {
+    if (value === persona && custom === customRole) return; // Re-selecting a role keeps its results.
+    clearDraft(); setContacts(null); setRecipient(null); setContactError(null);
+    setCustomRole(custom); setPersona(value);
+  }
+  function chooseRecipient(id: string) {
+    clearDraft();
+    setRecipient(contacts?.contacts.find(contact => contact.id === id) ?? null);
+  }
+
+  // Debounce typed roles and reuse successful lookups within this account to avoid repeated costs.
+  useEffect(() => {
+    let cancelled = false;
+    const role = persona.trim();
+    setContacts(null); setRecipient(null); setContactError(null);
+    if (role.length < 2) { setFinding(false); return; }
+    setFinding(true);
+    const timer = window.setTimeout(async () => {
+      const cached = lookupCache.current.get(role);
+      const result = cached ? { ok: true as const, data: cached } : await api<OutreachContactsResponse>("/api/outreach/contacts", { method: "POST", body: { domain, persona: role } });
+      if (cancelled) return;
+      setFinding(false);
+      if (!result.ok) { setContactError(result.error); return; }
+      lookupCache.current.set(role, result.data);
+      setContacts(result.data);
+      // Multiple matches always require an explicit choice, even when revisiting a cached role.
+      setRecipient(result.data.contacts.length === 1 ? result.data.contacts[0] : null);
+    }, customRole ? 750 : 0);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [domain, persona, customRole, lookupAttempt]);
+
   // Load the remembered seller text and whether Salesforce is connected.
   useEffect(() => {
     setSeller(readSeller());
@@ -67,7 +127,10 @@ export function EngagePanel({ domain, profile, chatHref }: { domain: string; pro
   }, []);
 
   async function draft() {
-    if (startedAt || syncAt) return; // Finish the current request before starting another.
+    if (startedAt || syncAt || !recipient || finding) return; // Finish the current request before starting another.
+    const generation = ++draftGeneration.current; // Bind this response to the selected person.
+    const chosen = recipient;
+    setDraftRecipient(chosen);
     setErr(null);
     setRes(null);
     setSynced(null);
@@ -78,8 +141,9 @@ export function EngagePanel({ domain, profile, chatHref }: { domain: string; pro
     writeSeller(seller);
     const r = await api<OutreachResponse>("/api/outreach/draft", {
       method: "POST",
-      body: { domain, profile: profile ?? undefined, persona: persona || undefined, seller: seller || undefined, tone },
+      body: { domain, profile: profile ?? undefined, persona: chosen.title, seller: seller || undefined, tone },
     });
+    if (generation !== draftGeneration.current) return;
     setStartedAt(null);
     // A 422 with a guardrail result is still useful to show (it explains why nothing passed).
     if (!r.ok) {
@@ -89,7 +153,7 @@ export function EngagePanel({ domain, profile, chatHref }: { domain: string; pro
     }
     setRes(r.data);
     setSubject(r.data.draft?.subject ?? "");
-    setBody(r.data.draft?.body ?? "");
+    setBody(personalizeGreeting(r.data.draft?.body ?? "", chosen));
   }
 
   async function approveAndSync() {
@@ -115,8 +179,6 @@ export function EngagePanel({ domain, profile, chatHref }: { domain: string; pro
 
   // An email needs to say what you offer: at least a short sentence.
   const sellerOk = seller.trim().length >= 20;
-  const peopleQuery = new URLSearchParams(chatHref.split("?")[1]);
-  peopleQuery.set("q", "Find a person who currently works as " + persona + " at " + domain + ". Check Apollo for this role and show the source.");
   const evidenceById = new Map((res?.evidence ?? []).map((e) => [e.id, e]));
 
   return (
@@ -133,17 +195,8 @@ export function EngagePanel({ domain, profile, chatHref }: { domain: string; pro
         <div className="compose-options">
           <div className="compose-field">
             <Label htmlFor="buyer-role">Recipient role</Label>
-            <select id="buyer-role" value={customRole ? "custom" : persona} onChange={event => {
-              const custom = event.target.value === "custom";
-              setCustomRole(custom);
-              setPersona(custom ? "" : event.target.value);
-            }}>
-              <option value="">Choose a role</option>
-              {ROLES.map(role => <option key={role}>{role}</option>)}
-              <option value="custom">Other role…</option>
-            </select>
-            {persona.trim().length >= 2 && <Link className="underline" href={"/chat?" + peopleQuery}>Find this person in Apollo</Link>}
-            {customRole && <Input aria-label="Custom recipient role" placeholder="Enter a role" value={persona} maxLength={80} onChange={event => setPersona(event.target.value)} />}
+            <ChoicePicker id="buyer-role" label="Recipient role" value={customRole ? "custom" : persona} placeholder="Choose a role" disabled={Boolean(syncAt)} options={[...ROLES.map(role => ({value: role, label: role})), {value: "custom", label: "Other role…"}]} onChange={value => changeRole(value === "custom" ? "" : value, value === "custom")} />
+            {customRole && <Input aria-label="Custom recipient role" placeholder="Enter a role" value={persona} maxLength={80} disabled={Boolean(syncAt)} onChange={event => changeRole(event.target.value)} />}
           </div>
           <fieldset className="compose-field">
             <legend>Tone</legend>
@@ -152,7 +205,20 @@ export function EngagePanel({ domain, profile, chatHref }: { domain: string; pro
             </div>
           </fieldset>
         </div>
-        <button className="brief-button ink" type="button" onClick={draft} disabled={Boolean(startedAt || syncAt) || !sellerOk || !persona.trim()}>
+        {/* Keep recipient lookup and selection directly beside the draft settings. */}
+        <div className="compose-field" aria-live="polite">
+          {finding && <p className="brief-context">Finding people in this role…</p>}
+          {contactError && <div role="alert"><p>{contactError.message || "Contact lookup is unavailable. Try again."}</p><button type="button" className="draft-settings" onClick={() => setLookupAttempt(value => value + 1)}>Retry contact lookup</button></div>}
+          {contacts && contacts.contacts.length === 0 && <p>{contacts.status === "employer_unverified" ? "Apollo could not confirm this company’s identity. Try another company." : "No matching people found. Choose another role or try a more specific title."}</p>}
+          {contacts && contacts.contacts.length > 1 && <>
+            <Label htmlFor="recipient-person">Choose a person</Label>
+            <ChoicePicker id="recipient-person" label="Choose a person" placeholder="Select a matching person" value={recipient?.id ?? ""} options={contacts.contacts.map(contact => ({value: contact.id, label: `${contact.name} · ${contact.title}`}))} disabled={Boolean(syncAt)} onChange={chooseRecipient} />
+          </>}
+          {recipient && <p className="brief-context">{contacts?.contacts.length === 1 && <><strong>{recipient.name}</strong> · {recipient.title}{" · "}</>}<a className="underline" href={recipient.source_url} target="_blank" rel="noreferrer">{sample ? "Sample contact" : "View selected person in Apollo"}</a></p>}
+          {contacts?.has_more && <small>Showing up to 25 matches. Enter a more specific role to narrow the list.</small>}
+          {sample && contacts && <small>Fictional contacts for the demo.</small>}
+        </div>
+        <button className="brief-button ink" type="button" onClick={draft} disabled={Boolean(startedAt || syncAt) || !sellerOk || !recipient || finding}>
           <Sparkles size={16} />{startedAt ? "Drafting…" : res ? "Draft again" : "Draft email"}
         </button>
         </div>}
@@ -202,7 +268,7 @@ export function EngagePanel({ domain, profile, chatHref }: { domain: string; pro
                 {/* The editable draft. */}
                 <div className="mail-sheet">
                   <p className="text-xs text-zinc-400">
-                    To: <span className="text-zinc-100">{draftRole || "the chosen role"}</span> at <span className="text-zinc-100">{res.company ?? domain}</span>
+                    To: <span className="text-zinc-100">{draftRecipient ? `${draftRecipient.name} · ${draftRecipient.title}` : draftRole || "the chosen role"}</span> at <span className="text-zinc-100">{res.company ?? domain}</span>
                   </p>
                   <div className="space-y-1.5">
                     <Label htmlFor="subject">Subject</Label>

@@ -384,3 +384,18 @@ export interface WatchCheckResponse {
   alerts: Alert[];
   watched?: number;
 }
+
+// Available provider identity only; no email reveal or send permission is implied.
+export interface OutreachContact {
+  id: string;
+  name: string;
+  first_name: string;
+  title: string;
+  organization: string;
+  source_url: string;
+}
+export interface OutreachContactsResponse {
+  status: "found" | "no_confirmed_matches" | "employer_unverified";
+  contacts: OutreachContact[];
+  has_more: boolean;
+}

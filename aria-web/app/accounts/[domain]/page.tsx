@@ -16,6 +16,7 @@ import { showsSignal, signalLabel } from "@/components/signals";
 import { verdictFor } from "@/lib/verdict";
 import { NOT_WEIGHTED_LABEL } from "@/lib/icp";
 import { CompanyLogo } from "@/components/company-logo";
+import { ChoicePicker } from "@/components/choice-picker";
 import { EngagePanel } from "@/components/engage";
 
 type Meta = { timing?: string; buyer?: string; icp_name: string | null; icp_version: string | null; profile: string; data_note: string | null; correlation_id?: string | null; sample: boolean };
@@ -213,7 +214,7 @@ function Detail({ domain, requestedProfile, assessmentRun }: { domain: string; r
       <div className="brief-wrap brief-body brief-evidence">
         {row?.action && assessmentRun && <details><summary>Correct this recommendation</summary>
           <p>ARIA recommended {row.action}. {row.action_reason}</p>
-          <label>My action <select value={correctionAction} onChange={e=>setCorrectionAction(e.target.value as typeof correctionAction)}>{(["Contact","Research","Watch","Skip"] as const).map(a=><option key={a}>{a}</option>)}</select></label>
+          <div><label htmlFor="correction-action">My action</label><ChoicePicker id="correction-action" label="My action" value={correctionAction} onChange={setCorrectionAction} options={(["Contact","Research","Watch","Skip"] as const).map(action => ({ value: action, label: action }))} /></div>
           <label>Why <input value={correctionReason} maxLength={200} onChange={e=>setCorrectionReason(e.target.value)}/></label>
           <button disabled={!correctionReason.trim()} onClick={correctDecision}>Save correction</button>{correctionError && <p role="alert">{correctionError}</p>}
         </details>}

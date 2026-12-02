@@ -153,11 +153,29 @@
             <!-- Limit the title search to the enriched employer ID at the requested domain. -->
             <when expression="#[vars.apolloOrg.organization_id != null and lower((vars.apolloOrg.verified_domain default '') replace /^https?:\/\/(www\.)?/ with '' replace /\/.*$/ with '') == lower(vars.toolCall.query)]">
               <try>
-                <http:request config-ref="ARIA_Apollo_API" method="POST" path="/api/v1/mixed_people/api_search" responseTimeout="10000">
-                  <http:headers>#[{'x-api-key': p('apollo.apiKey'), 'Accept': 'application/json'}]</http:headers>
-                  <http:query-params>#[{'organization_ids[]':vars.apolloOrg.organization_id,'person_titles[]':vars.toolCall.title,'per_page':'5'}]</http:query-params>
-                </http:request>
-                <ee:transform><ee:variables><ee:set-variable variableName="peopleResult" resource="dw/apollo-people-response.dwl"/></ee:variables></ee:transform>
+                <!-- Recipient lookups use strict role aliases and a larger bounded result page. -->
+                <choice>
+                  <!-- Preserve the existing chat tool path for other callers. -->
+                  <when expression="#[vars.recipientLookup default false]">
+                    <!-- Build the provider request without any email-enrichment flags. -->
+                    <ee:transform><ee:message><ee:set-payload resource="dw/outreach-people-query.dwl" /></ee:message></ee:transform>
+                    <!-- Only the server supplies the provider credential. -->
+                    <http:request config-ref="ARIA_Apollo_API" method="POST" path="/api/v1/mixed_people/api_search" responseTimeout="10000">
+                      <!-- JSON body holds the array filters. -->
+                      <http:headers>#[{'x-api-key': p('apollo.apiKey'), 'Accept': 'application/json', 'Content-Type': 'application/json'}]</http:headers>
+                    </http:request>
+                    <!-- Validate identity and role before offering any name. -->
+                    <ee:transform><ee:variables><ee:set-variable variableName="peopleResult" resource="dw/outreach-contacts-response.dwl" /></ee:variables></ee:transform>
+                  </when>
+                  <!-- Existing role questions keep their response shape. -->
+                  <otherwise>
+                    <http:request config-ref="ARIA_Apollo_API" method="POST" path="/api/v1/mixed_people/api_search" responseTimeout="10000">
+                      <http:headers>#[{'x-api-key': p('apollo.apiKey'), 'Accept': 'application/json'}]</http:headers>
+                      <http:query-params>#[{'organization_ids[]':vars.apolloOrg.organization_id,'person_titles[]':vars.toolCall.title,'per_page':'5'}]</http:query-params>
+                    </http:request>
+                    <ee:transform><ee:variables><ee:set-variable variableName="peopleResult" resource="dw/apollo-people-response.dwl"/></ee:variables></ee:transform>
+                  </otherwise>
+                </choice>
                 <error-handler><on-error-continue type="HTTP:*"><set-variable variableName="peopleResult" value="#[{status:'provider_unavailable',contacts:[]}]"/></on-error-continue></error-handler>
               </try>
             </when>

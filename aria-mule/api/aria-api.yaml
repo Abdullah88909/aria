@@ -3,6 +3,46 @@ info:
   title: ARIA discovery evidence
   version: 1.0.0
 paths:
+  /api/v1/outreach/contacts:
+    post:
+      description: Find up to 25 named people at the verified employer matching a recipient role. No email enrichment or sending. Uses the existing API authentication.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [domain, persona]
+              properties:
+                domain: {type: string, maxLength: 253}
+                persona: {type: string, minLength: 2, maxLength: 80}
+      responses:
+        '200':
+          description: Matching contacts, or an explicit empty or unverified-employer result.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, contacts, has_more]
+                properties:
+                  status: {enum: [found, no_confirmed_matches, employer_unverified]}
+                  has_more: {type: boolean}
+                  contacts:
+                    type: array
+                    maxItems: 25
+                    items:
+                      type: object
+                      required: [id, name, first_name, title, organization, source_url]
+                      properties:
+                        id: {type: string}
+                        name: {type: string}
+                        first_name: {type: string}
+                        title: {type: string}
+                        organization: {type: string}
+                        source_url: {type: string, format: uri}
+        '400': {description: INVALID_REQUEST. Domain or role is invalid.}
+        '401': {description: Existing API authentication rejected the request.}
+        '503': {description: CONTACTS_UNAVAILABLE. Apollo is unconfigured, unavailable, or returned an unreadable response.}
   /api/v1/outreach/approve:
     post:
       description: Approve the recipient and exact revision reviewed in Salesforce.
