@@ -151,8 +151,8 @@
                             <updateStrategy>${deploy.updateStrategy}</updateStrategy>
                             <!-- Single replica, so no clustering. -->
                             <clustered>false</clustered>
-                            <!-- Keep persistent storage enabled for the deployment target. -->
-                            <persistentObjectStore>true</persistentObjectStore>
+                            <!-- CloudHub uses Object Store v2 above. The Runtime Fabric gateway is unreachable here. -->
+                            <persistentObjectStore>false</persistentObjectStore>
                             <!-- Ingress settings. -->
                             <http>
                                 <!-- Incoming traffic. -->

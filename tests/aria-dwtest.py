@@ -2530,12 +2530,17 @@ check('AC-168: non-text content block → ai_driven=false', resp_no_text.get('ai
 
 # The demo regression spans provider identity, qualification, ranking and the saved assessment.
 import xml.etree.ElementTree as ET
+# CloudHub must use its managed store when resolving a saved profile during outreach.
+deploy = ET.parse(REPO + '/aria-mule/pom.xml').find('.//{*}cloudhub2Deployment')
+check('CloudHub uses Object Store v2 without the Runtime Fabric gateway',
+      deploy.findtext('{*}integrations/{*}services/{*}objectStoreV2/{*}enabled') == 'true'
+      and deploy.findtext('{*}deploymentSettings/{*}persistentObjectStore', 'false') == 'false')
 # Outreach enters the account scorer directly, with no discovery request to initialize its settings.
 account_flow = ET.parse(REPO + '/aria-mule/src/main/mule/icp.xml').find('.//{*}flow[@name="aria-icp-score-account"]')
 funding_branch = next(node for node in account_flow.iterfind('.//{*}when') if 'intent.stages' in node.get('expression', ''))
 processors = list(funding_branch.iter())
 settings = funding_branch.find('.//{*}set-variable[@variableName="discoverConfig"]')
-qualify = funding_branch.find('.//{*}flow-ref[@name="aria-qualify-candidate"]')
+qualify = funding_branch.find('{*}flow-ref[@name="aria-qualify-candidate"]')
 check('Standalone funding checks initialize provider settings before qualification',
       settings is not None and qualify is not None and settings.get('resource') == 'dw/discover-config.dwl'
       and processors.index(settings) < processors.index(qualify))
