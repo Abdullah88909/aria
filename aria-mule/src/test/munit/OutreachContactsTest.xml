@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Exercise the real contact entry flow without spending provider credits. -->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <!-- One isolated suite for the recipient lookup boundary. -->
+  <munit:config name="OutreachContactsTest" />
+  <!-- Apollo outages must produce a controlled response through the real validator. -->
+  <munit:test name="contacts-provider-failure-is-controlled">
+    <!-- Replace only the external provider flow. -->
+    <munit:behavior>
+      <!-- The contact entry flow itself still executes. -->
+      <munit-tools:mock-when processor="flow-ref">
+        <!-- Match the exact provider boundary. -->
+        <munit-tools:with-attributes>
+          <!-- Keep all unrelated flows unmocked. -->
+          <munit-tools:with-attribute attributeName="name" whereValue="aria-tool-apollo-research" />
+        </munit-tools:with-attributes>
+        <!-- Simulate the existing Apollo error contract. -->
+        <munit-tools:then-return>
+          <!-- No live provider call occurs. -->
+          <munit-tools:error typeId="ARIA:APOLLO_FAILED" />
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <!-- Match the real HTTP JSON input. -->
+    <munit:execution>
+      <!-- Use a reserved fictional employer domain. -->
+      <set-payload value='#[output application/json --- {domain:"example.com", persona:"Founder / CEO"}]' />
+      <!-- Run validation and the local error boundary. -->
+      <flow-ref name="aria-outreach-contacts-http" />
+    </munit:execution>
+    <!-- The seller receives a useful provider error, never a raw internal error. -->
+    <munit:validation>
+      <!-- An unavailable provider is a service failure. -->
+      <munit-tools:assert-that expression="#[vars.httpStatus]" is="#[MunitTools::equalTo(503)]" />
+      <!-- The response preserves the agreed code. -->
+      <munit-tools:assert-that expression="#[payload.error]" is="#[MunitTools::equalTo('CONTACTS_UNAVAILABLE')]" />
+    </munit:validation>
+  </munit:test>
+</mule>

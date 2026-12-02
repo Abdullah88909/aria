@@ -52,6 +52,23 @@ masked = dict(contact_fixture,id='person2',name=None,first_name='Sam',last_name_
 check('Masked surnames are never guessed',run('outreach-contacts-response.dwl',{'people':[masked]},recipient_vars)['contacts'][0]['name']=='Sam')
 check('Empty people results remain distinct from malformed replies',run('outreach-contacts-response.dwl',{'people':[]},recipient_vars)['status']=='no_confirmed_matches' and run('outreach-contacts-response.dwl',{},recipient_vars)['status']=='unreadable')
 check('Extra contacts are disclosed',run('outreach-contacts-response.dwl',{'people':[contact_fixture],'total_entries':30},recipient_vars)['has_more'])
+# Provider failures stay actionable without exposing raw response data or blaming all 422s on credits.
+credit_failure = run('apollo-failure.dwl', {'error':'Insufficient credits', 'private_value':'DO_NOT_RETURN'}, {'apolloStatus':422})
+check('Apollo exhausted credits has a safe actionable explanation', credit_failure['reason']=='credits' and 'renewal' in credit_failure['message'] and 'DO_NOT_RETURN' not in json.dumps(credit_failure))
+check('Apollo validation rejection does not falsely claim exhausted credits', run('apollo-failure.dwl', {'message':'Invalid domain'}, {'apolloStatus':422})['reason']=='rejected')
+check('Apollo rate limit is distinct from credit exhaustion', run('apollo-failure.dwl', {}, {'apolloStatus':429})['reason']=='rate_limit')
+check('Apollo access rejection points to API permissions', run('apollo-failure.dwl', {}, {'apolloStatus':403})['reason']=='access')
+check('Apollo malformed error body cannot crash error handling', run('apollo-failure.dwl', '<html>Unavailable</html>', {'apolloStatus':503}, ext='txt')['reason']=='unavailable')
+check('Apollo structured error fields cannot crash error handling', run('apollo-failure.dwl', {'error':{'message':'bad'},'message':[]}, {'apolloStatus':422})['reason']=='rejected')
+# Execute the actual route predicate: a valid domain without a role must not invoke Apollo.
+import xml.etree.ElementTree as ET
+contact_flow = ET.parse(REPO+'/aria-mule/src/main/mule/outreach.xml').getroot().find("{http://www.mulesoft.org/schema/mule/core}flow[@name='aria-outreach-contacts-http']")
+reject_role = contact_flow.find('{http://www.mulesoft.org/schema/mule/core}choice/{http://www.mulesoft.org/schema/mule/core}when').get('expression')[2:-1]
+predicate_path = tmp+'/contact-predicate.dwl'
+open(predicate_path,'w').write('%dw 2.0\noutput application/json\n---\n'+reject_role)
+check('Missing contact role is rejected before provider lookup', run(os.path.relpath(predicate_path,D),{}, {'outreachRequest':{'ok':True,'persona':None}}) is True)
+check('Valid contact role passes the route predicate', run(os.path.relpath(predicate_path,D),{}, {'outreachRequest':{'ok':True,'persona':'Founder / CEO'}}) is False)
+check('Invalid contact input remains rejected with a role', run(os.path.relpath(predicate_path,D),{}, {'outreachRequest':{'ok':False,'persona':'Founder / CEO'}}) is True)
 # Realistic gateway reply #1: thinking block (null signature), text, tool_use; usage with extra/null fields.
 reply1 = {"id": "msg_1", "type": "message", "role": "assistant", "model": "nvidia/nemotron-3.5-lightning-free",
   "content": [{"type": "thinking", "thinking": "I should search.", "signature": None},

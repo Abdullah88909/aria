@@ -7,12 +7,14 @@
 
   <!-- A read-only contact lookup. No model, email reveal, CRM write, or send. -->
   <flow name="aria-outreach-contacts-http">
+    <!-- Record the failing stage without logging the input or provider response. -->
+    <set-variable variableName="step" value="outreach_contacts_validate" />
     <!-- Reuse the domain and role validation before any provider call. -->
     <ee:transform><ee:variables><ee:set-variable variableName="outreachRequest" resource="dw/outreach-validate.dwl" /></ee:variables></ee:transform>
     <!-- Reject incomplete inputs before consuming provider quota. -->
     <choice>
       <!-- A role is required for this route even though legacy drafts allow it to be omitted. -->
-      <when expression="#[not vars.outreachRequest.ok or sizeOf(vars.outreachRequest.persona default '') &lt; 2]">
+      <when expression="#[(not vars.outreachRequest.ok) or (sizeOf(vars.outreachRequest.persona default '') &lt; 2)]">
         <!-- Invalid user input is distinct from a provider failure. -->
         <set-variable variableName="httpStatus" value="#[400]" />
         <!-- Safe message only. -->
@@ -26,6 +28,8 @@
         <set-variable variableName="toolCall" value="#[{query:vars.outreachRequest.domain, title:vars.outreachRequest.persona}]" />
         <!-- Keep configuration and provider errors local to contact lookup. -->
         <try>
+          <!-- A breadcrumb distinguishes lookup failures from invalid requests. -->
+          <set-variable variableName="step" value="outreach_contacts_provider" />
           <!-- Enrich employer identity, then search people at that employer. -->
           <flow-ref name="aria-tool-apollo-research" />
           <!-- Unreadable responses must not masquerade as zero contacts. -->
@@ -45,12 +49,21 @@
               <!-- Keep empty results a successful response, not this path. -->
               <set-variable variableName="httpStatus" value="#[503]" />
               <!-- A safe message with a stable error code. -->
-              <set-payload value="#[output application/json --- {error:'CONTACTS_UNAVAILABLE', message:'Contact lookup is unavailable. Check Apollo access or credits, then retry.', correlation_id:correlationId}]" />
+              <set-payload value="#[output application/json --- {error:'CONTACTS_UNAVAILABLE', message:vars.apolloFailure.message default 'Contact lookup is unavailable. Check Apollo API access and credits before retrying.', correlation_id:correlationId}]" />
             </on-error-continue>
           </error-handler>
         </try>
       </otherwise>
     </choice>
+    <!-- Unexpected code errors must never echo the original request as the error body. -->
+    <error-handler><on-error-continue type="ANY" logException="false">
+      <!-- Log only the stage, error type and request identifier. -->
+      <logger level="ERROR" message='#[output text/plain --- "ARIA contact lookup failed, step=" ++ (vars.step default "outreach_contacts") ++ ", type=" ++ error.errorType.namespace ++ ":" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+      <!-- Preserve a genuine internal failure as 500 rather than blaming Apollo credits. -->
+      <set-variable variableName="httpStatus" value="#[500]" />
+      <!-- Give support the request identifier without exposing inputs. -->
+      <set-payload value="#[output application/json --- {error:'INTERNAL_ERROR', message:'Contact lookup hit an unexpected error. Retry once; if it persists, share the request ID.', step:vars.step, correlation_id:correlationId}]" />
+    </on-error-continue></error-handler>
   </flow>
 
   <!-- aria-outreach-draft-http: the REST entry point (main.xml routes POST /api/v1/outreach/draft here). -->
