@@ -183,6 +183,12 @@ clay_run = {"data": [{"clay_company_id": 12345, "name": "Stripe", "size": "5,001
 prof = run('clay-company-response.dwl', clay_run, vc)
 check('clay profile fields', prof['found'] is True and prof['name'] == 'Stripe' and prof['total_funding_usd'] == 9400000000 and len(prof['description']) == 400)
 check('clay profile sources', prof['sources'] == ['https://stripe.com', 'https://www.linkedin.com/company/stripe'])
+# Domain-style names must match without accepting a different company or a sub-brand.
+for label, domain, expected in [('Eon.io', 'eon.io', True), ('EON.IO', 'eon.io', True), ('incident.io', 'incident.io', True), ('Eon.io Ventures', 'eon.io', False), ('Eon.io', 'other.io', False)]:
+    reply = {'data': [{'name': label, 'domain': domain}], 'has_more': False}
+    context = dict(vc, lookupDomain='eon.io' if domain == 'other.io' else domain)
+    check(f'domain name identity {label} / {domain}', run('clay-company-response.dwl', reply, context)['found'] is expected)
+    check(f'domain name picker {label} / {domain}', run('clay-pick-match.dwl', reply, context)['matched'] is expected)
 nulls = run('clay-company-response.dwl', {"data": [{"clay_company_id": 1, "name": None, "size": None, "type": None, "domain": None, "country": None, "industry": None, "location": None, "description": None, "linkedin_url": None, "annual_revenue": None, "total_funding_amount_range_usd": None}], "has_more": False, "source_type": "companies"}, vc)
 # 0.6.0: a row with no domain cannot be confirmed as the asked company, so it is not used (found false + match_warning).
 check('clay profile all-null fields -> not used (0.6.0 exact domain match)', nulls['found'] is False and nulls['domain'] == 'stripe.com' and nulls['match_warning']['returned'] == [{'domain': None, 'name': None}])
