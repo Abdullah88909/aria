@@ -193,6 +193,7 @@ export interface BuyerIntent {
   minEmployees?: number | null; maxEmployees?: number | null;
 }
 export interface Icp {
+  seller_company?: string; // Seller identity for outreach; separate from target-company criteria.
   coverage?: { fields: { field: string; quote: string; values: (string | number)[] }[]; unrestricted?: string | null };
   intent?: BuyerIntent;
   name: string;

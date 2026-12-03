@@ -458,6 +458,11 @@ check('B: allowlist: buying_signals ok with Clay on (domain tidied), blocked off
 check('B: prompt + tool description for buying_signals (Clay on only)', 'call buying_signals' in r_on['system'] and 'website_traffic (always not_available)' in r_on['tools'][3]['description'])
 # ---- 0.6.0 custom ICP per business ----
 iv = lambda icp: run('icp-validate.dwl', {}, {'icpCandidate': icp})
+# Seller identity is optional for legacy profiles and survives normal profile validation.
+company_profile = iv(dict(ICP, seller_company='  Example Seller  '))
+check('ICP: seller company survives validation trimmed', company_profile['ok'] and company_profile['icp'].get('seller_company') == 'Example Seller')
+for bad_company in ['', '   ', 42, 'x' * 101, 'Sender\nInjected']:
+    check('ICP: invalid seller company rejected ' + repr(bad_company)[:30], not iv(dict(ICP, seller_company=bad_company))['ok'])
 dv = iv(ICP)
 check('ICP: built-in icp.json passes the validator', dv['ok'] is True and dv['errors'] == [] and dv['icp']['name'] == 'Likely MuleSoft buyer')
 check('ICP: clean copy of icp.json scores Stripe the same (75 B)', (lambda r: (r['score'], r['tier']))(score(sp, dv['icp'])) == (75, 'B'))

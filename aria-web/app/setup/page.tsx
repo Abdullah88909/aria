@@ -40,6 +40,8 @@ function Setup() {
   const params = useSearchParams();
   const profiles = useProfiles();
   const [description, setDescription] = useState("");
+  const [sellerCompany, setSellerCompany] = useState("");
+  const companyOk = sellerCompany.trim().length > 0 && sellerCompany.length <= 100;
   // Optional Broad / Balanced / Strict; undefined lets the backend use its default.
   const [level, setLevel] = useState<Level | undefined>(undefined);
   const [proposing, setProposing] = useState<number | null>(null); // start time while waiting
@@ -82,11 +84,12 @@ function Setup() {
     const d = params.get("describe");
     if (d) setDescription(d);
     if (params.get("template") === "1" && isSampleMode()) show(templateProposal(), null);
-    else if (d && params.get("propose") === "1") void propose(d, "");
+    // Deep links prefill the description; the seller must provide their company before generation.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
 
   async function propose(desc: string, tweakText: string) {
+    if (!companyOk) return;
     setError(null);
     setProposing(Date.now());
     // Remember what you sell in this browser, so outreach emails can explain why you are writing (see components/engage.tsx).
@@ -111,6 +114,8 @@ function Setup() {
     const r = await api<ProfileDetail>(`/api/icp/profiles/${encodeURIComponent(name)}`);
     setBusyProfile(null);
     if (!r.ok) return setListError(r.error);
+    // Never carry a different profile's sender identity into this one.
+    setSellerCompany(r.data.icp.seller_company ?? "");
     const isDefault = RESERVED_PROFILE_NAMES.includes(name);
     const p = isDefault ? { ...icpToProposal(r.data.icp, "template", TEMPLATE_NOTES), summary: TEMPLATE_SUMMARY } : icpToProposal(r.data.icp, "profile");
     if ((review || !isSampleMode()) && !p.reviewedIcp?.coverage) {
@@ -135,10 +140,10 @@ function Setup() {
   }
 
   async function save() {
-    if (!proposal) return;
+    if (!proposal || !companyOk) return;
     setSaving(true);
     setSaveError(null);
-    const r = await api<SaveProfileResponse>(`/api/icp/profiles/${encodeURIComponent(profileName)}`, { method: "PUT", body: { icp: proposalToIcp(proposal) } });
+    const r = await api<SaveProfileResponse>(`/api/icp/profiles/${encodeURIComponent(profileName)}`, { method: "PUT", body: { icp: { ...proposalToIcp(proposal), seller_company: sellerCompany.trim() } } });
     setSaving(false);
     if (!r.ok) return setSaveError(r.error);
     setSaved(r.data);
@@ -168,6 +173,9 @@ function Setup() {
                 <CardDescription>{params.get("review") ? "Review the original description of what you sell and who buys. Save the new criteria under the existing profile ID." : "Describe what you sell and who buys it."}</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
+                <Label htmlFor="seller-company">Your company name</Label>
+                <Input id="seller-company" required maxLength={100} value={sellerCompany} placeholder="Your company" onChange={event => { setSellerCompany(event.target.value); setSaved(null); }} />
+                <p className="text-xs text-zinc-500">Used to sign your outreach emails.</p>
                 <Textarea rows={4} maxLength={DESC_MAX} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={EXAMPLE} aria-label="Describe your business" />
                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
                   <span className="mr-1 text-zinc-500">Match preference</span>
@@ -194,7 +202,7 @@ function Setup() {
                     </span>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <Button onClick={() => propose(description, "")} disabled={!!proposing || description.trim().length < DESC_MIN || description.length > DESC_MAX}>
+                    <Button onClick={() => propose(description, "")} disabled={!companyOk || !!proposing || description.trim().length < DESC_MIN || description.length > DESC_MAX}>
                       <Sparkles className="h-4 w-4" />
                       Draft customer profile
                     </Button>
@@ -228,12 +236,13 @@ function Setup() {
                     </details>
                     <Label htmlFor="buyer-edit">Revise the buyer description</Label>
                     <Textarea id="buyer-edit" value={tweak} onChange={e => setTweak(e.target.value)} placeholder={proposal.reviewedIcp.intent.buyer} />
-                    <Button disabled={!!proposing || !tweak.trim() || tweak.trim() === proposal.reviewedIcp.intent.buyer} onClick={() => propose(description || JSON.stringify(proposal.reviewedIcp?.intent), tweak)}>Update profile preview</Button>
+                    <Button disabled={!companyOk || !!proposing || !tweak.trim() || tweak.trim() === proposal.reviewedIcp.intent.buyer} onClick={() => propose(description || JSON.stringify(proposal.reviewedIcp?.intent), tweak)}>Update profile preview</Button>
                   </CardContent></Card>
                 ) : <ProposalCard proposal={proposal} aiMeta={aiMeta} tweak={tweak} setTweak={setTweak} onTweak={() => propose(description, tweak)} />}
                 {!proposal.reviewedIcp?.intent && <Advanced open={advancedOpen} setOpen={setAdvancedOpen} proposal={proposal} setProposal={setProposal} baseWeights={baseWeights ?? proposal.weights} />}
                 {/* 3. Confirm */}
                 <ConfirmCard
+                  companyOk={companyOk}
                   proposal={proposal}
                   setProposal={setProposal}
                   profileName={profileName}
@@ -533,14 +542,15 @@ function Advanced({ open, setOpen, proposal, setProposal, baseWeights }: { open:
   );
 }
 
-function ConfirmCard({ proposal, setProposal, profileName, setProfileName, saving, saveError, saved, onSave }: {
+function ConfirmCard({ proposal, setProposal, profileName, setProfileName, saving, saveError, saved, onSave, companyOk }: {
+  companyOk: boolean;
   proposal: Proposal; setProposal: Dispatch<SetStateAction<Proposal | null>>; profileName: string; setProfileName: (v: string) => void;
   saving: boolean; saveError: ApiError | null; saved: SaveProfileResponse | null; onSave: () => void;
 }) {
   const total = proposal.reviewedIcp?.criteria.reduce((sum, criterion) => sum + criterion.weight, 0) ?? weightTotal(proposal.weights);
   const reserved = RESERVED_PROFILE_NAMES.includes(profileName);
   const nameOk = validProfileName(profileName);
-  const canSave = nameOk && total === 100 && proposal.name.trim().length > 0;
+  const canSave = companyOk && nameOk && total === 100 && proposal.name.trim().length > 0;
   return (
     <Card id="profile-save">
       <CardHeader>
