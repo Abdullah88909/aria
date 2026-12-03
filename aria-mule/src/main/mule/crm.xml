@@ -216,6 +216,56 @@
               </when>
               <!-- Saved: add the Task. -->
               <otherwise>
+                <!-- Persist the person the rep selected from Apollo as a native Account Contact. -->
+                <choice>
+                  <when expression="#[vars.crmRequest.outreach.person is Object]">
+                    <!-- Read the bounded Contact list for this Account so repeat syncs do not duplicate the selected person. -->
+                    <salesforce:query config-ref="ARIA_Salesforce" target="apolloContactMatches">
+                      <salesforce:salesforce-query>#['SELECT Id, Name, Title, Email FROM Contact WHERE AccountId = \'' ++ (vars.accountSave.id as String) ++ '\' LIMIT 200']</salesforce:salesforce-query>
+                    </salesforce:query>
+                    <!-- Select an exact name/title match or prepare the selected Apollo person for creation. -->
+                    <ee:transform>
+                      <ee:variables>
+                        <ee:set-variable variableName="apolloContactPlan"><![CDATA[%dw 2.0
+output application/java
+var person = vars.crmRequest.outreach.person
+var rows = vars.apolloContactMatches default []
+var same = rows filter ((c) -> lower(trim(c.Name default "")) == lower(trim(person.name)) and lower(trim(c.Title default "")) == lower(trim(person.title)))
+var found = same[0] default null
+var pieces = trim(person.name) splitBy " "
+---
+{
+  existing: found,
+  create: found == null,
+  updateEmail: found != null and isEmpty(trim(found.Email default "")) and not isEmpty(trim(person.email default "")),
+  record: if (found == null) {
+    AccountId: vars.accountSave.id as String,
+    FirstName: person.first_name default pieces[0],
+    LastName: if (sizeOf(pieces) > 1) pieces[(sizeOf(pieces) - 1)] else pieces[0],
+    Title: person.title,
+    Email: person.email default null
+  } else {
+    Id: found.Id,
+    Email: person.email
+  }
+}]]></ee:set-variable>
+                      </ee:variables>
+                    </ee:transform>
+                    <!-- Create a native Salesforce Contact when this Apollo identity is not already on the Account. -->
+                    <choice>
+                      <when expression="#[vars.apolloContactPlan.create]">
+                        <salesforce:create config-ref="ARIA_Salesforce" type="Contact">
+                          <salesforce:records>#[[vars.apolloContactPlan.record]]</salesforce:records>
+                        </salesforce:create>
+                      </when>
+                      <when expression="#[vars.apolloContactPlan.updateEmail]">
+                        <salesforce:update config-ref="ARIA_Salesforce" type="Contact">
+                          <salesforce:records>#[[vars.apolloContactPlan.record]]</salesforce:records>
+                        </salesforce:update>
+                      </when>
+                    </choice>
+                  </when>
+                </choice>
                 <!-- Breadcrumb. -->
                 <set-variable variableName="step" value="crm_task" />
                 <!-- One Task on the Account. -->

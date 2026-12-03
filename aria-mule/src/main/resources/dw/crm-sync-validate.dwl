@@ -22,6 +22,15 @@ var o = body.outreach
 // Its fields.
 var subject = if (o.subject is String) trim(o.subject as String) else null
 var text = if (o.body is String) trim(o.body as String) else null
+// Only accept a minimally complete, selected provider person; never infer their identity here.
+var p = o.person default null
+var person = if (p is Object and p.name is String and p.title is String and p.id is String and (p.id matches /^[A-Za-z0-9]+$/)) {
+  id: p.id,
+  name: trim(p.name),
+  first_name: if (p.first_name is String) trim(p.first_name) else trim((p.name splitBy " ")[0]),
+  title: trim(p.title),
+  email: if (p.email is String and (trim(p.email) matches /^[^\s@<>,;']+@[^\s@<>,;']+\.[^\s@<>,;']+$/)) lower(trim(p.email)) else null
+} else null
 ---
 // Only JSON.
 if (not (mediaType contains "json")) {ok: false, message: "Send a JSON body with Content-Type: application/json."}
@@ -36,4 +45,4 @@ else if ((o != null) and ((subject == null) or (text == null) or isEmpty(subject
 // Outreach size.
 else if ((o != null) and ((sizeOf(subject as String) > 255) or (sizeOf(text as String) > 5000))) {ok: false, message: "outreach.subject must be at most 255 characters and outreach.body at most 5000."}
 // All good.
-else {ok: true, domain: domain, profile: profile, outreach: if (o != null) {subject: subject, body: text} else null}
+else {ok: true, domain: domain, profile: profile, outreach: if (o != null) {subject: subject, body: text, person: person} else null}

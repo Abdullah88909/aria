@@ -395,6 +395,7 @@ export interface OutreachContact {
   title: string;
   organization: string;
   source_url: string;
+  email?: string | null;
 }
 export interface OutreachContactsResponse {
   status: "found" | "no_confirmed_matches" | "employer_unverified";

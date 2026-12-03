@@ -10,8 +10,18 @@
                         <p class="slds-m-top_small"><strong>Subject:</strong> {selectedDraft.subject}</p>
                         <p class="slds-text-body_small slds-m-top_x-small">{selectedDraft.body}</p>
                     </template>
-                    <p class="slds-text-body_small slds-text-color_weak slds-m-top_small">Choose an eligible Account contact to prepare a Gmail draft for review.</p>
-                <lightning-combobox label="Account contact" options={contactOptions} value={selectedContact} onchange={selectContact}></lightning-combobox>
+                    <template if:true={hasEligibleContacts}>
+                        <p class="slds-text-body_small slds-text-color_weak slds-m-top_small">Choose a contact to personalize the draft. If they have no email, you can still create a draft and add the recipient in Gmail.</p>
+                        <lightning-combobox label="Account contact" options={contactOptions} value={selectedContact} onchange={selectContact}></lightning-combobox>
+                    </template>
+                    <template if:true={contactsFailed}>
+                        <p class="slds-text-body_small slds-text-color_error slds-m-top_small">Could not load Account contacts. Refresh the Salesforce page and try again.</p>
+                    </template>
+                    <template if:false={hasEligibleContacts}>
+                        <template if:false={contactsFailed}>
+                        <p class="slds-text-body_small slds-text-color_weak slds-m-top_small">No contact is on this account yet. You can still create a role-addressed Gmail draft and add the recipient in Gmail.</p>
+                        </template>
+                    </template>
                 <lightning-button label="Prepare for review" disabled={prepareDisabled} onclick={prepareDraft}></lightning-button>
                 <p role="status">{prepareMessage}</p>
                 </div>
@@ -24,6 +34,9 @@
                         <p>
                             <strong>To:</strong> {outreach.Recipient__c}
                         </p>
+                        <template if:false={outreach.Recipient__c}>
+                            <p class="slds-text-body_small slds-text-color_weak">No email address is available. Add a recipient in Gmail before sending; Salesforce sending stays disabled until an address is selected.</p>
+                        </template>
                         <p>
                             <strong>Subject:</strong> {outreach.Subject__c}
                         </p>

@@ -85,16 +85,26 @@ public with sharing class ARIAEvidencePanelController {
     // Only contacts attached to the selected CRM account can receive a prepared draft.
     @AuraEnabled(cacheable=true)
     public static List<Contact> outreachContacts(Id accountId) {
-        // The private suppression flag gates eligibility even when the rep cannot see that field.
-        Set<Id> eligible = new Map<Id,Contact>([SELECT Id FROM Contact WHERE AccountId=:accountId AND HasOptedOutOfEmail=false AND Email!=null]).keySet();
-        return [SELECT Id, Name, Title FROM Contact WHERE Id IN :eligible WITH USER_MODE ORDER BY Name LIMIT 100];
+        // Keep named Apollo contacts visible even when Apollo has no email; sending still requires an address.
+        Set<Id> eligible = new Map<Id,Contact>([SELECT Id FROM Contact WHERE AccountId=:accountId AND HasOptedOutOfEmail=false]).keySet();
+        return [SELECT Id, Name, Title, Email FROM Contact WHERE Id IN :eligible WITH USER_MODE ORDER BY Name LIMIT 100];
     }
 
     // Use the saved task's actual draft text and the authenticated Salesforce rep's mailbox.
     @AuraEnabled
     public static String prepareLoggedDraft(Id accountId, Id contactId, Id taskId) {
-        if ([SELECT count() FROM Contact WHERE AccountId=:accountId AND Id=:contactId AND HasOptedOutOfEmail=false AND Email!=null] != 1) throw new AuraHandledException('Choose an eligible contact at this account.');
-        Contact recipient = [SELECT Email,Account.Website FROM Contact WHERE AccountId = :accountId AND Id = :contactId WITH USER_MODE LIMIT 1];
+        Contact recipient;
+        String accountWebsite;
+        if (contactId != null) {
+            if ([SELECT count() FROM Contact WHERE AccountId=:accountId AND Id=:contactId AND HasOptedOutOfEmail=false] != 1) throw new AuraHandledException('Choose an eligible contact at this account.');
+            recipient = [SELECT Email,FirstName,Name,Account.Website FROM Contact WHERE AccountId = :accountId AND Id = :contactId WITH USER_MODE LIMIT 1];
+            accountWebsite = recipient.Account.Website;
+        } else {
+            List<Account> accounts = [SELECT Website FROM Account WHERE Id = :accountId WITH USER_MODE LIMIT 1];
+            if (accounts.isEmpty()) throw new AuraHandledException('Could not find this Salesforce account.');
+            accountWebsite = accounts[0].Website;
+            recipient = new Contact(Email=null);
+        }
         Task saved = [SELECT Subject,Description FROM Task WHERE WhatId = :accountId AND Id = :taskId WITH USER_MODE LIMIT 1];
         Id rep = UserInfo.getUserId();
         List<Opportunity> ownedElsewhere = [SELECT Owner.Name FROM Opportunity WHERE AccountId = :accountId AND IsClosed = false AND OwnerId != :rep WITH USER_MODE LIMIT 1];
@@ -109,11 +119,20 @@ public with sharing class ARIAEvidencePanelController {
         String mail = entry.substringAfter(boundary);
         String subject = mail.substringBefore('\n\n');
         String body = mail.substringAfter('\n\n');
-        if (String.isBlank(body) || String.isBlank(subject) || subject.contains('\n') || subject.contains('\r') || String.isBlank(recipient.Account.Website)) throw new AuraHandledException('The task has no usable outreach draft.');
+        if (contactId != null && !String.isBlank(recipient.FirstName)) {
+            String greeting = 'Hi ' + recipient.FirstName.trim() + ',';
+            String firstLine = body.substringBefore('\n');
+            if (firstLine.startsWith('Hi ') || firstLine.startsWith('Hello ') || firstLine.startsWith('Dear ')) {
+                body = greeting + (body.contains('\n') ? body.substringAfter('\n') : '');
+            } else {
+                body = greeting + '\n\n' + body;
+            }
+        }
+        if (String.isBlank(body) || String.isBlank(subject) || subject.contains('\n') || subject.contains('\r') || String.isBlank(accountWebsite)) throw new AuraHandledException('The task has no usable outreach draft.');
         HttpRequest req = muleRequest('/api/v1/outreach/save','POST',60000);
         req.setHeader('Content-Type','application/json');
-        req.setBody(JSON.serialize(new Map<String,Object>{'domain'=>recipient.Account.Website.toLowerCase().removeStart('https://').removeStart('http://').removeStart('www.').substringBefore('/'),
-            'subject'=>subject,'body'=>body,'recipient'=>recipient.Email,'sfUserId'=>UserInfo.getUserId(),
+        req.setBody(JSON.serialize(new Map<String,Object>{'domain'=>accountWebsite.toLowerCase().removeStart('https://').removeStart('http://').removeStart('www.').substringBefore('/'),
+            'subject'=>subject,'body'=>body,'recipient'=>recipient.Email,'draftOnly'=>true,'sfUserId'=>UserInfo.getUserId(),
             'correlationId'=>String.valueOf(saved.Id)+'-'+String.valueOf(contactId)+'-'+UserInfo.getUserId()}));
         HttpResponse response = new Http().send(req);
         if (response.getStatusCode() != 201) throw new AuraHandledException('Could not prepare this draft. Check the connected Gmail account and permitted test recipient.');

@@ -132,8 +132,8 @@ jobs:
     name: Deploy to CloudHub 2.0 (Sandbox)
     # Only after tests pass.
     needs: test
-    # Only from main.
-    if: github.ref == 'refs/heads/main'
+    # Deploy main after pushes, or the selected ref when an operator manually dispatches.
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     # GitHub-hosted Linux runner.
     runs-on: ubuntu-latest
     # Deploys can take a while.
