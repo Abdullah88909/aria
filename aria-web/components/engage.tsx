@@ -327,7 +327,7 @@ function RecipientComposer({ domain, profile, sample }: { domain: string; profil
                       {!synced.task.ok && synced.task.error ? <p>Salesforce task error: {synced.task.error}</p> : null}
                       {synced.recommendation?.status === "saved" ? <p>ARIA analysis saved for this account.</p> : null}
                       {synced.recommendation?.status === "skipped" ? <p>ARIA analysis wasn’t saved because required company research data was missing.</p> : null}
-                      {synced.recommendation?.status === "failed" ? <p>ARIA analysis couldn’t be saved to Salesforce. Check the integration log for this request.</p> : null}
+                      {synced.recommendation?.status === "failed" ? <p>ARIA analysis couldn’t be saved to Salesforce.{synced.recommendation.reason ? ` Salesforce: ${synced.recommendation.reason}` : " Check the integration log for this request."}</p> : null}
                       <div className="mt-2 flex flex-wrap gap-3 text-xs">
                         <a href={synced.account.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-indigo-300 hover:text-indigo-200">
                           Choose contact and review in Salesforce <ExternalLink className="h-3 w-3" />
