@@ -21,14 +21,16 @@ var existing = exact[0] default null
 var rating = if (((b.verdict.fit == "strong") or (b.verdict.fit == "mid")) and (b.verdict.timing == "hot")) "Hot"
   else if ((b.verdict.fit == "strong") or (b.verdict.fit == "mid") or (b.verdict.timing == "hot")) "Warm"
   else "Cold"
-// Today (UTC) as yyyy-MM-dd.
-var today = now() as String {format: "yyyy-MM-dd"}
+// Salesforce expects a Date value for Task.ActivityDate, not a formatted string.
+var today = now() as Date
+// Readable date used in the Task description.
+var todayText = today as String {format: "yyyy-MM-dd"}
 // The detected signals, one line each with the source.
 var sigLines = ((b.signals default []) filter ((s) -> s.status == "detected")) map ((s) -> "- " ++ (s.signal as String) ++ " (strength " ++ ((s.strength default 0) as String) ++ "): " ++ ((s.evidence default "") as String) ++ (if (s.source_url != null) (" [" ++ (s.source_url as String) ++ "]") else ""))
 // The fit breakdown, one line each.
 var fitLines = (b.fit.breakdown default []) map ((r) -> "- " ++ ((r.label default r.criterion) as String) ++ ": " ++ ((r.points default 0) as String) ++ "/" ++ ((r.max default 0) as String) ++ (if (r.value != null) (" (" ++ write(r.value, "text/plain") ++ ")") else " (no data)"))
 // The ARIA summary text.
-var summary = "ARIA verdict (" ++ today ++ "): " ++ ((b.verdict.label default "unknown") as String)
+var summary = "ARIA verdict (" ++ todayText ++ "): " ++ ((b.verdict.label default "unknown") as String)
   ++ "\nFit: " ++ ((b.fit.score default "n/a") as String) ++ "/100, tier " ++ ((b.fit.tier default "n/a") as String) ++ " (profile: " ++ ((b.fit.icp_name default "default") as String) ++ ")"
   ++ "\n" ++ (fitLines joinBy "\n")
   ++ "\nTiming: " ++ ((b.verdict.timing default "unknown") as String)

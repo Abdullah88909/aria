@@ -21,7 +21,7 @@ var activityDate = do {
                  else if (dayName == "Saturday") today + |P2D|
                  else today + |P1D|
   ---
-  nextDate as String {format: "yyyy-MM-dd"}
+  nextDate
 }
 ---
 {
