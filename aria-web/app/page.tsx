@@ -18,6 +18,7 @@ import { ErrorState, LoadingState } from "@/components/states";
 import { CompanyLogo } from "@/components/company-logo";
 import { OpeningScene, ResearchChapter, WatchChapter } from "@/components/home-story";
 
+import { actionHeading } from "@/lib/explanations";
 import { ScoreDetails } from "@/components/score-details";
 
 const LIMITS = [10, 25];
@@ -261,7 +262,7 @@ export default function FindCompaniesPage() {
                 <div className="result-fit"><strong>{c.score == null ? "—" : `${c.score}/100`}</strong><span>Profile fit</span></div>
                 {(c.correction?.action || c.action) && <span className="result-action">{c.correction?.action || c.action}</span>}
               </div>
-              <dl className="result-reasons"><div><dt>Why it fits</dt><dd>{c.why_fits || c.action_reason || "Review the score breakdown for verified profile criteria."}</dd></div><div><dt>Why now</dt><dd>{timingSummary(c) || "Relevant buying signals still need verification."}</dd></div></dl>
+              <dl className="result-reasons"><div><dt>Why it fits</dt><dd>{c.why_fits || "Review the score breakdown for verified profile criteria."}</dd></div><div><dt>{actionHeading(c.correction?.action || c.action)}</dt><dd>{c.correction?.reason || c.action_reason || "No recommendation reason was recorded. Review the company evidence before acting."}</dd></div></dl>
               <div className="result-card-footer"><div className="result-card-details"><ScoreDetails rows={c.breakdown} />{c.correction && <details><summary>Saved feedback</summary><p>{c.correction.reason}</p></details>}</div><Link href={`/accounts/${encodeURIComponent(c.domain)}?profile=${encodeURIComponent(resultProfile)}&run=${encodeURIComponent(assessmentRun || "unavailable")}`}>View company <ArrowRight size={16} /></Link></div>
             </article>)}
           </div>
