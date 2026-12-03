@@ -1,15 +1,16 @@
 %dw 2.0
-// 0.8.0 Sync: read the Salesforce connector's create/update result (one record) into {ok, id, error}.
-// The connector returns {successful, items: [{id, successful, errors: [{message, statusCode}]}]}.
+// Read one Salesforce create/update result, whether Mule returns a row array or a wrapper object.
 output application/java
-// The first item.
-var item = (payload.items default [])[0] default {}
+// Create returns a row array in this connector; update can return an object with an items array.
+var rows = if (payload is Array) payload else if (payload.items is Array) payload.items else []
+// The first result row.
+var item = rows[0] default {}
+// Salesforce errors can be a list or one object, depending on the connector operation.
+var errors = if (item.errors is Array) item.errors else if (item.errors is Object) [item.errors] else []
+var firstError = errors[0] default {}
 ---
 {
-  // Saved?
-  ok: (item.successful default payload.successful default false) as Boolean,
-  // The record id.
-  id: item.id default null,
-  // Salesforce's first error message, if any (safe to show: it describes the record, not our keys).
-  error: ((item.errors default [])[0].message default null)
+  ok: sizeOf(rows) == 1 and ((item.successful default item.success default payload.successful default false) as Boolean),
+  id: item.id default item.payload.id default null,
+  error: if (firstError is String) firstError else firstError.message default item.message default payload.message default null
 }

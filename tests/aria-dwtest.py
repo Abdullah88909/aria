@@ -2806,6 +2806,13 @@ check('Verified qualitative evidence earns only approved points',score['score']=
 check('Unsupported field quotes and group indexes earn no model judgment',not judgments(dict(proof_row,quote='banking')) and not judgments(dict(proof_row,group=-1)))
 for receipt, ok in [({'items':[{'successful':True,'id':'id'}]},True),([{'success':True,'id':'id'}],True),({'items':[{'successful':False}]},False),({},False)]:
     check('CRM acknowledgement requires row success '+str(receipt),run('outreach-write-result.dwl',receipt,{})['ok']==ok)
+for receipt, ok, record_id, message in [
+    ([{'successful':True,'id':'task-id'}],True,'task-id',None),
+    ({'items':[{'successful':True,'id':'rec-id'}]},True,'rec-id',None),
+    ([{'successful':False,'errors':[{'message':'FIELD_INTEGRITY_EXCEPTION'}]}],False,None,'FIELD_INTEGRITY_EXCEPTION'),
+]:
+    result = run('crm-save-result.dwl',receipt,{})
+    check('CRM sync reads connector result shape '+str(receipt),result['ok']==ok and result['id']==record_id and result['error']==message)
 record=dict(Id='record',Thread_Id__c='thread',Provider_Message_Id__c='outbound',Recipient__c='rep@company.example')
 def thread(sender, labels, thread_id='thread'):
     return run('outreach-thread-reply.dwl',dict(id=thread_id,messages=[dict(id='incoming',labelIds=labels,payload={'headers':[{'name':'From','value':sender}]})]),{'deliveredRecord':record})
