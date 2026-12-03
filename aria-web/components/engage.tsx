@@ -4,11 +4,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, CircleCheck, CircleX, Cloud, Copy, ExternalLink, RefreshCw, ShieldCheck, Sparkles, UserRound } from "lucide-react";
 import { api, isSampleMode, SAMPLE_EVENT } from "@/lib/client";
-import type { ApiError, CrmStatus, CrmSyncResponse, EvidenceItem, OutreachResponse, OutreachContact, OutreachContactsResponse } from "@/lib/types";
+import type { ApiError, CrmStatus, CrmSyncResponse, EvidenceItem, OutreachResponse, OutreachContact, OutreachContactsResponse, ProfileDetail } from "@/lib/types";
 import { cn, hostOf } from "@/lib/utils";
 import { Badge, Button, Input, Label, Textarea } from "@/components/ui";
 import { ChoicePicker } from "@/components/choice-picker";
-import { personalizeGreeting } from "@/lib/recipient";
+import { formatOutreachDraft } from "@/lib/recipient";
 import { ErrorState, LoadingState } from "@/components/states";
 
 // Remember "what you sell" in this browser only (a convenience, not data).
@@ -58,6 +58,8 @@ function RecipientComposer({ domain, profile, sample }: { domain: string; profil
   const [persona, setPersona] = useState("");
   const [customRole, setCustomRole] = useState(false);
   const [seller, setSeller] = useState("");
+  const [sellerCompany, setSellerCompany] = useState("");
+  const [loadingCompany, setLoadingCompany] = useState(Boolean(profile));
   const [tone, setTone] = useState<"concise" | "warm" | "direct">("concise");
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [err, setErr] = useState<ApiError | null>(null);
@@ -81,6 +83,9 @@ function RecipientComposer({ domain, profile, sample }: { domain: string; profil
   const lookupCache = useRef(new Map<string, OutreachContactsResponse>());
   const draftGeneration = useRef(0);
   const [draftRecipient, setDraftRecipient] = useState<OutreachContact | null>(null);
+  // No person is invented when Apollo cannot supply a match; address the chosen role instead.
+  const roleFallback = !finding && Boolean(contactError || (contacts && contacts.contacts.length === 0));
+  const recipientReady = Boolean(recipient) || (roleFallback && persona.trim().length >= 2);
 
   // Unmounted or superseded requests cannot restore a previous person's draft.
   useEffect(() => () => { draftGeneration.current += 1; }, []);
@@ -97,6 +102,11 @@ function RecipientComposer({ domain, profile, sample }: { domain: string; profil
   function chooseRecipient(id: string) {
     clearDraft();
     setRecipient(contacts?.contacts.find(contact => contact.id === id) ?? null);
+  }
+  function retryContacts() {
+    // A fresh lookup invalidates any role-addressed or person-addressed draft.
+    clearDraft(); setRecipient(null); setContacts(null); setContactError(null); setFinding(true);
+    setLookupAttempt(value => value + 1);
   }
 
   // Debounce typed roles and reuse successful lookups within this account to avoid repeated costs.
@@ -126,10 +136,23 @@ function RecipientComposer({ domain, profile, sample }: { domain: string; profil
     void api<CrmStatus>("/api/crm/status").then((r) => setCrm(r.ok ? r.data : { configured: false, connected: false }));
   }, []);
 
+  // Load identity from this profile, never from another profile's browser storage.
+  useEffect(() => {
+    let cancelled = false;
+    if (!profile) { setLoadingCompany(false); return; }
+    void api<ProfileDetail>(`/api/icp/profiles/${encodeURIComponent(profile)}`).then(result => {
+      if (cancelled) return;
+      setSellerCompany(result.ok ? result.data.icp?.seller_company ?? "" : "");
+      setLoadingCompany(false);
+    });
+    return () => { cancelled = true; };
+  }, [profile]);
+
   async function draft() {
-    if (startedAt || syncAt || !recipient || finding) return; // Finish the current request before starting another.
+    if (startedAt || syncAt || !recipientReady || finding || loadingCompany || !sellerCompany.trim()) return;
     const generation = ++draftGeneration.current; // Bind this response to the selected person.
     const chosen = recipient;
+    const company = sellerCompany.trim(); // Bind the signature to this draft request.
     setDraftRecipient(chosen);
     setErr(null);
     setRes(null);
@@ -141,7 +164,7 @@ function RecipientComposer({ domain, profile, sample }: { domain: string; profil
     writeSeller(seller);
     const r = await api<OutreachResponse>("/api/outreach/draft", {
       method: "POST",
-      body: { domain, profile: profile ?? undefined, persona: chosen.title, seller: seller || undefined, tone },
+      body: { domain, profile: profile ?? undefined, persona: chosen?.title ?? persona.trim(), seller: seller || undefined, tone },
     });
     if (generation !== draftGeneration.current) return;
     setStartedAt(null);
@@ -153,7 +176,7 @@ function RecipientComposer({ domain, profile, sample }: { domain: string; profil
     }
     setRes(r.data);
     setSubject(r.data.draft?.subject ?? "");
-    setBody(personalizeGreeting(r.data.draft?.body ?? "", chosen));
+    setBody(formatOutreachDraft(r.data.draft?.body ?? "", persona, company, chosen));
   }
 
   async function approveAndSync() {
@@ -188,6 +211,10 @@ function RecipientComposer({ domain, profile, sample }: { domain: string; profil
         {!startedAt && (!res || settingsOpen) && <div className="draft-form">
         <p className="brief-context">Drafts use a fresh account check. Review the cited evidence before sending.</p>
         <div className="compose-field">
+          <Label htmlFor="draft-company">Your company name</Label>
+          <Input id="draft-company" value={sellerCompany} maxLength={100} placeholder={loadingCompany ? "Loading your company…" : "Company name for your signature"} disabled={loadingCompany || Boolean(syncAt)} onChange={event => { clearDraft(); setSellerCompany(event.target.value); }} />
+        </div>
+        <div className="compose-field">
           <Label htmlFor="seller">What you sell</Label>
           <Textarea id="seller" rows={2} placeholder="Describe what you offer and who it helps." value={seller} maxLength={800} onChange={event => setSeller(event.target.value)} aria-describedby={!sellerOk ? "seller-hint" : undefined} />
           {!sellerOk && <small id="seller-hint">Use at least 20 characters.</small>}
@@ -208,8 +235,7 @@ function RecipientComposer({ domain, profile, sample }: { domain: string; profil
         {/* Keep recipient lookup and selection directly beside the draft settings. */}
         <div className="compose-field" aria-live="polite">
           {finding && <p className="brief-context">Finding people in this role…</p>}
-          {contactError && <div role="alert"><p>{contactError.message || "Contact lookup is unavailable. Try again."}</p><button type="button" className="draft-settings" onClick={() => setLookupAttempt(value => value + 1)}>Retry contact lookup</button></div>}
-          {contacts && contacts.contacts.length === 0 && <p>{contacts.status === "employer_unverified" ? "Apollo could not confirm this company’s identity. Try another company." : "No matching people found. Choose another role or try a more specific title."}</p>}
+          {roleFallback && <div><p className="brief-context">{contactError ? "Contact lookup is unavailable." : "No matching person found."} Your draft will address the {persona}.</p>{contactError && <button type="button" className="draft-settings" disabled={Boolean(syncAt)} onClick={retryContacts}>Retry contact lookup</button>}</div>}
           {contacts && contacts.contacts.length > 1 && <>
             <Label htmlFor="recipient-person">Choose a person</Label>
             <ChoicePicker id="recipient-person" label="Choose a person" placeholder="Select a matching person" value={recipient?.id ?? ""} options={contacts.contacts.map(contact => ({value: contact.id, label: `${contact.name} · ${contact.title}`}))} disabled={Boolean(syncAt)} onChange={chooseRecipient} />
@@ -218,7 +244,7 @@ function RecipientComposer({ domain, profile, sample }: { domain: string; profil
           {contacts?.has_more && <small>Showing up to 25 matches. Enter a more specific role to narrow the list.</small>}
           {sample && contacts && <small>Fictional contacts for the demo.</small>}
         </div>
-        <button className="brief-button ink" type="button" onClick={draft} disabled={Boolean(startedAt || syncAt) || !sellerOk || !recipient || finding}>
+        <button className="brief-button ink" type="button" onClick={draft} disabled={Boolean(startedAt || syncAt) || !sellerOk || !recipientReady || finding || loadingCompany || !sellerCompany.trim()}>
           <Sparkles size={16} />{startedAt ? "Drafting…" : res ? "Draft again" : "Draft email"}
         </button>
         </div>}

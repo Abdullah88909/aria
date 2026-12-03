@@ -3,6 +3,49 @@ info:
   title: ARIA discovery evidence
   version: 1.0.0
 paths:
+  /api/v1/icp/profiles/{name}:
+    parameters:
+      - in: path
+        name: name
+        required: true
+        schema: {type: string, pattern: '^[a-z0-9][a-z0-9-]{1,39}$'}
+    put:
+      description: Save a validated ICP. Optional seller_company is user-supplied sender identity, independent of buyer criteria. Existing clients may omit it; the web setup requires it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [icp]
+              properties:
+                icp:
+                  type: object
+                  required: [name, version, criteria]
+                  properties:
+                    name: {type: string, maxLength: 60}
+                    version: {type: string, maxLength: 40}
+                    criteria: {type: array, minItems: 1, maxItems: 7, items: {type: object}}
+                    seller_company: {type: string, minLength: 1, maxLength: 100, pattern: '^[^\r\n]+$', description: Trimmed seller company name for the outreach signature.}
+      responses:
+        '200': {description: Existing profile updated.}
+        '201': {description: New profile saved.}
+        '400': {description: Invalid profile name or ICP fields.}
+    get:
+      description: Load a saved ICP including seller_company when supplied.
+      responses:
+        '200':
+          description: Saved profile.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  icp:
+                    type: object
+                    properties:
+                      seller_company: {type: string, minLength: 1, maxLength: 100}
+        '404': {description: Profile not found.}
   /api/v1/outreach/contacts:
     post:
       description: Find up to 25 named people at the verified employer matching a recipient role. No email enrichment or sending. Uses the existing API authentication.

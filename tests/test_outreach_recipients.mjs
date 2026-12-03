@@ -1,8 +1,17 @@
 import {spawn} from "node:child_process";
-import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {mkdtempSync, rmSync, writeFileSync, readFileSync} from "node:fs";
+import {createRequire} from "node:module";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import assert from "node:assert/strict";
+// Exercise the real formatter, including model-generated signature placeholders.
+const requireWeb=createRequire(new URL('../aria-web/package.json',import.meta.url));
+const ts=requireWeb('typescript'), formatting={exports:{}};
+new Function('exports',ts.transpileModule(readFileSync(new URL('../aria-web/lib/recipient.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText)(formatting.exports);
+for(const ending of ['{{sender_name}}','Best,\n{{sender_name}}','Best regards,\nOld Sender','']) {
+  assert.equal(formatting.exports.formatOutreachDraft('Hi {{first_name}},\n\nCould we talk?\n\n'+ending,'Head of Sales','Example Seller',null),'Dear Head of Sales,\n\nCould we talk?\n\nBest regards,\nExample Seller');
+}
+console.log('PASS role greeting and signature formatting for placeholder and existing signatures');
 const dir=mkdtempSync(join(tmpdir(),"aria-test-browser-"));
 const chrome=spawn(process.env.CHROME_BIN || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",["--headless","--remote-debugging-pipe","--disable-background-networking","--disable-component-update","--disable-sync","--no-first-run","--disable-extensions","--user-data-dir="+dir,"about:blank"],{stdio:["ignore","ignore","ignore","pipe","pipe"]});
 let id=0, buffer="", session, mode;
@@ -14,7 +23,7 @@ function send(method,params={},sessionId=session) {
   });
 }
 const base="http://localhost:"+(process.env.ARIA_TEST_PORT || "3006"), domain="buyer.example";
-let lookupCount=0, draftCount=0, scenario="normal", savedBody;
+let lookupCount=0, draftCount=0, scenario="normal", savedBody, savedProfile;
 const contact=(id,name,title="Co-Founder & CEO")=>({id,name,first_name:name.split(" ")[0],title,organization:"Example Buyer",source_url:"https://app.apollo.io/#/people/"+id});
 const ana=contact("ana1","Ana Rivera"), sam=contact("sam2","Sam Chen");
 // Synthetic HTTP responses mean this test cannot spend credits or send anything.
@@ -28,6 +37,12 @@ async function event(m){
   if(url.pathname==="/api/icp/score") data={icp_profile:"demo",results:[{domain,company:"Example Buyer",score:85,tier:"A",breakdown:[],missing_data:[]}]};
   if(url.pathname==="/api/signals") data={results:[{domain,signals:[],observations:[]}]};
   if(url.pathname==="/api/crm/status") data={configured:true,connected:true};
+  // Profile identity is synthetic and isolated from the user's saved profiles.
+  if(url.pathname==="/api/icp/profiles") data={profiles:[],max:20};
+  if(url.pathname.startsWith("/api/icp/profiles/")) {
+    if(request.method==="PUT") {savedProfile=JSON.parse(request.postData).icp; data={saved:true,name:"demo",created:true,icp_version:savedProfile.version};}
+    else data={name:"demo",icp:savedProfile ?? {seller_company:"Example Seller"}};
+  }
   if(url.pathname==="/api/outreach/contacts") {
     lookupCount++;
     const role=JSON.parse(request.postData).persona;
@@ -65,7 +80,7 @@ try{
     await poll(`Array.from(document.querySelectorAll('[role=option]')).some(o=>o.textContent.includes(${JSON.stringify(label)}))`);
     await evaluate(`Array.from(document.querySelectorAll('[role=option]')).find(o=>o.textContent.includes(${JSON.stringify(label)})).click()`);
   }
-  async function fill(selector,value){await evaluate(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,${JSON.stringify(value)});el.dispatchEvent(new Event('input',{bubbles:true}));})()`);}
+  async function fill(selector,value){await evaluate(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype,'value').set.call(el,${JSON.stringify(value)});el.dispatchEvent(new Event('input',{bubbles:true}));})()`);}
   await send("Page.navigate",{url:base+"/accounts/"+domain+"?profile=demo"});
   await poll("!!document.querySelector('#buyer-role')");
   await evaluate("document.querySelector('#buyer-role').closest('details').open=true");
@@ -96,7 +111,7 @@ try{
   console.log("PASS changing recipient clears prior draft; Salesforce save uses personalized text");
   await click("Draft settings");
   await choose("buyer-role","Head of Marketing");
-  await poll("document.body.innerText.includes('No matching people found')");
+  await poll("document.body.innerText.includes('No matching person found')");
   assert.equal(await evaluate("!!document.querySelector('.mail-sheet')"),false);
   await choose("buyer-role","Head of Operations");
   await poll("document.body.innerText.includes('Finding people in this role')");
@@ -108,7 +123,7 @@ try{
   console.log("PASS empty results and late role responses cannot select the wrong person; single match auto-selects");
   scenario="failure";
   await choose("buyer-role","VP of Sales");
-  await poll("document.body.innerText.includes('Apollo is unavailable')");
+  await poll("document.body.innerText.includes('Contact lookup is unavailable')");
   scenario="normal";
   await click("Retry contact lookup");
   await poll("document.body.innerText.includes('Lee Nguyen')");
@@ -133,4 +148,57 @@ try{
   assert.equal(await evaluate("!!document.querySelector('.mail-sheet')"),false);
   assert.equal(await evaluate("document.querySelector('#buyer-role').textContent.includes('Choose a role')"),true);
   console.log("PASS mode changes invalidate both recipient and in-flight draft");
+  // Failed lookup reuses the draft flow with an honest role greeting and the saved signature.
+  scenario="failure";
+  await choose("buyer-role","VP of Sales");
+  await poll("document.body.innerText.includes('Contact lookup is unavailable')");
+  assert.equal(await evaluate("!!document.querySelector('#manual-recipient')"),false);
+  const beforeFallback=lookupCount;
+  await click("Draft email");
+  await poll("document.querySelector('#body')?.value.startsWith('Dear VP of Sales,')");
+  assert.equal(await evaluate("document.querySelector('#body').value.endsWith('Best regards,\\nExample Seller')"),true);
+  assert.equal(lookupCount,beforeFallback);
+  await click("Draft settings");
+  await fill("#draft-company","New Seller");
+  assert.equal(await evaluate("!!document.querySelector('.mail-sheet')"),false);
+  await click("Draft email");
+  await poll("document.querySelector('#body')?.value.endsWith('Best regards,\\nNew Seller')");
+  await click("Save draft to Salesforce");
+  await poll("document.body.innerText.includes('Logged to Salesforce')");
+  assert.match(savedBody,/^Dear VP of Sales,/);
+  assert.match(savedBody,/New Seller$/);
+  await click("Draft settings");
+  await click("Retry contact lookup");
+  await poll("document.body.innerText.includes('Contact lookup is unavailable')");
+  assert.equal(await evaluate("!!document.querySelector('.mail-sheet')"),false);
+  console.log("PASS outage drafts by role without more lookups; company edits and retry reset drafts; CRM uses displayed signature");
+  scenario="normal";
+  await choose("buyer-role","Head of Marketing");
+  await poll("document.body.innerText.includes('No matching person found')");
+  await click("Draft email");
+  await poll("document.querySelector('#body')?.value.startsWith('Dear Head of Marketing,')");
+  console.log("PASS empty matches also draft for the role");
+  // Setup requires sender identity and stores it with the profile, including template-based setup.
+  await send("Page.navigate",{url:base+"/setup?template=1"});
+  await poll("!!document.querySelector('#seller-company') && !!document.querySelector('#pid')");
+  await fill('textarea[aria-label="Describe your business"]',"We sell software to growing US businesses with outbound sales teams.");
+  assert.equal(await evaluate("Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Draft customer profile').disabled"),true);
+  assert.equal(await evaluate("Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Save profile').disabled"),true);
+  await fill("#seller-company","  Profile Sender  ");
+  await fill("#pid","demo");
+  assert.equal(await evaluate("Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Draft customer profile').disabled"),false);
+  await click("Save profile");
+  await poll("document.body.innerText.includes('Saved as')");
+  assert.equal(savedProfile.seller_company,"Profile Sender");
+  await send("Page.navigate",{url:base+"/setup?review=demo"});
+  await poll("document.querySelector('#seller-company')?.value==='Profile Sender'");
+  await send("Page.navigate",{url:base+"/accounts/"+domain+"?profile=demo"});
+  await poll("document.querySelector('#draft-company')?.value==='Profile Sender'");
+  await evaluate("document.querySelector('#buyer-role').closest('details').open=true");
+  await choose("buyer-role","Head of Marketing");
+  await poll("document.body.innerText.includes('No matching person found')");
+  await click("Draft email");
+  await poll("document.querySelector('#body')?.value.endsWith('Best regards,\\nProfile Sender')");
+  assert.deepEqual(errors,[]);
+  console.log("PASS required company survives profile save/reload and supplies the outreach signature");
 }finally{clearTimeout(timer);chrome.kill();chrome.on("exit",()=>{try{rmSync(dir,{recursive:true,force:true,maxRetries:3});}catch{}});}
