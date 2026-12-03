@@ -6,8 +6,8 @@ name: Deploy aria-mule
 on:
   # Every push to main that changes the Mule app or this workflow.
   push:
-    # Only the main branch.
-    branches: [main]
+    # Main and the active Salesforce draft-fallback branch.
+    branches: [main, codex/fix-salesforce-date-types]
     # Only these paths.
     paths:
       # The Mule app.
@@ -132,8 +132,8 @@ jobs:
     name: Deploy to CloudHub 2.0 (Sandbox)
     # Only after tests pass.
     needs: test
-    # Deploy main after pushes, or the selected ref when an operator manually dispatches.
-    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    # Deploy main after pushes, or the active feature ref after pushes/manual dispatch.
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/fix-salesforce-date-types' || github.event_name == 'workflow_dispatch'
     # GitHub-hosted Linux runner.
     runs-on: ubuntu-latest
     # Deploys can take a while.
