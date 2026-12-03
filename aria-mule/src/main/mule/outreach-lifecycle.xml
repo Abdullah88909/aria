@@ -94,7 +94,7 @@ do {
               <salesforce:salesforce-query>SELECT Id, Status__c, Draft_Hash__c, Epoch__c, Subject__c, Draft_Text__c, Recipient__c FROM ARIA_Outreach__c WHERE Domain__c = :domain AND Recipient__c = :recipient AND Status__c IN ('Draft', 'Approved') ORDER BY Epoch__c DESC LIMIT 1</salesforce:salesforce-query>
               <!-- Bound parameters — no string-built SOQL. -->
               <!-- Connector v11 substitutes :param as-is; wrap in quotes so SOQL gets 'value' not value. -->
-              <salesforce:parameters>#[output application/java --- {domain: "'" ++ (vars.outreachSaveRequest.domain replace /'/  with "\\'") ++ "'", recipient: "'" ++ (vars.outreachSaveRequest.recipient replace /'/ with "\\'") ++ "'"}]</salesforce:parameters>
+              <salesforce:parameters>#[output application/java --- {domain: "'" ++ (vars.outreachSaveRequest.domain replace /'/  with "\\'") ++ "'", recipient: "'" ++ ((vars.outreachSaveRequest.recipient default "") replace /'/ with "\\'") ++ "'"}]</salesforce:parameters>
             </salesforce:query>
 
             <!-- 5. Compute epoch: bump if content changed, same if not (AC-041). -->
