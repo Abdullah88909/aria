@@ -3,10 +3,18 @@
         <div class="slds-p-around_medium">
 
             <template if:true={canPrepare}>
-                <lightning-combobox label="Saved outreach draft" options={taskOptions} value={selectedTask} onchange={selectTask}></lightning-combobox>
+                <div class="slds-box slds-m-top_medium">
+                    <h3 class="slds-text-heading_small slds-m-bottom_small">Saved outreach</h3>
+                    <lightning-combobox label="Draft" options={taskOptions} value={selectedTask} onchange={selectTask}></lightning-combobox>
+                    <template if:true={selectedDraft}>
+                        <p class="slds-m-top_small"><strong>Subject:</strong> {selectedDraft.subject}</p>
+                        <p class="slds-text-body_small slds-m-top_x-small">{selectedDraft.body}</p>
+                    </template>
+                    <p class="slds-text-body_small slds-text-color_weak slds-m-top_small">Choose an eligible Account contact to prepare a Gmail draft for review.</p>
                 <lightning-combobox label="Account contact" options={contactOptions} value={selectedContact} onchange={selectContact}></lightning-combobox>
                 <lightning-button label="Prepare for review" disabled={prepareDisabled} onclick={prepareDraft}></lightning-button>
                 <p role="status">{prepareMessage}</p>
+                </div>
             </template>
                 <!-- AC-051: Approve & Send section — shown when action is Contact and a draft exists. -->
                 <template if:true={showOutreachSection}>

@@ -137,6 +137,7 @@
 .mail-sheet #subject,.mail-sheet #body { background:#fffefa; color:#22271f; font-size:15px; line-height:1.55; }
 .mail-sheet #subject { font-weight:550; }
 .crm-receipt { padding:14px 16px; border-radius:10px; background:#eaf1dc; color:#334a26; font-size:13px; }
+.crm-receipt-partial { background:#fff3d6; color:#624b1a; }
 .crm-receipt strong { display:flex; align-items:center; gap:7px; font-size:15px; }
 .crm-receipt p { margin-top:4px; }
 .draft-citations { padding-bottom:7px; }
