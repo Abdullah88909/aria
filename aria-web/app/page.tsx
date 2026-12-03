@@ -5,19 +5,20 @@
 import { ChoicePicker } from "@/components/choice-picker";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Check, ChevronDown, ChevronRight, Clock, Info, MessageSquare, Plus, SlidersHorizontal } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, Clock, Info, MessageSquare, Plus, SlidersHorizontal } from "lucide-react";
 import { api, isSampleMode } from "@/lib/client";
 import { REGIONS, REGION_KEYS, EMPLOYEE_OPTIONS, type RegionKey } from "@/lib/icp";
 import type { ApiError, DiscoverMeta, DiscoverResponse } from "@/lib/types";
-import { fitPoints, tiedByDomain, timingSummary } from "@/lib/assessment";
+import { timingSummary } from "@/lib/assessment";
 import { fmtCount } from "@/lib/utils";
 import { Badge, Button, Card, Label, Skeleton, buttonClass } from "@/components/ui";
 import { useSampleMode } from "@/components/sample-mode";
 import { ProfileSelect, usePreferredProfile, useProfiles, userProfiles } from "@/components/profile-select";
 import { ErrorState, LoadingState } from "@/components/states";
-import { ScoreBar, showsSignal, SignalChip, TierBadge } from "@/components/signals";
 import { CompanyLogo } from "@/components/company-logo";
 import { OpeningScene, ResearchChapter, WatchChapter } from "@/components/home-story";
+
+import { ScoreDetails } from "@/components/score-details";
 
 const LIMITS = [10, 25];
 const TIERS = ["A", "B", "C"];
@@ -192,6 +193,13 @@ export default function FindCompaniesPage() {
 
       {result && !result.available ? <ComingSoon message={result.message} status={result.upstream_status ?? null} /> : null}
 
+      {/* Summary first; diagnostics stay available without competing with the shortlist. */}
+      {result?.available && <section className="results-summary">
+        <div className="results-heading"><div><h2>{result.results.length} {result.results.length === 1 ? "company" : "companies"} shortlisted</h2><p>Based on your buyer profile{result.meta?.counts && ` · ${result.meta.counts.reviewed ?? 0} companies reviewed`}</p></div>
+          {askHref && <Link href={askHref} className={buttonClass("secondary", "sm")}><MessageSquare size={16} />Ask about results</Link>}
+        </div>
+        {shortlistLimit !== null && result.results.length < shortlistLimit && <p role="status">{result.results.length} of {shortlistLimit} requested spots filled. See search details for what still needs checking.</p>}
+        <details className="result-search-details" open={result.results.length === 0}><summary>Search details</summary>
       {result?.available && result.meta?.search_plan && <p className="text-sm">
         <strong>{result.meta.search_plan.origin === "model" ? "AI search plan" : "Search using saved filters"}</strong>
         {" · "}{result.meta.search_plan.reason}
@@ -205,59 +213,22 @@ export default function FindCompaniesPage() {
       </p>}
       {!!result?.meta?.rejected?.length && <details><summary>Skip · outside your requirements ({result.meta.rejected.length})</summary><ul>{result.meta.rejected.map(x => <li key={x.domain}>{x.domain} — {x.reason}</li>)}</ul></details>}
       {!!result?.meta?.research?.length && <details open={result.results.length === 0}><summary>Companies needing verification ({result.meta.research.length})</summary><ul>{result.meta.research.map(x => <li key={x.domain}>{x.domain} — {x.reason}</li>)}</ul></details>}
+          <p>Buyer profile: {result.icp_name ?? result.profile}{source && ` · Source: ${source}`}</p>
+          <p>Scores measure profile fit. Ties are ordered by evidence for preferred signals, then activity, then domain name.</p>
+          {result.meta && <MetaNote meta={result.meta} />}
+        </details>
+      </section>}
       {result?.available ? (
         result.results.length ? (
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs text-zinc-500">
-                {result.results.length} shortlisted{source && ` · Candidate source: ${source}`} · ICP <span className="text-zinc-300">{result.icp_name ?? result.profile}</span>
-
-              </p>
-              {askHref ? (
-                <Link href={askHref} className={buttonClass("secondary", "sm")}>
-                  <MessageSquare className="h-3.5 w-3.5" />
-                  Ask about results
-                </Link>
-              ) : null}
-            </div>
-            <p className="text-sm">The score measures fit with your buyer profile. When scores tie, companies with evidence for your preferred signals rank first, followed by stronger activity. Remaining ties go alphabetically by domain.</p>
-            <Card className="overflow-hidden">
-              <ul className="divide-y divide-zinc-800/70">
-                {result.results.map((c, i) => (
-                  <li key={c.domain} className="animate-fade-up" style={{ animationDelay: `${i * 40}ms` }}>
-                    <Link
-                      href={`/accounts/${encodeURIComponent(c.domain)}?profile=${encodeURIComponent(resultProfile)}&run=${encodeURIComponent(assessmentRun || "unavailable")}`}
-                      className="grid w-full grid-cols-[2rem_1fr_auto] items-center gap-4 px-4 py-3 text-left transition-colors hover:bg-zinc-800/30 md:grid-cols-[2rem_minmax(0,1.4fr)_10rem_2rem_minmax(0,1fr)_1rem]"
-                    >
-                      <span className="font-mono text-xs text-zinc-500">{i + 1}</span>
-                      <span className="flex min-w-0 items-center gap-3">
-                        <CompanyLogo domain={c.domain} name={c.company} size={32} />
-                        <span className="min-w-0">
-                        <span className="flex items-center gap-2">
-                          <span className="truncate font-medium text-zinc-100">{c.company ?? c.domain}</span>
-                          {/\.example$/i.test(c.domain) ? <Badge variant="danger" className="shrink-0">Mock data</Badge> : null}
-                        </span>
-                        <span className="block truncate font-mono text-[11px] text-zinc-500">{c.domain}</span>
-                        {c.qualification?.stage && <span className="block text-xs">{c.qualification.stage} · {c.qualification.source} · {c.qualification.date?.slice(0,10)}</span>}
-                        {(c.correction || c.action) && <span className="block text-sm"><strong>{c.correction?.action || c.action}</strong>{(c.correction?.reason || c.action_reason) && <> · {c.correction?.reason || c.action_reason}</>}</span>}
-                        {fitPoints(c.breakdown) && <span className="mt-0.5 block text-xs text-zinc-500">{fitPoints(c.breakdown)}</span>}
-                        {timingSummary(c) && <span className="mt-1 block text-sm"><strong>Timing evidence</strong> · {timingSummary(c)}</span>}
-                        {(tiedByDomain(c, result.results[i - 1]) || tiedByDomain(c, result.results[i + 1])) && <small>Equal fit and timing · ordered by domain</small>}
-                        {!c.observations && c.why_fits && <span className="mt-0.5 block truncate text-xs text-zinc-400">{c.why_fits}</span>}
-                        </span>
-                      </span>
-                      <span className="hidden md:block"><ScoreBar score={c.score} /></span>
-                      <TierBadge tier={c.tier} />
-                      <span className="hidden flex-wrap gap-1 md:flex">
-                        {c.top_signals.filter(s => showsSignal(s.signal)).map((s) => <SignalChip key={s.signal} name={s.signal} strength={s.strength} />)}
-                      </span>
-                      <ChevronRight className="hidden h-4 w-4 text-zinc-600 md:block" />
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-            {result.meta && <details className="studio-note"><summary>Search details</summary><MetaNote meta={result.meta} /></details>}
+          <div className="result-cards">
+            {result.results.map(c => <article className="result-card" key={c.domain}>
+              <div className="result-card-heading"><div className="result-company"><CompanyLogo domain={c.domain} name={c.company} size={36} /><div><h3>{c.company ?? c.domain}</h3><p>{c.domain}</p>{/\.example$/i.test(c.domain) && <Badge variant="danger">Mock data</Badge>}</div></div>
+                <div className="result-fit"><strong>{c.score == null ? "—" : `${c.score}/100`}</strong><span>Profile fit</span></div>
+                {(c.correction?.action || c.action) && <span className="result-action">{c.correction?.action || c.action}</span>}
+              </div>
+              <dl className="result-reasons"><div><dt>Why it fits</dt><dd>{c.why_fits || c.action_reason || "Review the score breakdown for verified profile criteria."}</dd></div><div><dt>Why now</dt><dd>{timingSummary(c) || "Relevant buying signals still need verification."}</dd></div></dl>
+              <div className="result-card-footer"><div className="result-card-details"><ScoreDetails rows={c.breakdown} />{c.correction && <details><summary>Saved feedback</summary><p>{c.correction.reason}</p></details>}</div><Link href={`/accounts/${encodeURIComponent(c.domain)}?profile=${encodeURIComponent(resultProfile)}&run=${encodeURIComponent(assessmentRun || "unavailable")}`}>View company <ArrowRight size={16} /></Link></div>
+            </article>)}
           </div>
         ) : (
           <EmptyResult meta={result.meta} tiers={tiers} />
