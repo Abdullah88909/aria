@@ -335,6 +335,7 @@ export interface CrmStatus {
 export interface CrmSyncResponse {
   account: { id: string; action: "create" | "update"; rating: string; url: string; duplicates_found: number };
   task: { id: string | null; ok: boolean; error: string | null; url: string | null };
+  recommendation?: { status: "saved" | "skipped" | "failed" | "not_written" | "unknown"; ok: boolean; reason?: string | null };
   verdict: { label: string; fit: string; timing: string };
   correlation_id?: string | null;
 }

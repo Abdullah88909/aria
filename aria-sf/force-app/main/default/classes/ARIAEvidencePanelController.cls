@@ -99,8 +99,10 @@ public with sharing class ARIAEvidencePanelController {
         Id rep = UserInfo.getUserId();
         List<Opportunity> ownedElsewhere = [SELECT Owner.Name FROM Opportunity WHERE AccountId = :accountId AND IsClosed = false AND OwnerId != :rep WITH USER_MODE LIMIT 1];
         if (!ownedElsewhere.isEmpty()) throw new AuraHandledException('Coordinate this outreach with the opportunity owner, ' + ownedElsewhere[0].Owner.Name + '.');
-        String boundary = '\n\nAPPROVED EMAIL\nSubject: ';
         String entry = saved.Description;
+        String boundary = entry != null && entry.contains('\n\nARIA EMAIL DRAFT\nSubject: ')
+            ? '\n\nARIA EMAIL DRAFT\nSubject: '
+            : '\n\nAPPROVED EMAIL\nSubject: ';
         if (entry == null || !saved.Subject.startsWith('ARIA:') || !entry.contains(boundary) || entry.indexOf(boundary) != entry.lastIndexOf(boundary)) {
             throw new AuraHandledException('Choose the ARIA task containing the reviewed email.');
         }
@@ -122,7 +124,9 @@ public with sharing class ARIAEvidencePanelController {
     public static List<Task> recentDraftTasks(Id accountId) {
         List<Task> tasks = [SELECT Id,Subject,Description FROM Task WHERE WhatId = :accountId AND Subject LIKE 'ARIA:%' WITH USER_MODE ORDER BY CreatedDate DESC LIMIT 30];
         List<Task> drafts = new List<Task>();
-        for (Task entry : tasks) if (entry.Description != null && entry.Description.contains('\n\nAPPROVED EMAIL\nSubject: ')) drafts.add(new Task(Id=entry.Id,Subject=entry.Subject));
+        // Return the saved message as well as the label so the Account panel can show
+        // the draft immediately after CRM sync, before a contact-specific Gmail draft exists.
+        for (Task entry : tasks) if (entry.Description != null && (entry.Description.contains('\n\nARIA EMAIL DRAFT\nSubject: ') || entry.Description.contains('\n\nAPPROVED EMAIL\nSubject: '))) drafts.add(new Task(Id=entry.Id,Subject=entry.Subject,Description=entry.Description));
         return drafts;
     }
 

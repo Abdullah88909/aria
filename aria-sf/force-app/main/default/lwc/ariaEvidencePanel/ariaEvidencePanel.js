@@ -125,7 +125,7 @@ export default class AriaEvidencePanel extends LightningElement {
 
     get actionLabel() {
         var r = this.recommendation;
-        return r ? r.Action__c.replace('_', ' ') : '';
+        return r && r.Action__c ? r.Action__c.replace('_', ' ') : '';
     }
 
     // AC-082: Route label — human-readable; hidden when Route__c is null/blank.
@@ -189,16 +189,36 @@ export default class AriaEvidencePanel extends LightningElement {
 
     // AC-051: show section only when action is Contact and a draft exists.
     @wire(outreachContacts,{accountId:'$recordId'}) crmContacts;
-    @wire(recentDraftTasks,{accountId:'$recordId'}) draftTasks;
+    draftTasks;
+    @wire(recentDraftTasks,{accountId:'$recordId'})
+    wiredDraftTasks(result) {
+        this.draftTasks = result;
+        if (result.data && result.data.length && !result.data.some(t=>t.Id === this.selectedTask)) this.selectedTask = result.data[0].Id;
+        else if (result.data && !result.data.length) this.selectedTask = null;
+    }
     selectedContact;
     selectedTask;
     prepareMessage;
     get contactOptions() { return (this.crmContacts?.data || []).map(c=>({label:[c.Name,c.Title].filter(Boolean).join(' · '),value:c.Id})); }
     get taskOptions() { return (this.draftTasks?.data || []).map(t=>({label:t.Subject,value:t.Id})); }
     get canPrepare() { return this.taskOptions.length > 0; }
+    get selectedDraft() {
+        const task = (this.draftTasks?.data || []).find(t=>t.Id === this.selectedTask);
+        if (!task?.Description) return null;
+        const markers = ['\n\nARIA EMAIL DRAFT\nSubject: ', '\n\nAPPROVED EMAIL\nSubject: '];
+        const marker = markers.find(value=>task.Description.includes(value));
+        if (!marker) return null;
+        const start = task.Description.indexOf(marker);
+        if (start !== task.Description.lastIndexOf(marker)) return null;
+        const message = task.Description.substring(start + marker.length);
+        const separator = message.indexOf('\n\n');
+        if (separator < 1) return null;
+        const body = message.substring(separator + 2);
+        return {subject: message.substring(0, separator), body: body.length > DRAFT_BODY_MAX ? body.substring(0, DRAFT_BODY_MAX) + '\u2026' : body};
+    }
     get prepareDisabled() { return this.outreachBusy || !this.selectedContact || !this.selectedTask; }
     selectContact(e) { this.selectedContact=e.detail.value; }
-    selectTask(e) { this.selectedTask=e.detail.value; }
+    selectTask(e) { this.selectedTask=e.detail.value; this.prepareMessage=null; }
     async prepareDraft() {
         this.outreachBusy=true;
         try {
@@ -208,7 +228,7 @@ export default class AriaEvidencePanel extends LightningElement {
         } catch (e) {this.prepareMessage=e.body?.message || 'The draft could not be prepared.';}
         finally {this.outreachBusy=false;}
     }
-    get showOutreachSection() { return !!this.outreach; }
+    get showOutreachSection() { return !!this.outreach && this.actionLabel === 'Contact'; }
 
     // AC-051: Approve button active only when draft is in Draft state.
     get canApprove() {
