@@ -35,7 +35,7 @@ async function event(m){
     if(request.method==="PUT") {savedProfile=JSON.parse(request.postData).icp; data={saved:true,name:"demo",created:true,icp_version:savedProfile.version};}
     else data={name:"demo",icp:savedProfile ?? {seller_company:"Example Seller"}};
   }
-  if(url.pathname==="/api/companies/discover") { searches++; data={available:true,profile:'demo',results:[{domain:'buyer.example',company:'Example Buyer',score:80,tier:'A',action:'Contact',why_fits:'Matches criteria.',breakdown:[],top_signals:[]}],meta:{counts:{reviewed:20}}}; }
+  if(url.pathname==="/api/companies/discover") { searches++; data={available:true,profile:'demo',results:[{domain:'buyer.example',company:'Example Buyer',score:80,tier:'A',action:'Research',action_reason:'SRE hiring has not been verified.',why_fits:'Matches criteria.',breakdown:[],top_signals:[]}],meta:{counts:{reviewed:20}}}; }
   await send("Fetch.fulfillRequest",{requestId,responseCode:status,responseHeaders:[{name:"Content-Type",value:"application/json"}],body:Buffer.from(JSON.stringify(data)).toString("base64")});
 }
 chrome.stdio[4].on("data",chunk=>{buffer+=chunk; let pos; while((pos=buffer.indexOf("\0"))>=0){const m=JSON.parse(buffer.slice(0,pos));buffer=buffer.slice(pos+1); if(m.id){const p=calls.get(m.id);calls.delete(m.id);if(m.error)p.reject(Error(m.error.message));else p.resolve(m.result);}else event(m).catch(e=>errors.push(e.message));}});
@@ -63,7 +63,7 @@ try{
   await send('Page.navigate',{url:base});
   await poll("Array.from(document.querySelectorAll('button')).some(b=>b.textContent.includes('Find matching companies')&&!b.disabled)");
   async function search(){ await evaluate("Array.from(document.querySelectorAll('button')).find(b=>b.textContent.includes('Find matching companies')).click()"); await poll("!!document.querySelector('.result-card') && !Array.from(document.querySelectorAll('button')).some(b=>b.textContent.includes('Finding companies'))"); }
-  await search(); assert.equal(searches,1);
+  await search(); assert.equal(searches,1); assert.equal(await evaluate("document.querySelector('.result-reasons').textContent.includes('What needs research') && document.querySelector('.result-reasons').textContent.includes('SRE hiring has not been verified.') && !document.querySelector('.result-reasons').textContent.includes('Why now')"),true);
   await search(); assert.equal(searches,1);
   await poll("document.body.textContent.includes('No new search credits used')");
   savedProfile={seller_company:'Changed seller',criteria:[]};

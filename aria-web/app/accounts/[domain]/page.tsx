@@ -1,5 +1,6 @@
 "use client";
-import { ScoreDetails } from "@/components/score-details";
+import { actionHeading, criterionReason, evidenceSummary } from "@/lib/explanations";
+import { criterionLabel } from "@/components/score-details";
 // One account: score breakdown per criterion, missing data, warnings, and the available buying signals.
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
@@ -204,7 +205,7 @@ function Detail({ domain, requestedProfile, assessmentRun }: { domain: string; r
             {row && <div className="brief-score"><span>Fit score</span><strong>{row.score ?? "—"}<small> / 100</small></strong>{row.tier && <span>Tier {row.tier}</span>}{meta?.icp_name && <small>{meta.icp_name}</small>}</div>}
           </div>
           {verdict && <div className="brief-decision">
-            <div><span className="brief-caption">Recommendation</span><h2>{row?.qualification && row.qualification.status !== "match" ? row.qualification.reason : sigAt && !sig ? "Checking buying signals…" : row?.correction?.action || row?.action || verdict.label}</h2>{row?.action && <p>{row.correction?.reason || row.action_reason}</p>}{fitReason && <p className="brief-reason">{fitReason}</p>}</div>
+            <div><span className="brief-caption">Recommendation</span><h2>{row?.qualification && row.qualification.status !== "match" ? row.qualification.reason : sigAt && !sig ? "Checking buying signals…" : row?.correction?.action || row?.action || verdict.label}</h2>{fitReason && <p className="brief-reason">{fitReason}</p>}</div>
             <div className="brief-actions">
               <a className="brief-button lime" href={`#${next.id}`} onClick={() => { const target = document.getElementById(next.id); if (target instanceof HTMLDetailsElement) target.open = true; }}>{next.label}<ArrowRight size={15} /></a>
               <Link href={askHref} className="brief-ask"><MessageSquare size={15} /> Ask ARIA</Link>
@@ -220,8 +221,8 @@ function Detail({ domain, requestedProfile, assessmentRun }: { domain: string; r
           <button disabled={!correctionReason.trim()} onClick={correctDecision}>Save correction</button>{correctionError && <p role="alert">{correctionError}</p>}
         </details>}
         {row?.qualification?.evidence?.map(e=><p key={e.source_url+e.requirement}><strong>{e.requirement}</strong> · “{e.quote}” <a href={e.source_url} rel="noreferrer" target="_blank">Source</a></p>)}
-        {row && <ScoreDetails rows={row.breakdown} />}
-        {assessmentRun && meta?.timing && <p><strong>Why now</strong> · {meta.timing}</p>}
+
+        {row?.action && <aside className="account-action-reason"><strong>{actionHeading(row.correction?.action || row.action)}</strong><p>{row.correction?.reason || row.action_reason || "No recommendation reason was recorded. Review the evidence before acting."}</p></aside>}
         {assessmentRun && <p><Link href={`/accounts/${encodeURIComponent(domain)}?profile=${encodeURIComponent(requestedProfile)}&previousRun=${encodeURIComponent(assessmentRun)}&refresh=1`}>Refresh research</Link></p>}
         {previous && row && <p>Previous discovery score {previous.score ?? "unavailable"} (tier {previous.tier ?? "unknown"}). Updated research score {row.score ?? "unavailable"} (tier {row.tier ?? "unknown"}).
           {row.breakdown.filter(c => previous.breakdown.find(old => old.criterion === c.criterion)?.points !== c.points).map(c => <span key={c.criterion}> {c.label} now earns {c.points}/{c.max}.</span>)}</p>}
@@ -235,7 +236,7 @@ function Detail({ domain, requestedProfile, assessmentRun }: { domain: string; r
           {row && row.breakdown.length > 0 && <div className="evidence-toolbar">
             <div className="paper-switch" role="group" aria-label="Scoring criteria">
               <button type="button" aria-pressed={!gapsOnly} onClick={() => setGapsOnly(false)}>All criteria</button>
-              <button type="button" aria-pressed={gapsOnly} onClick={() => setGapsOnly(true)}>Fit gaps</button>
+              <button type="button" aria-pressed={gapsOnly} onClick={() => setGapsOnly(true)}>Missing or unmatched</button>
             </div>
             {meta && <span>{meta.icp_name ?? "Customer profile"}</span>}
           </div>}
@@ -246,16 +247,16 @@ function Detail({ domain, requestedProfile, assessmentRun }: { domain: string; r
             return (
               <details className="fit-criterion" key={criterion.criterion}>
                 <summary>
-                  <span>{criterion.label}</span>
+                  <span>{criterionLabel(criterion.label || criterion.criterion)}</span>
                   {criterion.max > 0 && <span className="fit-meter"><ScoreFill percent={row.missing_data.includes(criterion.criterion) ? 0 : pct} /></span>}
                   <small>{criterion.max > 0 ? `${criterion.points} / ${criterion.max}` : NOT_WEIGHTED_LABEL}</small><ChevronDown size={14} />
                 </summary>
-                <p>{meta?.sample ? "Sample value" : criterion.source || (assessmentRun ? "Discovery value" : "Clay")} · {formatValue(criterion.criterion, criterion.value)}. {str(criterion.reason)}</p>
+                <p>{meta?.sample ? "Sample value" : criterion.source || (assessmentRun ? "Discovery value" : "Clay")} · {formatValue(criterion.criterion, criterion.value)}. {criterionReason(criterion)}</p>
                 {criterion.quote && <blockquote>“{criterion.quote}”</blockquote>}
               </details>
             );
           })}
-          {row && <details className="studio-note"><summary>{typeof row.data_coverage === "number" ? `Data coverage · ${row.data_coverage}%` : "Data coverage and sources"}</summary>
+          {row && <details className="studio-note"><summary>{typeof row.data_coverage === "number" ? `Information available · ${row.data_coverage}%` : "Information available and sources"}</summary>
             {row.missing_data.length > 0 && <p>Missing fields earn zero points. Unavailable fields include {row.missing_data.map(key => key.replace(/_/g, " ")).join(", ")}.</p>}
             {meta?.icp_version && <p>Profile version {meta.icp_version}</p>}
             {meta?.data_note && <p>{typeof meta.data_note === "string" ? meta.data_note : JSON.stringify(meta.data_note)}</p>}
@@ -342,13 +343,15 @@ function SignalItem({ s }: { s: Signal }) {
     <section className="signal-card" id="signal-evidence" aria-label={signalLabel(s.signal)} aria-live="polite">
       <div className="signal-card-top"><strong>{status}</strong>
         {s.status === "detected" && <span className="signal-strength" aria-label={`Strength ${s.strength} of 3`}>{[1,2,3].map(n => <i data-lit={n <= s.strength} key={n} />)}</span>}
-        {s.as_of && <time dateTime={s.as_of}>{s.as_of}</time>}
+        {s.as_of && <time dateTime={s.as_of}>{new Date(s.as_of.length === 10 ? s.as_of + "T12:00:00Z" : s.as_of).toLocaleDateString("en-US", {month:"short",day:"numeric",year:"numeric",timeZone:"UTC"})}</time>}
       </div>
-      {s.method === "ai_verified" && s.quote ? <blockquote>“{s.quote}” <small>Verified quote</small></blockquote> : <p>{s.evidence}</p>}
-      {(s.relevance || s.status !== "detected") && <p><strong>Why it matters</strong> · {relevanceText(s)}</p>}
+      <h3>{signalLabel(s.signal)}</h3><span className="evidence-label">What we found</span>
+      {s.method === "ai_verified" && s.quote ? <blockquote>“{s.quote}” <small>Verified quote</small></blockquote> : <p>{evidenceSummary(s.evidence)}</p>}
+      {evidenceSummary(s.evidence) !== s.evidence && <details className="original-evidence"><summary>View original evidence</summary><p>{s.evidence}</p></details>}
+      {(s.relevance || s.status !== "detected") && <p><strong>Possible relevance</strong><br /> {relevanceText(s)}</p>}
       <div className="signal-sources">
         {s.source_url && <a className="brief-source" href={s.source_url} target="_blank" rel="noreferrer">{hostOf(s.source_url)} <ExternalLink size={12} /></a>}
-        <details><summary>Scoring rule</summary><p>{s.rule}</p></details>
+        <details><summary>How this was assessed</summary><p>{s.rule}</p></details>
       </div>
     </section>
   );
