@@ -53,8 +53,8 @@ fun nameWords(n) = if (n is String) ((lower(n as String) splitBy /[^a-z0-9]+/) f
 fun squeezeName(n) = nameWords(n) joinBy ""
 // True if a record's name looks like a sub-brand, for example "Trailhead by Salesforce".
 fun looksSubBrand(r) = (r.name is String) and (lower(r.name as String) matches /.*\s(by|from)\s.*/)
-// True if the name IS the domain root, for example "Salesforce" or "Salesforce.com, Inc." for salesforce.com.
-fun nameEquals(r, d) = (sizeOf(rootKey(d)) > 0) and (squeezeName(r.name) == rootKey(d)) and (not looksSubBrand(r))
+// Accept the domain root or the exact domain as a name (Eon.io); domain ownership is checked separately.
+fun nameEquals(r, d) = (sizeOf(rootKey(d)) > 0) and ((squeezeName(r.name) == rootKey(d)) or ((r.name is String) and (normDomain(r.name) == normDomain(d)))) and (not looksSubBrand(r))
 // True if the name STARTS with the domain root (case-insensitive, whole words) and the rest are only plain endings, for example "Salesforce Technologies".
 fun nameStarts(r, d) = do {
   // The record's words.
