@@ -1,0 +1,17 @@
+# Branch-only access check; no enrichment, email, or deployment.
+name: Apollo access diagnostic
+on:
+  push:
+    branches: [diagnostic/apollo-access-confirm]
+    paths: [.github/workflows/apollo-access-diagnostic.yml, .github/scripts/apollo-access-diagnostic.py]
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check authentication and people-search access
+        env:
+          ARIA_APOLLO_API_KEY: ${{ secrets.ARIA_APOLLO_API_KEY }}
+        run: python3 .github/scripts/apollo-access-diagnostic.py
