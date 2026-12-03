@@ -191,7 +191,7 @@ body:has(.site-drawer[open]) { overflow: hidden; }
 .opening-scene { position: relative; isolation: isolate; display: grid; place-items: center; min-height: max(520px,calc(100svh - var(--top-offset))); padding: 60px 20px 80px; overflow: hidden; background: #1c211c; color: white; }
 /* The skyline stays still. Only the paper plane and its fold move. */
 .opening-illustration { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; background: #191c19; }
-.office-skyline { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center bottom; }
+.office-skyline { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: center bottom; }
 .plane-flight { position: absolute; inset: 0; transform: translate(18%,17%); }
 .paper-plane {
   display: block; position: relative; width: clamp(28px,3vw,48px); aspect-ratio: 1.75;
@@ -472,3 +472,35 @@ label + .choice-trigger { margin-top: 6px; }
 @media (prefers-reduced-motion: reduce) {
   :is(.story-action,.masthead-primary,.masthead-secondary):active { transform: none; }
 }
+
+/* Results lead with the decision; secondary details expand in place. */
+.results-summary { margin: 2rem 0 1.5rem; }
+.results-heading, .result-card-heading { display:flex; align-items:center; gap:1.25rem; flex-wrap:wrap; }
+.results-heading { justify-content:space-between; }
+.results-heading h2 { font-size:clamp(1.8rem,3vw,2.6rem); font-weight:700; margin:0; }
+.results-heading p, .result-company p { color:#596151; margin:.25rem 0; }
+.result-search-details { margin-top:1rem; }
+.result-search-details > summary, .result-breakdown > summary { cursor:pointer; font-weight:600; padding:.65rem 0; }
+.result-search-details[open] { padding-bottom:1rem; border-bottom:1px solid #cdd2c2; }
+.result-cards { display:grid; gap:1rem; }
+.result-card { padding:1.5rem; border:1px solid #cdd2c2; border-radius:1.25rem; background:#fffef9; }
+.result-company { display:flex; gap:.8rem; align-items:center; flex:1; min-width:180px; }
+.result-company h3 { font-size:1.55rem; font-weight:650; margin:0; }
+.result-fit { display:flex; flex-direction:column; }
+.result-fit strong { font-size:1.7rem; line-height:1.2; }
+.result-fit span { color:#596151; font-size:.9rem; }
+.result-action { border-radius:2rem; padding:.4rem 1rem; background:#e5ebdc; font-weight:600; }
+.result-reasons { margin:1.3rem 0; display:grid; gap:.6rem; }
+.result-reasons > div { display:grid; grid-template-columns:7rem 1fr; gap:.7rem; }
+.result-reasons dt { font-weight:650; }
+.result-reasons dd { margin:0; }
+.result-card-footer { border-top:1px solid #cdd2c2; padding-top:.5rem; display:flex; align-items:flex-start; gap:1.5rem; }
+.result-card-footer > .result-card-details { flex:1; min-width:0; }
+.result-card-footer > a { display:flex; align-items:center; gap:.5rem; white-space:nowrap; padding:.65rem 0; font-weight:600; }
+.result-table { overflow-x:auto; margin:.5rem 0; }
+.result-table table { width:100%; border-collapse:collapse; text-align:left; font-size:.9rem; }
+.result-table th, .result-table td { padding:.7rem; border-bottom:1px solid #dce0d4; vertical-align:top; }
+.result-table td:nth-child(2) { white-space:nowrap; }
+.result-table blockquote { margin:.5rem 0; color:#596151; }
+.result-table a { text-decoration:underline; }
+@media(max-width:600px) { .result-card { padding:1rem; } .result-reasons > div { grid-template-columns:1fr; gap:.2rem; } .result-card-footer { flex-direction:column; gap:.25rem; } .result-card-footer > .result-card-details { width:100%; } }

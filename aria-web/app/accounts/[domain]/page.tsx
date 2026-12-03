@@ -1,4 +1,5 @@
 "use client";
+import { ScoreDetails } from "@/components/score-details";
 // One account: score breakdown per criterion, missing data, warnings, and the available buying signals.
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
@@ -212,16 +213,16 @@ function Detail({ domain, requestedProfile, assessmentRun }: { domain: string; r
         </div>
       </header>
       <div className="brief-wrap brief-body brief-evidence">
-        {row?.action && assessmentRun && <details><summary>Correct this recommendation</summary>
+        {row?.action && assessmentRun && <details><summary>Give feedback</summary>
           <p>ARIA recommended {row.action}. {row.action_reason}</p>
           <div><label htmlFor="correction-action">My action</label><ChoicePicker id="correction-action" label="My action" value={correctionAction} onChange={setCorrectionAction} options={(["Contact","Research","Watch","Skip"] as const).map(action => ({ value: action, label: action }))} /></div>
           <label>Why <input value={correctionReason} maxLength={200} onChange={e=>setCorrectionReason(e.target.value)}/></label>
           <button disabled={!correctionReason.trim()} onClick={correctDecision}>Save correction</button>{correctionError && <p role="alert">{correctionError}</p>}
         </details>}
         {row?.qualification?.evidence?.map(e=><p key={e.source_url+e.requirement}><strong>{e.requirement}</strong> · “{e.quote}” <a href={e.source_url} rel="noreferrer" target="_blank">Source</a></p>)}
-        {row && fitPoints(row.breakdown) && <p><strong>Fit points</strong> · {fitPoints(row.breakdown)}</p>}
-        {assessmentRun && meta?.timing && <p><strong>Timing evidence</strong> · {meta.timing}</p>}
-        {assessmentRun && <p><Link href={`/accounts/${encodeURIComponent(domain)}?profile=${encodeURIComponent(requestedProfile)}&previousRun=${encodeURIComponent(assessmentRun)}&refresh=1`}>Run a new assessment</Link></p>}
+        {row && <ScoreDetails rows={row.breakdown} />}
+        {assessmentRun && meta?.timing && <p><strong>Why now</strong> · {meta.timing}</p>}
+        {assessmentRun && <p><Link href={`/accounts/${encodeURIComponent(domain)}?profile=${encodeURIComponent(requestedProfile)}&previousRun=${encodeURIComponent(assessmentRun)}&refresh=1`}>Refresh research</Link></p>}
         {previous && row && <p>Previous discovery score {previous.score ?? "unavailable"} (tier {previous.tier ?? "unknown"}). Updated research score {row.score ?? "unavailable"} (tier {row.tier ?? "unknown"}).
           {row.breakdown.filter(c => previous.breakdown.find(old => old.criterion === c.criterion)?.points !== c.points).map(c => <span key={c.criterion}> {c.label} now earns {c.points}/{c.max}.</span>)}</p>}
         {scoreAt && <LoadingState steps={["Looking up the company…", "Scoring customer fit…"]} startedAt={scoreAt} stepMs={9000} />}
