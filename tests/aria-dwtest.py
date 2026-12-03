@@ -1735,6 +1735,8 @@ rec_contact = rec(
 check('AC-081: rec Contact action',         rec_contact['Action__c']  == 'Contact')
 check('AC-081: rec cold_outreach route',    rec_contact['Route__c']   == 'cold_outreach')
 check('AC-081: rec account_id set',         rec_contact['Account__c'] == '001rec000001')
+check('AC-081: rec Run_At has DateTime format', bool(re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})', str(rec_contact.get('Run_At__c') or ''))))
+check('AC-081: Salesforce recommendation uses typed DateTime', 'var runAt = now()' in open(f'{D}/crm-recommendation.dwl').read() and 'Run_At__c:            runAt' in open(f'{D}/crm-recommendation.dwl').read())
 
 # Strong fit, hot timing, open_opportunity -> Contact, warm_intro
 rec_warm = rec(
@@ -2469,8 +2471,21 @@ check('AC-146: Task Subject set',               bool(mtask.get('Subject')))
 check('AC-146: Task Subject <= 255 chars',      len(mtask.get('Subject') or '') <= 255)
 check('AC-146: Task Status = Not Started',      mtask.get('Status') == 'Not Started')
 check('AC-146: Task ActivityDate is non-null',  bool(mtask.get('ActivityDate')))
+monitor_task_source = open(f'{D}/monitor-task-builder.dwl').read()
+check('AC-146: Salesforce monitor Task uses Date type', 'var today = now() as Date' in monitor_task_source and '  nextDate\n}' in monitor_task_source and 'ActivityDate:  activityDate' in monitor_task_source)
 check('AC-146: Task Description has evidence',  'Series B' in (mtask.get('Description') or ''))
 check('AC-146: Task OwnerId set when provided', mtask.get('OwnerId') == '005x0000001abc')
+
+# CRM sync Task uses Salesforce Date type for ActivityDate.
+crm_sync_task = run('crm-records.dwl', {}, {
+    'crmMatches': [],
+    'crmRequest': {'domain': 'spiko.io', 'outreach': {'subject': 'Quick question', 'body': 'Would a short conversation make sense?'}},
+    'brief': {'company': 'Spiko', 'verdict': {'label': 'Great fit, reach out now', 'fit': 'strong', 'timing': 'hot'},
+              'fit': {'score': 85, 'tier': 'A', 'icp_name': 'Demo', 'breakdown': []}, 'signals': []},
+})
+check('CRM sync Task has a date-only ActivityDate', bool(re.fullmatch(r'\d{4}-\d{2}-\d{2}', str(crm_sync_task['task'].get('ActivityDate') or ''))))
+crm_records_source = open(f'{D}/crm-records.dwl').read()
+check('CRM sync Task ActivityDate is a typed Salesforce Date', 'var today = now() as Date' in crm_records_source and 'ActivityDate: today' in crm_records_source)
 
 # Subject truncation: message > 255 chars must be cut to 255.
 mtask_long = monitor_task('A' * 300)

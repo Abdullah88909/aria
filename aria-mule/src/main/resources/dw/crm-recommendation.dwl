@@ -94,8 +94,8 @@ var whatWouldChange = if (vars.pipelineWhatWouldChange is String and sizeOf(vars
 var rawWhyMoved  = if (vars.pipelineWhyMoved is String and sizeOf(vars.pipelineWhyMoved) > 0) vars.pipelineWhyMoved else null
 var whyMoved     = if (rawWhyMoved != null) (if (sizeOf(rawWhyMoved) > 500) rawWhyMoved[0 to 499] else rawWhyMoved) else null
 
-// --- Timestamp ---
-var runAt = now() as String {format: "yyyy-MM-dd'T'HH:mm:ss.SSSXXX"}
+// Salesforce's DateTime field expects a DateTime value, not a formatted string.
+var runAt = now()
 ---
 {
   Account__c:           vars.accountSave.id,
