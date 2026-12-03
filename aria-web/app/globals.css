@@ -191,7 +191,7 @@ body:has(.site-drawer[open]) { overflow: hidden; }
 .opening-scene { position: relative; isolation: isolate; display: grid; place-items: center; min-height: max(520px,calc(100svh - var(--top-offset))); padding: 60px 20px 80px; overflow: hidden; background: #1c211c; color: white; }
 /* The skyline stays still. Only the paper plane and its fold move. */
 .opening-illustration { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; background: #191c19; }
-.office-skyline { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center bottom; }
+.office-skyline { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: center bottom; }
 .plane-flight { position: absolute; inset: 0; transform: translate(18%,17%); }
 .paper-plane {
   display: block; position: relative; width: clamp(28px,3vw,48px); aspect-ratio: 1.75;
