@@ -153,19 +153,18 @@
             <!-- Breadcrumb. -->
             <set-variable variableName="step" value="crm_match" />
             <!-- Existing Accounts whose Website contains the domain (we keep exact matches in DataWeave). -->
-            <!-- try: some orgs reject LIKE on URL fields; fall back to empty list so the flow creates a new Account. -->
+            <!-- The validator restricts domains to letters, digits, dots, and hyphens, so this LIKE literal is safe. -->
+            <!-- Query errors remain visible in logs; Website supports LIKE in the connected aria-dev org. -->
             <try>
               <salesforce:query config-ref="ARIA_Salesforce" target="crmMatches">
-                <!-- Bound parameter: no string-built SOQL. -->
-                <salesforce:salesforce-query>SELECT Id, Name, Website FROM Account WHERE Website LIKE :pattern ORDER BY LastModifiedDate DESC LIMIT 10</salesforce:salesforce-query>
-                <!-- %domain%. -->
-                <salesforce:parameters>#[output application/java --- {pattern: '%' ++ vars.crmRequest.domain ++ '%'}]</salesforce:parameters>
+                <!-- Normalize in DataWeave after finding bare, www, and URL-form Websites. -->
+                <salesforce:salesforce-query>#["SELECT Id, Name, Website FROM Account WHERE Website LIKE '%" ++ vars.crmRequest.domain ++ "%' ORDER BY LastModifiedDate DESC LIMIT 50"]</salesforce:salesforce-query>
               </salesforce:query>
               <error-handler>
-                <!-- Query rejected: treat as no existing account found and continue. -->
+                <!-- Query error: do not silently pretend the company is new. -->
                 <on-error-continue type="ANY">
-                  <logger level="WARN" message='#[output text/plain --- "ARIA crm_match query failed, treating as no match, error=" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
-                  <set-variable variableName="crmMatches" value="#[[]]" />
+                  <logger level="WARN" message='#[output text/plain --- "ARIA crm_match query failed, refusing duplicate create, error=" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
+                  <raise-error type="ARIA:CRM_MATCH_FAILED" description="Could not safely check for an existing Salesforce Account." />
                 </on-error-continue>
               </error-handler>
             </try>
@@ -236,6 +235,7 @@
                 <logger level="INFO" message='#[output text/plain --- "ARIA crm sync done, account_action=" ++ vars.crmPlan.accountAction ++ ", task_ok=" ++ (vars.taskSave.ok as String) ++ ", correlation_id=" ++ correlationId]' />
 
                 <!-- AC-081: write ARIA_Recommendation__c (non-fatal; a failure must not break the main response). -->
+                <set-variable variableName="recommendationSave" value="#[{status: 'not_written', ok: false, reason: 'unknown'}]" />
                 <try>
                   <!-- Breadcrumb. -->
                   <set-variable variableName="step" value="crm_relationship" />
@@ -353,6 +353,7 @@ var apl  = vars.pipelineApolloResult default {contacts: [], tech_stack: []}
                   <!-- AC-149/150: skip write when scoring data was absent; a phantom weak recommendation is worse than no record. -->
                   <choice>
                     <when expression="#[vars.crmRecommendationRecord.scoring_data_missing == true]">
+                      <set-variable variableName="recommendationSave" value="#[{status: 'skipped', ok: false, reason: 'scoring_data_missing'}]" />
                       <logger level="WARN" message='#[output text/plain --- "ARIA skipping recommendation — scoring data missing, correlation_id=" ++ correlationId]' />
                     </when>
                     <otherwise>
@@ -360,11 +361,18 @@ var apl  = vars.pipelineApolloResult default {contacts: [], tech_stack: []}
                       <salesforce:create config-ref="ARIA_Salesforce" type="ARIA_Recommendation__c">
                         <salesforce:records>#[[vars.crmRecommendationRecord - "scoring_data_missing"]]</salesforce:records>
                       </salesforce:create>
+                      <ee:transform>
+                        <ee:variables>
+                          <ee:set-variable variableName="recommendationCreateResult" resource="dw/crm-save-result.dwl" />
+                        </ee:variables>
+                      </ee:transform>
+                      <set-variable variableName="recommendationSave" value="#[{status: if (vars.recommendationCreateResult.ok) 'saved' else 'failed', ok: vars.recommendationCreateResult.ok, reason: vars.recommendationCreateResult.error}]" />
                     </otherwise>
                   </choice>
                   <!-- Non-fatal: log and continue on any error. -->
                   <error-handler>
                     <on-error-continue type="ANY">
+                      <set-variable variableName="recommendationSave" value="#[{status: 'failed', ok: false, reason: error.errorType.namespace ++ ':' ++ error.errorType.identifier}]" />
                       <logger level="WARN" message='#[output text/plain --- "ARIA recommendation write failed, step=" ++ ((vars.step default "crm_recommendation") as String) ++ ", error=" ++ error.errorType.namespace ++ ":" ++ error.errorType.identifier ++ ", correlation_id=" ++ correlationId]' />
                     </on-error-continue>
                   </error-handler>
@@ -407,6 +415,7 @@ var apl  = vars.pipelineApolloResult default {contacts: [], tech_stack: []}
                 <set-payload value="#[output application/json --- {
                   account: {id: vars.accountSave.id, action: vars.crmPlan.accountAction, rating: vars.crmPlan.rating, url: (p('sf.tokenUrl') replace /\/services\/oauth2\/token.*$/ with '') ++ '/' ++ vars.accountSave.id, duplicates_found: vars.crmPlan.duplicates},
                   task: {id: vars.taskSave.id, ok: vars.taskSave.ok, error: vars.taskSave.error, url: if (vars.taskSave.id != null) ((p('sf.tokenUrl') replace /\/services\/oauth2\/token.*$/ with '') ++ '/' ++ vars.taskSave.id) else null},
+                  recommendation: vars.recommendationSave default {status: 'unknown', ok: false, reason: null},
                   verdict: vars.brief.verdict,
                   correlation_id: correlationId}]" />
               </otherwise>
