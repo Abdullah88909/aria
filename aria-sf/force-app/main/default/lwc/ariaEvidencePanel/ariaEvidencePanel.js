@@ -199,7 +199,7 @@ export default class AriaEvidencePanel extends LightningElement {
     selectedContact;
     selectedTask;
     prepareMessage;
-    get contactOptions() { return (this.crmContacts?.data || []).map(c=>({label:[c.Name,c.Title].filter(Boolean).join(' · '),value:c.Id})); }
+    get contactOptions() { return (this.crmContacts?.data || []).map(c=>({label:[c.Name,c.Title,c.Email].filter(Boolean).join(' · '),value:c.Id})); }
     get taskOptions() { return (this.draftTasks?.data || []).map(t=>({label:t.Subject,value:t.Id})); }
     get canPrepare() { return this.taskOptions.length > 0; }
     get selectedDraft() {
@@ -216,7 +216,10 @@ export default class AriaEvidencePanel extends LightningElement {
         const body = message.substring(separator + 2);
         return {subject: message.substring(0, separator), body: body.length > DRAFT_BODY_MAX ? body.substring(0, DRAFT_BODY_MAX) + '\u2026' : body};
     }
-    get prepareDisabled() { return this.outreachBusy || !this.selectedContact || !this.selectedTask; }
+    get contactsLoaded() { return Boolean(this.crmContacts?.data || this.crmContacts?.error); }
+    get contactsFailed() { return Boolean(this.crmContacts?.error); }
+    get hasEligibleContacts() { return this.contactOptions.length > 0; }
+    get prepareDisabled() { return this.outreachBusy || !this.contactsLoaded || this.contactsFailed || (this.hasEligibleContacts && !this.selectedContact) || !this.selectedTask; }
     selectContact(e) { this.selectedContact=e.detail.value; }
     selectTask(e) { this.selectedTask=e.detail.value; this.prepareMessage=null; }
     async prepareDraft() {
@@ -237,7 +240,7 @@ export default class AriaEvidencePanel extends LightningElement {
 
     // AC-051: Send button active only when draft is Approved.
     get canDispatch() {
-        return this.outreach && this.outreach.Status__c === 'Approved';
+        return this.outreach && this.outreach.Status__c === 'Approved' && !!this.outreach.Recipient__c;
     }
 
     // AC-051: truncated body preview in the outreach section.

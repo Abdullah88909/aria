@@ -183,7 +183,7 @@ function RecipientComposer({ domain, profile, sample }: { domain: string; profil
     setSyncErr(null);
     setSettingsOpen(false);
     setSyncAt(Date.now());
-    const r = await api<CrmSyncResponse>("/api/crm/sync", { method: "POST", body: { domain, profile: profile ?? undefined, outreach: { subject, body } } });
+    const r = await api<CrmSyncResponse>("/api/crm/sync", { method: "POST", body: { domain, profile: profile ?? undefined, outreach: { subject, body, person: draftRecipient ? { id: draftRecipient.id, name: draftRecipient.name, first_name: draftRecipient.first_name, title: draftRecipient.title, email: draftRecipient.email ?? null } : null } } });
     setSyncAt(null);
     if (!r.ok) return setSyncErr(r.error);
     setSampleReceipt(r.sample);

@@ -14,8 +14,13 @@ export async function POST(req: Request) {
   const domain = body && typeof body.domain === "string" ? tidyDomain(body.domain) : "";
   if (!isDomain(domain)) return badRequest({ error: "INVALID_DOMAIN", message: "Send a web domain like stripe.com." });
   const o = asObject(body?.outreach);
+  const person = asObject(o?.person);
+  const selectedPerson = person && typeof person.id === "string" && /^[A-Za-z0-9]+$/.test(person.id)
+    && typeof person.name === "string" && person.name.trim() && typeof person.title === "string" && person.title.trim()
+    ? { id: person.id, name: person.name.trim().slice(0, 120), first_name: typeof person.first_name === "string" ? person.first_name.trim().slice(0, 60) : undefined, title: person.title.trim().slice(0, 120), email: typeof person.email === "string" && /^[^\s@<>,;']+@[^\s@<>,;']+\.[^\s@<>,;']+$/.test(person.email.trim()) ? person.email.trim() : null }
+    : undefined;
   const outreach = o && typeof o.subject === "string" && typeof o.body === "string" && o.subject.trim() && o.body.trim()
-    ? { subject: o.subject.trim().slice(0, 255), body: o.body.trim().slice(0, 5000) }
+    ? { subject: o.subject.trim().slice(0, 255), body: o.body.trim().slice(0, 5000), ...(selectedPerson ? { person: selectedPerson } : {}) }
     : undefined;
   // No reserved names after AC-026; pass profile through as-is.
   const profile = typeof body?.profile === "string" && body.profile.trim() ? body.profile.trim() : undefined;

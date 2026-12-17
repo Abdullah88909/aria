@@ -48,7 +48,7 @@ paths:
         '404': {description: Profile not found.}
   /api/v1/outreach/contacts:
     post:
-      description: Find up to 25 named people at the verified employer matching a recipient role. No email enrichment or sending. Uses the existing API authentication.
+      description: Find up to 25 named people at the verified employer matching a recipient role. Returns an email only when Apollo includes one in the search result; does not run email enrichment or send messages. Uses the existing API authentication.
       requestBody:
         required: true
         content:
@@ -81,6 +81,7 @@ paths:
                         name: {type: string}
                         first_name: {type: string}
                         title: {type: string}
+                        email: {type: [string, 'null'], format: email}
                         organization: {type: string}
                         source_url: {type: string, format: uri}
         '400': {description: INVALID_REQUEST. Domain or role is invalid.}

@@ -38,6 +38,7 @@ var unique = here distinctBy ((p) -> p.id)
     name: if (named(p.name)) trim(p.name) else first(p),
     first_name: first(p),
     title: p.title,
+    email: if (p.email is String and (trim(p.email) matches /^[^\s@<>,;']+@[^\s@<>,;']+\.[^\s@<>,;']+$/)) lower(trim(p.email)) else null,
     organization: p.organization.name default vars.apolloOrg.facts.name,
     source_url: "https://app.apollo.io/#/people/" ++ p.id
   })

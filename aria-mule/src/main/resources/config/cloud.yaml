@@ -3,7 +3,7 @@ http: # Group the web listener settings.
   host: "0.0.0.0" # Listen on all network interfaces so CloudHub's load balancer can reach the app.
   port: "8081" # CloudHub 2.0 sends public HTTP traffic to port 8081 inside the app.
 api: # Group the API Manager settings.
-  id: "21299482" # API Instance ID from API Manager (Sandbox, ARIA Experience API v1).
+  id: "21372028" # API Instance ID from API Manager (Sandbox, ARIA Experience API v1).
 ai: # Group the AI settings used by ask.xml.
   model: "claude-haiku-4-5-20251001" # Anthropic Claude Haiku — fast, cheap, good for tool calling. Override with the ai.model property.
   propose: # POST /api/v1/icp/propose settings. None are secret.

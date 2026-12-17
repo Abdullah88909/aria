@@ -12,7 +12,7 @@ output application/json
     // RFC 2822 message, base64url encoded (replace +→-, /→_, strip =) per Gmail API spec
     raw: (toBase64((
       (if (vars.approvedMessageId != null) "Message-ID: <" ++ vars.approvedMessageId ++ ">\r\n" else "") ++
-      "To: " ++ vars.outreachSaveRequest.recipient ++ "\r\n" ++
+      (if (not isEmpty(vars.outreachSaveRequest.recipient default "")) "To: " ++ vars.outreachSaveRequest.recipient ++ "\r\n" else "") ++
       "Subject: " ++ vars.outreachSaveRequest.subject ++ "\r\n" ++
       "MIME-Version: 1.0\r\n" ++
       "Content-Type: text/plain; charset=UTF-8\r\n" ++
