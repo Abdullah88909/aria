@@ -45,4 +45,5 @@ else if ((o != null) and ((subject == null) or (text == null) or isEmpty(subject
 // Outreach size.
 else if ((o != null) and ((sizeOf(subject as String) > 255) or (sizeOf(text as String) > 5000))) {ok: false, message: "outreach.subject must be at most 255 characters and outreach.body at most 5000."}
 // All good.
-else {ok: true, domain: domain, profile: profile, outreach: if (o != null) {subject: subject, body: text, person: person} else null}
+else if (body.assessmentKey != null and not ((body.assessmentKey is String) and (body.assessmentKey matches /discover-[a-fA-F0-9]{40}/))) {ok:false,message:"Invalid discovery reference."}
+else {ok: true, domain: domain, profile: profile, assessmentKey:body.assessmentKey default null, expectedScore:body.expectedScore default null, expectedTier:body.expectedTier default null, outreach: if (o != null) {subject: subject, body: text, person: person} else null}

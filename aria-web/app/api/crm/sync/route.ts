@@ -33,5 +33,5 @@ export async function POST(req: Request) {
       correlation_id: "sample",
     });
   }
-  return respond(await ariaRequest("/api/v1/crm/sync", "POST", { domain, ...(profile ? { profile } : {}), ...(outreach ? { outreach } : {}) }));
+  return respond(await ariaRequest("/api/v1/crm/sync", "POST", { domain, assessmentKey: body?.assessmentKey, expectedScore: body?.expectedScore, expectedTier: body?.expectedTier, ...(profile ? { profile } : {}), ...(outreach ? { outreach } : {}) }));
 }

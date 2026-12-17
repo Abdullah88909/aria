@@ -53,6 +53,7 @@ function toItem(raw: unknown): DiscoverItem | null {
   return {
     action: ["Contact","Research","Watch","Skip"].includes(String(o.action)) ? o.action as DiscoverItem["action"] : undefined,
     action_reason: typeof o.action_reason === "string" ? o.action_reason : undefined,
+    assessmentKey: typeof o.assessmentKey === "string" ? o.assessmentKey : undefined,
     domain: o.domain,
     observations: Array.isArray(o.observations) ? o.observations.map(observation).filter((s): s is Signal => s !== null) : undefined,
     signal_strength: typeof o.signal_strength === "number" ? o.signal_strength : undefined,

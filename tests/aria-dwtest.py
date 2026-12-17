@@ -34,6 +34,21 @@ def run(script, payload, vars_, ext='json', attrs=None):
 def check(name, cond):
     print(('PASS ' if cond else 'FAIL ') + name)
     if not cond: fails.append(name)
+# CRM must preserve the exact server-side discovery assessment.
+ref = 'discover-' + 'a'*40
+req = run('crm-sync-validate.dwl',{'domain':'example.com','profile':'demo','assessmentKey':ref,'expectedScore':65,'expectedTier':'B'}, {})
+check('CRM accepts a discovery reference',req['ok'] and req['assessmentKey']==ref)
+check('CRM rejects invalid cache references',not run('crm-sync-validate.dwl',{'domain':'example.com','assessmentKey':'other'}, {})['ok'])
+fresh = dict(found=True,score=100,tier='A',icp_version='v1')
+saved = dict(results=[dict(domain='example.com',score=65,tier='B',missing_data=['company_type'],data_coverage=65,breakdown=[])],meta=dict(icp=dict(profile='demo',version='v1')))
+def crm_fit(request, data):
+    return run('crm-assessment.dwl',{},dict(crmRequest=request,briefFit=fresh,crmDiscovery=json.dumps(data)))
+fit = crm_fit(req,saved)
+check('Discovery overrides a fresh 100 with saved 65',fit['score']==65 and fit['tier']=='B' and fit['missing_data']==['company_type'])
+check('Expired discovery blocks writes',crm_fit(req,{})['stale'])
+check('Different profile blocks writes',crm_fit(dict(req,profile='other'),saved)['stale'])
+check('Different domain blocks writes',crm_fit(dict(req,domain='other.com'),saved)['stale'])
+check('Non-discovery sync keeps the verified score',crm_fit({}, {})==fresh)
 # AC-191-194: named recipients stay bound to the requested employer and role.
 recipient_vars = {'apolloOrg': {'organization_id':'org1','facts':{'name':'Example Works'}},
                   'toolCall':{'title':'Founder / CEO','query':'example.com'}}

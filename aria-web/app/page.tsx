@@ -8,7 +8,7 @@ import Link from "next/link";
 import { ArrowRight, Check, ChevronDown, Clock, Info, MessageSquare, Plus, SlidersHorizontal } from "lucide-react";
 import { api, isSampleMode } from "@/lib/client";
 import { REGIONS, REGION_KEYS, EMPLOYEE_OPTIONS, type RegionKey } from "@/lib/icp";
-import type { ApiError, DiscoverMeta, DiscoverResponse } from "@/lib/types";
+import type { ApiError, DiscoverItem, DiscoverMeta, DiscoverResponse } from "@/lib/types";
 import { timingSummary } from "@/lib/assessment";
 import { fmtCount } from "@/lib/utils";
 import { Badge, Button, Card, Label, Skeleton, buttonClass } from "@/components/ui";
@@ -19,7 +19,19 @@ import { CompanyLogo } from "@/components/company-logo";
 import { OpeningScene, ResearchChapter, WatchChapter } from "@/components/home-story";
 
 import { actionHeading } from "@/lib/explanations";
-import { ScoreDetails } from "@/components/score-details";
+import { criterionLabel, ScoreDetails } from "@/components/score-details";
+
+function SharedScore({ rows }: { rows: DiscoverItem[] }) {
+  const first = rows[0];
+  if (rows.length < 2 || first.score == null || !rows.every(r => r.score === first.score)) return null;
+  const same = (first.breakdown ?? []).filter(c => c.max > 0 && rows.every(r =>
+    r.breakdown?.some(b => b.criterion === c.criterion && b.points === c.points && b.max === c.max)));
+  const details = same.map(c => {
+    const missing = rows.every(r => r.missing_data?.includes(c.criterion));
+    return criterionLabel(c.label || c.criterion) + " " + c.points + "/" + c.max + (missing ? " (unknown for all)" : "");
+  });
+  return <p className="text-sm">All {rows.length} companies scored {first.score}/100. {details.join(" · ")}</p>;
+}
 
 const LIMITS = [10, 25];
 const TIERS = ["A", "B", "C"];
@@ -91,7 +103,7 @@ export default function FindCompaniesPage() {
     const current = await api<{icp: unknown}>(`/api/icp/profiles/${encodeURIComponent(profile)}`);
     if (!current.ok) { setError(current.error); return; }
     // Sort set-like filters so selection order does not cause another paid search.
-    const cacheKey = JSON.stringify({schema:1, profile, icp:current.data.icp, sample, limit, regions:[...regions].sort(), tiers:[...tiers].sort(), minEmployees});
+    const cacheKey = JSON.stringify({schema:2, profile, icp:current.data.icp, sample, limit, regions:[...regions].sort(), tiers:[...tiers].sort(), minEmployees});
     const storageKey = "aria:search-cache";
     try {
       const entries = JSON.parse(localStorage.getItem(storageKey) || "[]");
@@ -230,6 +242,7 @@ export default function FindCompaniesPage() {
 
       {/* Summary first; diagnostics stay available without competing with the shortlist. */}
       {result?.available && <section className="results-summary">
+        <SharedScore rows={result.results} />
         {reusedAt && <p role="status">Saved results from {new Date(reusedAt).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})} · No new search credits used. Reused for up to one hour while your profile and filters stay the same. <button className="underline" onClick={() => find(true)}>Check again</button></p>}
         <div className="results-heading"><div><h2>{result.results.length} {result.results.length === 1 ? "company" : "companies"} shortlisted</h2><p>Based on your buyer profile{result.meta?.counts && ` · ${result.meta.counts.reviewed ?? 0} companies reviewed`}</p></div>
           {askHref && <Link href={askHref} className={buttonClass("secondary", "sm")}><MessageSquare size={16} />Ask about results</Link>}

@@ -21,6 +21,7 @@ fun whyFor(d) = do { var w = try(() -> why[d as String]).result default null ---
     breakdown: r.breakdown,
     data_coverage: r.data_coverage,
     missing_data: r.missing_data,
+    (assessmentKey: vars.discoverCacheKey) if (vars.discoverCacheKey is String),
     domain: r.domain as String,
     // Company name or null.
     company: if (r.company is String) r.company else null,

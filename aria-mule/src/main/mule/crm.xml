@@ -3,7 +3,7 @@
 <!-- Login: OAuth 2.0 Client Credentials (a Salesforce Connected App). No Salesforce password is stored anywhere; the key and secret -->
 <!-- are protected properties in Runtime Manager. Standard fields only (Account.Rating, Account.Description, Task), so the org needs no setup. -->
 <!-- Governance: only people (the web app, after a click) can write to the CRM. AI agents on MCP can read and draft, not write. -->
-<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd">
+<mule xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd">
 
   <!-- The Salesforce connection: Connected App client credentials (sf.* properties; the secret is protected). -->
   <salesforce:sfdc-config name="ARIA_Salesforce">
@@ -98,6 +98,16 @@
         <flow-ref name="aria-tool-icp-score" />
         <!-- Keep it. -->
         <set-variable variableName="briefFit" value="#[payload]" />
+        <choice>
+          <when expression="#[vars.crmRequest.assessmentKey != null and (vars.briefFit.found default false)]">
+            <os:retrieve key="#[vars.crmRequest.assessmentKey]" objectStore="ARIA_Discover_Cache" target="crmDiscovery">
+              <os:default-value>#['']</os:default-value>
+            </os:retrieve>
+            <ee:transform><ee:variables>
+              <ee:set-variable variableName="briefFit" resource="dw/crm-assessment.dwl" />
+            </ee:variables></ee:transform>
+          </when>
+        </choice>
         <!-- Only verified companies go into the CRM. -->
         <choice>
           <!-- Profile problem. -->
@@ -106,6 +116,10 @@
             <set-variable variableName="httpStatus" value="#[if (vars.icpResolve.error == 'ICP_PROFILE_NOT_FOUND') 404 else 400]" />
             <!-- Why. -->
             <set-payload value="#[output application/json --- {error: vars.icpResolve.error default 'INVALID_ICP', message: vars.icpResolve.message default null, correlation_id: correlationId}]" />
+          </when>
+          <when expression="#[(vars.briefFit.stale default false) or ((vars.briefFit.found default false) and vars.crmRequest.expectedScore != null and (vars.briefFit.score != vars.crmRequest.expectedScore or vars.briefFit.tier != vars.crmRequest.expectedTier))]">
+            <set-variable variableName="httpStatus" value="#[409]" />
+            <set-payload value="#[output application/json --- {error:'ASSESSMENT_CHANGED',message:'The assessment expired or changed. Run a fresh search and review the score before saving. Salesforce was not updated.',correlation_id:correlationId}]" />
           </when>
           <!-- Not verified. -->
           <when expression="#[not (vars.briefFit.found default false)]">

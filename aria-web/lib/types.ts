@@ -44,6 +44,7 @@ export type MatchWarning = string | {
 export type SellerAction = "Contact" | "Research" | "Watch" | "Skip";
 export interface SellerDecision { action?: SellerAction; action_reason?: string; correction?: {action:SellerAction;reason:string} }
 export interface ScoreResult extends SellerDecision {
+  assessmentKey?: string;
   qualification?: DiscoverItem["qualification"];
   domain: string;
   company: string | null;
@@ -249,6 +250,7 @@ export interface DiscoverRequest {
   filters: DiscoverFilters;
 }
 export interface DiscoverItem extends SellerDecision {
+  assessmentKey?: string;
   observations?: Signal[];
   signal_strength?: number;
   signals_status?: string;

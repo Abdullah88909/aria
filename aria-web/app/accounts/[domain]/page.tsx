@@ -291,7 +291,7 @@ function Detail({ domain, requestedProfile, assessmentRun }: { domain: string; r
           </>}
         </BriefSection>
 
-        {hasDraft && <BriefSection id="outreach" icon={Mail} title="Outreach" summary="Draft an email"><EngagePanel chatHref={askHref} domain={domain} profile={meta?.profile || null} /></BriefSection>}
+        {hasDraft && <BriefSection id="outreach" icon={Mail} title="Outreach" summary="Draft an email"><EngagePanel assessment={{assessmentKey: row?.assessmentKey, expectedScore: row?.score, expectedTier: row?.tier}} chatHref={askHref} domain={domain} profile={meta?.profile || null} /></BriefSection>}
       </div>
     </article>
   );

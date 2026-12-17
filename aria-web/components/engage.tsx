@@ -43,7 +43,8 @@ const ROLES = ["Founder / CEO", "VP of Sales", "Head of Marketing", "Head of Ope
 const KIND_LABEL: Record<EvidenceItem["kind"], string> = { signal: "signal", fact: "company fact", pain_point: "ICP pain point" };
 
 // A changed account, profile, or demo mode starts a fresh composer and recipient association.
-export function EngagePanel(props: { domain: string; profile?: string | null; chatHref: string }) {
+type Assessment = { assessmentKey?: string; expectedScore?: number | null; expectedTier?: string | null };
+export function EngagePanel(props: { assessment: Assessment; domain: string; profile?: string | null; chatHref: string }) {
   const [sample, setSample] = useState(false);
   useEffect(() => {
     const update = () => setSample(isSampleMode());
@@ -51,10 +52,10 @@ export function EngagePanel(props: { domain: string; profile?: string | null; ch
     window.addEventListener(SAMPLE_EVENT, update);
     return () => window.removeEventListener(SAMPLE_EVENT, update);
   }, []);
-  return <RecipientComposer key={JSON.stringify([props.domain, props.profile, sample])} domain={props.domain} profile={props.profile} sample={sample} />;
+  return <RecipientComposer assessment={props.assessment} key={JSON.stringify([props.domain, props.profile, sample])} domain={props.domain} profile={props.profile} sample={sample} />;
 }
 
-function RecipientComposer({ domain, profile, sample }: { domain: string; profile?: string | null; sample: boolean }) {
+function RecipientComposer({ domain, profile, sample, assessment }: { assessment: Assessment; domain: string; profile?: string | null; sample: boolean }) {
   const [persona, setPersona] = useState("");
   const [customRole, setCustomRole] = useState(false);
   const [seller, setSeller] = useState("");
@@ -183,7 +184,7 @@ function RecipientComposer({ domain, profile, sample }: { domain: string; profil
     setSyncErr(null);
     setSettingsOpen(false);
     setSyncAt(Date.now());
-    const r = await api<CrmSyncResponse>("/api/crm/sync", { method: "POST", body: { domain, profile: profile ?? undefined, outreach: { subject, body, person: draftRecipient ? { id: draftRecipient.id, name: draftRecipient.name, first_name: draftRecipient.first_name, title: draftRecipient.title, email: draftRecipient.email ?? null } : null } } });
+    const r = await api<CrmSyncResponse>("/api/crm/sync", { method: "POST", body: { domain, ...assessment, profile: profile ?? undefined, outreach: { subject, body, person: draftRecipient ? { id: draftRecipient.id, name: draftRecipient.name, first_name: draftRecipient.first_name, title: draftRecipient.title, email: draftRecipient.email ?? null } : null } } });
     setSyncAt(null);
     if (!r.ok) return setSyncErr(r.error);
     setSampleReceipt(r.sample);
