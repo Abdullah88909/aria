@@ -3,8 +3,8 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <!-- Use Maven project format version 4.0.0. -->
     <modelVersion>4.0.0</modelVersion>
-    <!-- Exchange needs the Anypoint organization ID as the groupId (org "Aleya"; an ID, not a secret). Was com.aria. -->
-    <groupId>7dbb34f3-b460-4a61-98c9-63133bedd5ab</groupId>
+    <!-- Exchange needs the Anypoint organization ID as the groupId (new ARIA organization; an ID, not a secret). -->
+    <groupId>ff13814e-409a-4037-98a4-6842a10f721a</groupId>
     <!-- A different name so this JAR is never confused with the full prototype. -->
     <artifactId>aria-mule</artifactId>
     <!-- 0.7.5 fix: the 0.7.4 list hit an expression error; rows are now built per key with the same reader GET uses. -->
@@ -29,7 +29,7 @@
         <mule.maven.plugin.version>4.10.3</mule.maven.plugin.version>
         <!-- CloudHub 2.0 deploy settings (CI). Non-secret defaults; the workflow can override them with -D from repo variables. -->
         <!-- Anypoint organization / business group that owns the app (same as groupId). -->
-        <anypoint.orgId>7dbb34f3-b460-4a61-98c9-63133bedd5ab</anypoint.orgId>
+        <anypoint.orgId>ff13814e-409a-4037-98a4-6842a10f721a</anypoint.orgId>
         <!-- Runtime Manager environment name. -->
         <deploy.environment>Sandbox</deploy.environment>
         <!-- Shared space US East (Ohio): target name from the CloudHub 2.0 region table. -->
